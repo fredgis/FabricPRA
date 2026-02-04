@@ -230,29 +230,208 @@ az staticwebapp create `
      --scope "/subscriptions/<subscription-id>/resourceGroups/pra-zone-manager-rg/providers/Microsoft.Storage/storageAccounts/prazonebackups"
    ```
 
-### 3. Update Workload Manifest
+### 3. Configure Custom Domain (Required for Fabric)
 
-Edit `Workload/Manifest/WorkloadManifest.xml`:
+> ⚠️ **Important**: Microsoft Fabric requires your frontend URL to be a subdomain of a verified domain in your Microsoft Entra tenant. Azure Static Web Apps default URLs (`*.azurestaticapps.net`) will **NOT** work.
+
+**Step 1: Purchase/Configure a Domain**
+
+You need a custom domain. Options:
+- **Cloudflare Registrar** - Price at cost (~8€/year for .com)
+- **Namecheap** - Cheap exotic TLDs (~1-2€/year for .xyz)
+- **Porkbun** - Good value
+- **Azure App Service Domains** - Integrated with Azure (~12€/year)
+
+**Step 2: Verify Domain in Microsoft Entra**
+
+1. Go to https://entra.microsoft.com
+2. Navigate to **Identity → Settings → Domain names → + Add custom domain**
+3. Enter your domain (e.g., `yourdomain.com`)
+4. Add the TXT record shown to your DNS zone
+5. Click **Verify**
+
+**Step 3: Configure Custom Domain on Static Web App**
+
+1. Go to Azure Portal → your Static Web App
+2. **Custom domains → + Add**
+3. Enter subdomain (e.g., `pra.yourdomain.com`)
+4. Azure will provide a CNAME target
+5. Add CNAME record in your DNS:
+   - Type: `CNAME`
+   - Host: `pra`
+   - Value: `<your-static-app>.azurestaticapps.net`
+6. Wait for validation (5-15 minutes for SSL certificate)
+
+### 4. Update Workload Manifest Files
+
+The Fabric workload package requires specific file formats. Here are the correct templates:
+
+#### WorkloadManifest.xml
+
+> ⚠️ **Critical Format Rules:**
+> - Root element MUST be `<WorkloadManifestConfiguration>` with `SchemaVersion="2.0.0"`
+> - WorkloadName MUST start with `Org.` prefix
+> - Only `Frontend` endpoint is allowed (not `Backend`)
+> - `IsEndpointResolutionService` should be `false`
 
 ```xml
-<AADFEApp>
-  <AppId>YOUR-ENTRA-APP-ID-HERE</AppId>
-</AADFEApp>
-<Endpoints>
-  <ServiceEndpoint>
-    <Name>Frontend</Name>
-    <Url>https://your-frontend.azurestaticapps.net</Url>
-    <IsEndpointResolutionService>true</IsEndpointResolutionService>
-  </ServiceEndpoint>
-  <ServiceEndpoint>
-    <Name>Backend</Name>
-    <Url>https://pra-zone-backend.azurewebsites.net</Url>
-    <IsEndpointResolutionService>false</IsEndpointResolutionService>
-  </ServiceEndpoint>
-</Endpoints>
+<?xml version='1.0' encoding='utf-8'?>
+<WorkloadManifestConfiguration SchemaVersion="2.0.0">
+  <Workload WorkloadName="Org.YourWorkloadName" HostingType="FERemote">
+    <Version>1.0.0</Version>
+    <RemoteServiceConfiguration>
+      <CloudServiceConfiguration>
+        <Cloud>Public</Cloud>
+        <AADFEApp>
+          <AppId>YOUR-ENTRA-APP-ID</AppId>
+        </AADFEApp>
+        <EnableSandboxRelaxation>false</EnableSandboxRelaxation>
+        <Endpoints>
+          <ServiceEndpoint>
+            <Name>Frontend</Name>
+            <Url>https://pra.yourdomain.com</Url>
+            <IsEndpointResolutionService>false</IsEndpointResolutionService>
+          </ServiceEndpoint>
+        </Endpoints>
+      </CloudServiceConfiguration>
+    </RemoteServiceConfiguration>
+  </Workload>
+</WorkloadManifestConfiguration>
 ```
 
-### 4. Deploy Services
+#### Product.json
+
+> ⚠️ **Required Fields:**
+> - `learningMaterials` must have at least 1 item
+> - `productDetail` must include `image`, `slideMedia`
+> - `supportLink` must include `certification`, `license`, `terms`, `privacy`, `help`, `documentation`
+> - `icon` must be an object with `name` property, not a string
+
+```json
+{
+  "name": "Product",
+  "version": "1.100",
+  "displayName": "Your Workload Name",
+  "fullDisplayName": "Your Workload Full Name",
+  "description": "Description of your workload",
+  "favicon": "assets/icon.png",
+  "icon": {
+    "name": "assets/icon.png"
+  },
+  "homePage": {
+    "learningMaterials": [
+      {
+        "title": "Getting Started",
+        "introduction": "Learn how to use this workload",
+        "description": "Step by step guide",
+        "image": "assets/icon.png",
+        "link": "https://github.com/your/repo"
+      }
+    ],
+    "newSection": {
+      "customActions": [],
+      "recommendedItemTypes": ["YourItemType"]
+    }
+  },
+  "createExperience": {
+    "description": "Create items description",
+    "cards": [
+      {
+        "title": "Your Item",
+        "description": "Item description",
+        "icon": { "name": "assets/icon.png" },
+        "icon_small": { "name": "assets/icon.png" },
+        "availableIn": ["home", "create-hub", "workspace-plus-new"],
+        "itemType": "YourItemType",
+        "createItemDialogConfig": {
+          "onCreationFailure": { "action": "item.onCreationFailure" },
+          "onCreationSuccess": { "action": "item.onCreationSuccess" }
+        }
+      }
+    ]
+  },
+  "productDetail": {
+    "publisher": "Your Name",
+    "slogan": "Your slogan",
+    "description": "Detailed description",
+    "image": {
+      "mediaType": 0,
+      "source": "assets/icon.png"
+    },
+    "slideMedia": [
+      {
+        "mediaType": 0,
+        "source": "assets/icon.png"
+      }
+    ],
+    "supportLink": {
+      "documentation": {"url": "https://github.com/your/repo"},
+      "certification": {"url": "https://github.com/your/repo"},
+      "help": {"url": "https://github.com/your/repo/issues"},
+      "privacy": {"url": "https://github.com/your/repo"},
+      "terms": {"url": "https://github.com/your/repo"},
+      "license": {"url": "https://github.com/your/repo/blob/main/LICENSE"}
+    }
+  }
+}
+```
+
+#### Item Manifest (e.g., PRAZoneConfigItem.xml)
+
+> ⚠️ **Critical Format Rules:**
+> - Root element MUST be `<ItemManifestConfiguration>` with `SchemaVersion="2.0.0"`
+> - TypeName format: `{WorkloadName}.{ItemType}` (e.g., `Org.PRAZoneManager.PRAZoneConfig`)
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<ItemManifestConfiguration SchemaVersion="2.0.0">
+  <Item TypeName="Org.YourWorkloadName.YourItemType" Category="Data">
+    <Workload WorkloadName="Org.YourWorkloadName" />
+  </Item>
+</ItemManifestConfiguration>
+```
+
+#### Item JSON (e.g., PRAZoneConfigItem.json)
+
+> ⚠️ **Required Fields:**
+> - `displayNamePlural` is required
+> - `icon` must be an object, not a string
+> - `version` format is `"1.100"` not `"1.0.0"`
+
+```json
+{
+  "name": "YourItemType",
+  "version": "1.100",
+  "displayName": "Your Item Display Name",
+  "displayNamePlural": "Your Items Display Name Plural",
+  "editor": {
+    "path": "/YourItemType-editor"
+  },
+  "icon": { "name": "assets/icon.png" },
+  "activeIcon": { "name": "assets/icon.png" },
+  "contextMenuItems": [],
+  "quickActionItems": [],
+  "supportedInMonitoringHub": true,
+  "supportedInDatahubL1": true,
+  "itemJobActionConfig": {},
+  "itemSettings": {
+    "getItemSettings": { "action": "getItemSettings" }
+  },
+  "editorTab": {
+    "onDeactivate": "item.tab.onDeactivate",
+    "canDeactivate": "item.tab.canDeactivate",
+    "canDestroy": "item.tab.canDestroy",
+    "onDestroy": "item.tab.onDestroy",
+    "onDelete": "item.tab.onDelete"
+  },
+  "createItemDialogConfig": {
+    "onCreationFailure": { "action": "item.onCreationFailure" },
+    "onCreationSuccess": { "action": "item.onCreationSuccess" }
+  }
+}
+```
+
+### 5. Deploy Services
 
 **Backend:**
 ```powershell
@@ -270,50 +449,131 @@ az webapp deployment source config-zip `
 
 **Frontend:**
 ```powershell
-1. Build locally:
+cd Workload/Frontend
+npm run build
 
-   cd Workload/Frontend
-   npm run build
+# Deploy via SWA CLI
+npm install -g @azure/static-web-apps-cli
 
-   1. Zip the dist folder:
+# Get deployment token
+$TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o tsv
 
-   Compress-Archive -Path dist\* -DestinationPath frontend.zip -Force
-
-   1. Upload to Cloud Shell:
-    - In Cloud Shell, click Upload/Download (📁 icon)
-    - Upload frontend.zip
-   2. In Cloud Shell, deploy:
-
-   # Unzip
-   unzip frontend.zip -d frontend-dist
-
-   # Get deployment token
-   TOKEN=$(az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o
-  tsv)
-
-   # Install SWA CLI and deploy
-   npm install -g @azure/static-web-apps-cli
-   swa deploy ./frontend-dist --deployment-token $TOKEN --env production
+# Deploy
+swa deploy ./dist --deployment-token $TOKEN --env production
 ```
 
-### 5. Register Workload in Fabric
+### 6. Create NuGet Package
 
-1. **Generate the package:**
-   ```powershell
-   pwsh ./build/scripts/Package.ps1
-   ```
+#### Package Structure
 
-2. **Upload to Fabric:**
-   - Navigate to your Fabric Admin Portal
-   - Go to Workload Management
-   - Click "Upload workload"
-   - Select `build/FredGis.PRAZoneManager.1.0.0.nupkg`
-   - Complete the registration wizard
+The Fabric workload package is a NuGet package with specific structure:
 
-3. **Validate:**
-   - Workload should appear in your Fabric workspace
-   - Create a new "PRA Zone Configuration" item
-   - Test the UI and functionality
+```
+YourWorkload.nupkg
+├── BE/                    # Backend files (XML manifests)
+│   ├── WorkloadManifest.xml
+│   └── YourItemType.xml
+├── FE/                    # Frontend files (JSON + assets)
+│   ├── Product.json
+│   ├── YourItemType.json
+│   └── assets/
+│       └── icon.png
+└── [NuGet metadata files]
+```
+
+#### NuSpec File
+
+> ⚠️ **Critical Rules:**
+> - Use schema `http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd`
+> - XML files go to `target="BE"`
+> - JSON files go to `target="FE"`
+> - Assets go to `target="FE\assets"`
+> - ID must match WorkloadName (e.g., `Org.PRAZoneManager`)
+> - No `.md` files allowed in assets folder
+
+```xml
+<?xml version="1.0"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd">
+  <metadata>
+    <id>Org.YourWorkloadName</id>
+    <version>1.0.0</version>
+    <authors>Your Name</authors>
+    <owners>Your Name</owners>
+    <description>Your workload description</description>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+  </metadata>
+  <files>
+    <file src="WorkloadManifest.xml" target="BE" />
+    <file src="Product.json" target="FE" />
+    <file src="YourItemType.xml" target="BE" />
+    <file src="YourItemType.json" target="FE" />
+    <file src="assets\**" target="FE\assets" />
+  </files>
+</package>
+```
+
+#### Build Package
+
+```powershell
+# Download NuGet CLI if needed
+Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile "nuget.exe"
+
+# Create package
+.\nuget.exe pack YourWorkload.nuspec -OutputDirectory . -NoPackageAnalysis
+```
+
+### 7. Upload Workload to Fabric
+
+1. **Enable Developer Mode (for testing):**
+   - Go to Fabric Admin Portal → Tenant settings
+   - Enable **"Workloads Developer mode"**
+
+2. **Upload Package:**
+   - Go to Fabric Admin Portal → Workload Management
+   - Click **"Upload workload"**
+   - Select your `.nupkg` file
+   - Wait for validation
+
+3. **Common Validation Errors:**
+
+| Error | Solution |
+|-------|----------|
+| `Cannot deserialize XML: There is an error in XML document (2, 2)` | Check root element is `WorkloadManifestConfiguration` or `ItemManifestConfiguration` with `SchemaVersion="2.0.0"` |
+| `WorkloadName must start with 'Org.' prefix` | Change WorkloadName to start with `Org.` |
+| `Frontend Uri domain not in tenant domains list` | Configure custom domain verified in Entra (see step 3) |
+| `The 'Name' element is invalid - Backend` | Only `Frontend` endpoint is allowed, remove Backend |
+| `Items manifests are missing in package` | Ensure item XML/JSON files are at package root, not in subdirectories |
+| `Invalid file types: README.md` | Remove any `.md` files from assets folder |
+| `Required properties missing: displayNamePlural` | Add `displayNamePlural` to item JSON |
+| `Invalid type. Expected Object but got String. Path 'icon'` | Change `"icon": "name.png"` to `"icon": {"name": "name.png"}` |
+
+### 8. Local Development with DevGateway (Optional)
+
+For local development without uploading to Fabric, use the DevGateway from the [Fabric Extensibility Toolkit](https://github.com/microsoft/Microsoft-Fabric-tools-workload):
+
+```powershell
+# Clone the sample repo
+git clone https://github.com/microsoft/Microsoft-Fabric-tools-workload.git
+
+# Create .env.dev file
+Copy-Item Workload\.env.template Workload\.env.dev
+
+# Edit .env.dev with your values
+# WORKLOAD_NAME=Org.YourWorkload
+# FRONTEND_URL=https://localhost:5001
+# FRONTEND_APPID=your-app-id
+
+# Run setup
+.\scripts\Setup\SetupWorkload.ps1
+
+# Start DevGateway (registers local workload with Fabric)
+.\scripts\Run\StartDevGateway.ps1
+
+# Start DevServer (serves your frontend)
+.\scripts\Run\StartDevServer.ps1
+```
+
+The DevGateway allows testing your workload in Fabric without domain verification requirements.
 
 ## 🔐 Security
 
