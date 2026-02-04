@@ -44,7 +44,6 @@ export const OneLakeTreeBrowser: React.FC<OneLakeTreeBrowserProps> = ({
   const styles = useStyles();
   const [directories, setDirectories] = useState<OneLakeDirectory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     loadDirectories('/');
@@ -68,16 +67,6 @@ export const OneLakeTreeBrowser: React.FC<OneLakeTreeBrowserProps> = ({
     } else {
       onSelectionChange(selectedPaths.filter(p => p !== path));
     }
-  };
-
-  const handleExpand = (itemId: string, isExpanded: boolean) => {
-    const newExpanded = new Set(expandedItems);
-    if (isExpanded) {
-      newExpanded.add(itemId);
-    } else {
-      newExpanded.delete(itemId);
-    }
-    setExpandedItems(newExpanded);
   };
 
   const renderTreeItem = (item: OneLakeDirectory) => {

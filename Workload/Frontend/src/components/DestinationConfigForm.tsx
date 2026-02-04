@@ -1,10 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Card,
   CardHeader,
   Input,
-  Label,
-  Button,
   Field,
   Switch,
   makeStyles,

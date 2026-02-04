@@ -2,9 +2,11 @@
 node_modules/
 .pnp
 .pnp.js
+package-lock.json
 
 # Build outputs
-build/
+build/package/
+build/nuget/
 dist/
 out/
 *.nupkg
