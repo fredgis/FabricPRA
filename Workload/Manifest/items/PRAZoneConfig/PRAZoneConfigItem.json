@@ -1,0 +1,28 @@
+{
+  "name": "PRAZoneConfig",
+  "displayName": "PRA Zone Configuration",
+  "description": "Configuration for PRA zone-based disaster recovery",
+  "icon": "BoxMultiplySolid",
+  "category": "Data Management",
+  "capabilities": {
+    "gitIntegration": true,
+    "jobScheduling": false
+  },
+  "actions": [
+    {
+      "name": "configure",
+      "displayName": "Configure Zones",
+      "icon": "Settings"
+    },
+    {
+      "name": "execute",
+      "displayName": "Run Backup",
+      "icon": "Play"
+    },
+    {
+      "name": "monitor",
+      "displayName": "Monitor Jobs",
+      "icon": "ProcessMetaTask"
+    }
+  ]
+}
