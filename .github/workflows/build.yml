@@ -1,0 +1,99 @@
+name: Build and Package PRA Zone Manager
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        cache-dependency-path: |
+          Workload/Frontend/package-lock.json
+          Workload/Backend/package-lock.json
+    
+    - name: Install Frontend Dependencies
+      working-directory: Workload/Frontend
+      run: npm ci
+    
+    - name: Build Frontend
+      working-directory: Workload/Frontend
+      run: npm run build
+    
+    - name: Install Backend Dependencies
+      working-directory: Workload/Backend
+      run: npm ci
+    
+    - name: Build Backend
+      working-directory: Workload/Backend
+      run: npm run build
+    
+    - name: Create Package Directory
+      run: |
+        mkdir -p build/package
+        cp -r Workload/Manifest/* build/package/
+        mkdir -p build/package/Frontend
+        cp -r Workload/Frontend/dist/* build/package/Frontend/
+        mkdir -p build/package/Backend
+        cp -r Workload/Backend/dist/* build/package/Backend/
+        cp Workload/Backend/package.json build/package/Backend/
+    
+    - name: Upload Package Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: workload-package
+        path: build/package/
+        retention-days: 30
+    
+    - name: Create Release Archive
+      if: startsWith(github.ref, 'refs/tags/v')
+      run: |
+        cd build/package
+        tar -czf ../FredGis.PRAZoneManager.tar.gz *
+        cd ../..
+    
+    - name: Upload Release Asset
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: actions/upload-artifact@v4
+      with:
+        name: release-archive
+        path: build/FredGis.PRAZoneManager.tar.gz
+
+  lint:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+    
+    - name: Install Frontend Dependencies
+      working-directory: Workload/Frontend
+      run: npm ci
+    
+    - name: Lint Frontend
+      working-directory: Workload/Frontend
+      run: npm run lint
+    
+    - name: Install Backend Dependencies
+      working-directory: Workload/Backend
+      run: npm ci
+    
+    - name: Lint Backend
+      working-directory: Workload/Backend
+      run: npm run lint
