@@ -259,6 +259,8 @@ Edit `Workload/Manifest/WorkloadManifest.xml`:
 cd Workload/Backend
 npm run build
 
+Compress-Archive -Path dist, node_modules, package.json, package-lock.json -DestinationPath backend.zip -Force
+
 # Deploy to App Service
 az webapp deployment source config-zip `
   --name pra-zone-backend `
