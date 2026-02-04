@@ -270,10 +270,30 @@ az webapp deployment source config-zip `
 
 **Frontend:**
 ```powershell
-cd Workload/Frontend
-npm run build
+1. Build locally:
 
-# Deploy to Static Web App (configure in Azure Portal or use GitHub Actions)
+   cd Workload/Frontend
+   npm run build
+
+   1. Zip the dist folder:
+
+   Compress-Archive -Path dist\* -DestinationPath frontend.zip -Force
+
+   1. Upload to Cloud Shell:
+    - In Cloud Shell, click Upload/Download (📁 icon)
+    - Upload frontend.zip
+   2. In Cloud Shell, deploy:
+
+   # Unzip
+   unzip frontend.zip -d frontend-dist
+
+   # Get deployment token
+   TOKEN=$(az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o
+  tsv)
+
+   # Install SWA CLI and deploy
+   npm install -g @azure/static-web-apps-cli
+   swa deploy ./frontend-dist --deployment-token $TOKEN --env production
 ```
 
 ### 5. Register Workload in Fabric
