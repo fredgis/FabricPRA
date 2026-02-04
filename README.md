@@ -188,7 +188,7 @@ az webapp create `
   --name pra-zone-backend `
   --resource-group pra-zone-manager-rg `
   --plan pra-zone-plan `
-  --runtime "NODE|18-lts"
+  --runtime "NODE:20-lts""
 
 # Create Static Web App for Frontend
 az staticwebapp create `
