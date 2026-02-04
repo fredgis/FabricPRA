@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.0
+#Requires -Version 7.0  # Requires PowerShell 7.0 or higher
 
 <#
 .SYNOPSIS

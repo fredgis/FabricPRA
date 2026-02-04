@@ -65,28 +65,20 @@ jobs:
     
     - name: Install Frontend Dependencies
       shell: pwsh
-      run: |
-        Push-Location Workload/Frontend
-        npm ci
-        Pop-Location
+      working-directory: Workload/Frontend
+      run: npm ci
     
     - name: Lint Frontend
       shell: pwsh
-      run: |
-        Push-Location Workload/Frontend
-        npm run lint
-        Pop-Location
+      working-directory: Workload/Frontend
+      run: npm run lint
     
     - name: Install Backend Dependencies
       shell: pwsh
-      run: |
-        Push-Location Workload/Backend
-        npm ci
-        Pop-Location
+      working-directory: Workload/Backend
+      run: npm ci
     
     - name: Lint Backend
       shell: pwsh
-      run: |
-        Push-Location Workload/Backend
-        npm run lint
-        Pop-Location
+      working-directory: Workload/Backend
+      run: npm run lint
