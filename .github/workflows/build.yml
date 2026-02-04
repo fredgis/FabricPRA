@@ -6,9 +6,16 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest  # PowerShell 7+ (pwsh) is available on ubuntu-latest
+    
+    permissions:
+      contents: read
+      actions: read
     
     steps:
     - name: Checkout code
@@ -53,6 +60,9 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest  # PowerShell 7+ (pwsh) is available on ubuntu-latest
+    
+    permissions:
+      contents: read
     
     steps:
     - name: Checkout code
