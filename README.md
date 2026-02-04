@@ -79,6 +79,7 @@ sequenceDiagram
 
 ## 📋 Prerequisites
 
+- **PowerShell 7+** (pwsh) - [Install PowerShell](https://aka.ms/powershell)
 - Node.js 18+ and npm
 - Azure subscription
 - Microsoft Fabric workspace
@@ -89,13 +90,13 @@ sequenceDiagram
 ### Local Development
 
 1. **Clone the repository**
-   ```bash
+   ```powershell
    git clone https://github.com/fredgis/FabricPRA.git
    cd FabricPRA
    ```
 
 2. **Install dependencies**
-   ```bash
+   ```powershell
    # Frontend
    cd Workload/Frontend
    npm install
@@ -107,7 +108,7 @@ sequenceDiagram
    ```
 
 3. **Run locally**
-   ```bash
+   ```powershell
    # Terminal 1 - Backend
    cd Workload/Backend
    npm run dev
@@ -125,9 +126,9 @@ sequenceDiagram
 
 ### Build the Workload
 
-```bash
+```powershell
 # Run the build script
-./build/scripts/build.sh
+pwsh ./build/scripts/Build.ps1
 ```
 
 This will:
@@ -137,9 +138,9 @@ This will:
 
 ### Generate Fabric Workload Package
 
-```bash
+```powershell
 # Run the package script
-./build/scripts/package.sh
+pwsh ./build/scripts/Package.ps1
 ```
 
 This creates:
@@ -164,35 +165,35 @@ This creates:
 - Microsoft Entra ID App Registration
 
 **Example using Azure CLI:**
-```bash
+```powershell
 # Create resource group
 az group create --name pra-zone-manager-rg --location eastus
 
 # Create storage account for backups
-az storage account create \
-  --name prazonebackups \
-  --resource-group pra-zone-manager-rg \
-  --location eastus \
+az storage account create `
+  --name prazonebackups `
+  --resource-group pra-zone-manager-rg `
+  --location eastus `
   --sku Standard_LRS
 
 # Create App Service Plan
-az appservice plan create \
-  --name pra-zone-plan \
-  --resource-group pra-zone-manager-rg \
-  --sku B1 \
+az appservice plan create `
+  --name pra-zone-plan `
+  --resource-group pra-zone-manager-rg `
+  --sku B1 `
   --is-linux
 
 # Create Web App for Backend
-az webapp create \
-  --name pra-zone-backend \
-  --resource-group pra-zone-manager-rg \
-  --plan pra-zone-plan \
+az webapp create `
+  --name pra-zone-backend `
+  --resource-group pra-zone-manager-rg `
+  --plan pra-zone-plan `
   --runtime "NODE|18-lts"
 
 # Create Static Web App for Frontend
-az staticwebapp create \
-  --name pra-zone-frontend \
-  --resource-group pra-zone-manager-rg \
+az staticwebapp create `
+  --name pra-zone-frontend `
+  --resource-group pra-zone-manager-rg `
   --location eastus
 ```
 
@@ -210,22 +211,22 @@ az staticwebapp create \
    - Add Storage permissions for Azure Storage
 
 3. **Enable Managed Identity:**
-   ```bash
+   ```powershell
    # Enable system-assigned identity for backend
-   az webapp identity assign \
-     --name pra-zone-backend \
+   az webapp identity assign `
+     --name pra-zone-backend `
      --resource-group pra-zone-manager-rg
    
    # Get the principal ID
-   PRINCIPAL_ID=$(az webapp identity show \
-     --name pra-zone-backend \
-     --resource-group pra-zone-manager-rg \
-     --query principalId -o tsv)
+   $principalId = az webapp identity show `
+     --name pra-zone-backend `
+     --resource-group pra-zone-manager-rg `
+     --query principalId -o tsv
    
    # Grant Storage Blob Data Contributor role
-   az role assignment create \
-     --assignee $PRINCIPAL_ID \
-     --role "Storage Blob Data Contributor" \
+   az role assignment create `
+     --assignee $principalId `
+     --role "Storage Blob Data Contributor" `
      --scope "/subscriptions/<subscription-id>/resourceGroups/pra-zone-manager-rg/providers/Microsoft.Storage/storageAccounts/prazonebackups"
    ```
 
@@ -254,19 +255,19 @@ Edit `Workload/Manifest/WorkloadManifest.xml`:
 ### 4. Deploy Services
 
 **Backend:**
-```bash
+```powershell
 cd Workload/Backend
 npm run build
 
 # Deploy to App Service
-az webapp deployment source config-zip \
-  --name pra-zone-backend \
-  --resource-group pra-zone-manager-rg \
+az webapp deployment source config-zip `
+  --name pra-zone-backend `
+  --resource-group pra-zone-manager-rg `
   --src backend.zip
 ```
 
 **Frontend:**
-```bash
+```powershell
 cd Workload/Frontend
 npm run build
 
@@ -276,8 +277,8 @@ npm run build
 ### 5. Register Workload in Fabric
 
 1. **Generate the package:**
-   ```bash
-   ./build/scripts/package.sh
+   ```powershell
+   pwsh ./build/scripts/Package.ps1
    ```
 
 2. **Upload to Fabric:**
@@ -371,7 +372,7 @@ FabricPRA/
 
 ## 🧪 Testing
 
-```bash
+```powershell
 # Frontend tests (when implemented)
 cd Workload/Frontend
 npm test

@@ -124,8 +124,8 @@ curl http://localhost:5000/api/onelake/directories
   - Actions: configure, execute, monitor
 
 **Package Scripts:**
-- `build/scripts/build.sh` - Builds frontend and backend
-- `build/scripts/package.sh` - Creates deployable package structure
+- `build/scripts/Build.ps1` - Builds frontend and backend
+- `build/scripts/Package.ps1` - Creates deployable package structure
 
 ### 5. Security Implementation ✅
 

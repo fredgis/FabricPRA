@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # PowerShell 7+ (pwsh) is available on ubuntu-latest
     
     steps:
     - name: Checkout code
@@ -23,31 +23,11 @@ jobs:
           Workload/Frontend/package-lock.json
           Workload/Backend/package-lock.json
     
-    - name: Install Frontend Dependencies
-      working-directory: Workload/Frontend
-      run: npm ci
-    
-    - name: Build Frontend
-      working-directory: Workload/Frontend
-      run: npm run build
-    
-    - name: Install Backend Dependencies
-      working-directory: Workload/Backend
-      run: npm ci
-    
-    - name: Build Backend
-      working-directory: Workload/Backend
-      run: npm run build
-    
-    - name: Create Package Directory
+    - name: Build and Package Workload
+      shell: pwsh
       run: |
-        mkdir -p build/package
-        cp -r Workload/Manifest/* build/package/
-        mkdir -p build/package/Frontend
-        cp -r Workload/Frontend/dist/* build/package/Frontend/
-        mkdir -p build/package/Backend
-        cp -r Workload/Backend/dist/* build/package/Backend/
-        cp Workload/Backend/package.json build/package/Backend/
+        # Run the package script (which also runs build)
+        ./build/scripts/Package.ps1
     
     - name: Upload Package Artifact
       uses: actions/upload-artifact@v4
@@ -58,10 +38,11 @@ jobs:
     
     - name: Create Release Archive
       if: startsWith(github.ref, 'refs/tags/v')
+      shell: pwsh
       run: |
-        cd build/package
+        Push-Location build/package
         tar -czf ../FredGis.PRAZoneManager.tar.gz *
-        cd ../..
+        Pop-Location
     
     - name: Upload Release Asset
       if: startsWith(github.ref, 'refs/tags/v')
@@ -71,7 +52,7 @@ jobs:
         path: build/FredGis.PRAZoneManager.tar.gz
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # PowerShell 7+ (pwsh) is available on ubuntu-latest
     
     steps:
     - name: Checkout code
@@ -83,17 +64,29 @@ jobs:
         node-version: '18'
     
     - name: Install Frontend Dependencies
-      working-directory: Workload/Frontend
-      run: npm ci
+      shell: pwsh
+      run: |
+        Push-Location Workload/Frontend
+        npm ci
+        Pop-Location
     
     - name: Lint Frontend
-      working-directory: Workload/Frontend
-      run: npm run lint
+      shell: pwsh
+      run: |
+        Push-Location Workload/Frontend
+        npm run lint
+        Pop-Location
     
     - name: Install Backend Dependencies
-      working-directory: Workload/Backend
-      run: npm ci
+      shell: pwsh
+      run: |
+        Push-Location Workload/Backend
+        npm ci
+        Pop-Location
     
     - name: Lint Backend
-      working-directory: Workload/Backend
-      run: npm run lint
+      shell: pwsh
+      run: |
+        Push-Location Workload/Backend
+        npm run lint
+        Pop-Location
