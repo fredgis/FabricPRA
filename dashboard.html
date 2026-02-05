@@ -4,22 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PRA Zone Manager - Dashboard</title>
-    <!-- Mermaid.js for diagrams -->
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
-    <script>
-        mermaid.initialize({ 
-            startOnLoad: true, 
-            theme: 'dark',
-            themeVariables: {
-                primaryColor: '#0078d4',
-                primaryTextColor: '#fff',
-                primaryBorderColor: '#106ebe',
-                lineColor: '#60a5fa',
-                secondaryColor: '#1e3a5f',
-                tertiaryColor: '#2d2d2d'
-            }
-        });
-    </script>
     <style>
         :root {
             --fabric-blue: #0078d4;
@@ -1239,38 +1223,104 @@ nuget pack package.nuspec -OutputDirectory .
                 for different APIs. No secrets are stored in the frontend - everything goes through the Workload SDK.</p>
             </div>
 
-            <!-- Mermaid Auth Flow Diagram -->
-            <div class="mermaid-container">
-                <pre class="mermaid">
-flowchart LR
-    subgraph Frontend[React Frontend]
-        SDK[Workload SDK]
-        FC[FabricClient]
-        OC[OneLakeClient]
-    end
-    
-    subgraph Tokens[Token Scopes]
-        FT[api.fabric.microsoft.com]
-        ST[storage.azure.com]
-    end
-    
-    subgraph APIs[Target APIs]
-        FAPI[Fabric REST API]
-        OAPI[OneLake DFS API]
-    end
-    
-    SDK -->|acquireToken| FT
-    SDK -->|acquireToken| ST
-    
-    FC -->|Bearer token| FAPI
-    OC -->|Bearer token| OAPI
-    
-    style SDK fill:#0078d4,stroke:#106ebe,color:#fff
-    style FT fill:#22c55e,stroke:#16a34a,color:#fff
-    style ST fill:#22c55e,stroke:#16a34a,color:#fff
-    style FAPI fill:#60a5fa,stroke:#3b82f6,color:#fff
-    style OAPI fill:#60a5fa,stroke:#3b82f6,color:#fff
-                </pre>
+            <!-- SVG Auth Flow Diagram -->
+            <div class="svg-diagram">
+                <svg viewBox="0 0 900 320" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="sdkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#0078d4"/>
+                            <stop offset="100%" style="stop-color:#106ebe"/>
+                        </linearGradient>
+                        <linearGradient id="tokenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#16a34a"/>
+                        </linearGradient>
+                        <linearGradient id="apiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#60a5fa"/>
+                            <stop offset="100%" style="stop-color:#3b82f6"/>
+                        </linearGradient>
+                        <filter id="shadowAuth" x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow dx="2" dy="3" stdDeviation="3" flood-opacity="0.3"/>
+                        </filter>
+                        <marker id="arrowAuth" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#60a5fa"/>
+                        </marker>
+                    </defs>
+                    
+                    <!-- Background -->
+                    <rect width="900" height="320" fill="#161b22"/>
+                    
+                    <!-- Section Labels -->
+                    <text x="150" y="30" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="bold">FRONTEND</text>
+                    <text x="450" y="30" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="bold">TOKEN SCOPES</text>
+                    <text x="750" y="30" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="bold">TARGET APIs</text>
+                    
+                    <!-- Workload SDK Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="50" y="50" width="200" height="70" rx="10" fill="url(#sdkGrad)"/>
+                        <text x="150" y="80" text-anchor="middle" fill="white" font-size="14" font-weight="bold">🔧 Workload SDK</text>
+                        <text x="150" y="100" text-anchor="middle" fill="rgba(255,255,255,0.7)" font-size="11">workloadClient.auth</text>
+                    </g>
+                    
+                    <!-- FabricClient Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="50" y="150" width="200" height="60" rx="10" fill="url(#sdkGrad)"/>
+                        <text x="150" y="180" text-anchor="middle" fill="white" font-size="14" font-weight="bold">FabricClient</text>
+                        <text x="150" y="198" text-anchor="middle" fill="rgba(255,255,255,0.7)" font-size="10">Workspaces, Items</text>
+                    </g>
+                    
+                    <!-- OneLakeClient Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="50" y="230" width="200" height="60" rx="10" fill="url(#sdkGrad)"/>
+                        <text x="150" y="260" text-anchor="middle" fill="white" font-size="14" font-weight="bold">OneLakeClient</text>
+                        <text x="150" y="278" text-anchor="middle" fill="rgba(255,255,255,0.7)" font-size="10">Files, Tables, Paths</text>
+                    </g>
+                    
+                    <!-- Fabric Token Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="350" y="80" width="200" height="70" rx="10" fill="url(#tokenGrad)"/>
+                        <text x="450" y="108" text-anchor="middle" fill="white" font-size="13" font-weight="bold">🎫 Fabric Token</text>
+                        <text x="450" y="130" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="10">api.fabric.microsoft.com</text>
+                    </g>
+                    
+                    <!-- Storage Token Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="350" y="170" width="200" height="70" rx="10" fill="url(#tokenGrad)"/>
+                        <text x="450" y="198" text-anchor="middle" fill="white" font-size="13" font-weight="bold">🎫 Storage Token</text>
+                        <text x="450" y="220" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="10">storage.azure.com</text>
+                    </g>
+                    
+                    <!-- Fabric REST API Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="650" y="80" width="200" height="70" rx="10" fill="url(#apiGrad)"/>
+                        <text x="750" y="108" text-anchor="middle" fill="white" font-size="13" font-weight="bold">🔌 Fabric REST API</text>
+                        <text x="750" y="130" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="10">Notebooks, Workspaces</text>
+                    </g>
+                    
+                    <!-- OneLake DFS API Box -->
+                    <g filter="url(#shadowAuth)">
+                        <rect x="650" y="170" width="200" height="70" rx="10" fill="url(#apiGrad)"/>
+                        <text x="750" y="198" text-anchor="middle" fill="white" font-size="13" font-weight="bold">🗄️ OneLake DFS API</text>
+                        <text x="750" y="220" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="10">Files, Tables, Delta</text>
+                    </g>
+                    
+                    <!-- Arrows: SDK to Tokens -->
+                    <line x1="250" y1="75" x2="350" y2="100" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowAuth)"/>
+                    <text x="300" y="75" text-anchor="middle" fill="#22c55e" font-size="10">acquireToken()</text>
+                    
+                    <line x1="250" y1="95" x2="350" y2="195" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowAuth)"/>
+                    
+                    <!-- Arrows: Tokens to APIs -->
+                    <line x1="550" y1="115" x2="650" y2="115" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowAuth)"/>
+                    <line x1="550" y1="205" x2="650" y2="205" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowAuth)"/>
+                    
+                    <!-- Arrows: Clients to APIs -->
+                    <path d="M 250 180 Q 400 180 400 115 Q 400 115 650 115" stroke="#0078d4" stroke-width="2" fill="none" stroke-dasharray="5,3" marker-end="url(#arrowAuth)"/>
+                    <text x="420" y="155" fill="#8b949e" font-size="10">Bearer token</text>
+                    
+                    <path d="M 250 260 Q 400 260 400 205 Q 400 205 650 205" stroke="#0078d4" stroke-width="2" fill="none" stroke-dasharray="5,3" marker-end="url(#arrowAuth)"/>
+                    <text x="420" y="250" fill="#8b949e" font-size="10">Bearer token</text>
+                </svg>
             </div>
         </div>
 
