@@ -1021,17 +1021,54 @@ nuget pack package.nuspec -OutputDirectory .
                 <h4>💡 Architecture Overview</h4>
                 <p>PRA Zone Manager is a <strong>Microsoft Fabric Workload</strong> that runs as an embedded application inside the Fabric portal. 
                 The workload follows Microsoft's recommended architecture pattern with a frontend hosted on Azure Static Web Apps and an optional backend on Azure Functions.</p>
-                <ul>
-                    <li><strong>Frontend (Active)</strong>: React SPA loaded via iframe in Fabric portal, handles all user interactions</li>
-                    <li><strong>Backend (Reserved)</strong>: Azure Functions ready for future scheduled jobs and async operations</li>
-                    <li><strong>OneLake</strong>: Source data accessed via DFS API with Azure Storage tokens</li>
-                    <li><strong>Azure Storage</strong>: Target destination for disaster recovery backups</li>
-                </ul>
             </div>
 
             <!-- D2 Architecture Diagram -->
             <div class="d2-diagram">
                 <img src="architecture.svg" alt="Architecture Diagram" />
+            </div>
+
+            <div class="explanation">
+                <h4>🏢 Comment fonctionne le Fabric Shell ?</h4>
+                <p>Le <strong>Fabric Shell</strong> (UI Shell) est le conteneur principal du portail Microsoft Fabric. Il charge notre workload dans une <strong>iframe</strong> sécurisée :</p>
+                <ul>
+                    <li><strong>Chargement</strong> : Quand l'utilisateur ouvre PRA Zone Manager, Fabric charge notre frontend depuis Azure Static Web Apps dans une iframe</li>
+                    <li><strong>Communication</strong> : Le Workload SDK (<code>@ms-fabric/workload-client</code>) établit un canal de communication bidirectionnel entre l'iframe et le Shell</li>
+                    <li><strong>Contexte</strong> : Le Shell transmet le contexte utilisateur (workspace actuel, tenant, permissions) au workload</li>
+                    <li><strong>Navigation</strong> : Le workload peut demander au Shell de naviguer vers d'autres pages Fabric</li>
+                </ul>
+            </div>
+
+            <div class="explanation">
+                <h4>🔌 Comment se font les appels API ?</h4>
+                <p>Tous les appels aux APIs Microsoft passent par un flux d'authentification géré par le SDK :</p>
+                <ol>
+                    <li><strong>Demande de token</strong> : Le frontend appelle <code>workloadClient.auth.acquireFrontendAccessToken()</code> avec le scope requis</li>
+                    <li><strong>Token silencieux</strong> : Le SDK demande un token au Fabric Shell qui le récupère depuis Entra ID (sans popup pour l'utilisateur)</li>
+                    <li><strong>Appel API</strong> : Le frontend utilise le token Bearer dans les headers HTTP pour appeler les APIs</li>
+                    <li><strong>Réponse</strong> : Les APIs retournent les données JSON (workspaces, lakehouses, fichiers...)</li>
+                </ol>
+            </div>
+
+            <div class="grid-2">
+                <div class="card" style="margin-bottom: 0;">
+                    <h4>📡 Fabric REST API</h4>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem;">Scope: <code>https://api.fabric.microsoft.com/.default</code></p>
+                    <ul style="color: var(--text-secondary); font-size: 0.9rem;">
+                        <li><code>GET /workspaces</code> - Liste des workspaces</li>
+                        <li><code>GET /workspaces/{id}/lakehouses</code> - Lakehouses</li>
+                        <li><code>POST /workspaces/{id}/items</code> - Créer notebook</li>
+                    </ul>
+                </div>
+                <div class="card" style="margin-bottom: 0;">
+                    <h4>🗄️ OneLake DFS API</h4>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem;">Scope: <code>https://storage.azure.com/.default</code></p>
+                    <ul style="color: var(--text-secondary); font-size: 0.9rem;">
+                        <li><code>GET /{workspace}?resource=filesystem</code> - Liste racine</li>
+                        <li><code>GET /{workspace}?directory={path}</code> - Contenu dossier</li>
+                        <li>Protocole Azure Data Lake Storage Gen2</li>
+                    </ul>
+                </div>
             </div>
         </div>
 
@@ -1039,13 +1076,29 @@ nuget pack package.nuspec -OutputDirectory .
             <h2>🔄 Data Flow - User Journey</h2>
             
             <div class="explanation">
-                <h4>💡 How It Works</h4>
-                <p>When a user opens PRA Zone Manager from the Fabric portal, the following sequence occurs:</p>
+                <h4>💡 Parcours Utilisateur</h4>
+                <p>Voici le parcours complet d'un utilisateur qui veut sauvegarder des données OneLake vers Azure Storage :</p>
             </div>
 
             <!-- D2 Data Flow Diagram -->
             <div class="d2-diagram">
                 <img src="data-flow.svg" alt="Data Flow Diagram" />
+            </div>
+
+            <div class="explanation">
+                <h4>📋 Étapes détaillées</h4>
+                <ol>
+                    <li><strong>Ouverture</strong> : L'utilisateur clique sur "PRA Zone Manager" dans le menu Create de Fabric</li>
+                    <li><strong>Chargement iframe</strong> : Fabric Shell charge le frontend React dans une iframe sécurisée</li>
+                    <li><strong>Initialisation SDK</strong> : Le workload initialise le SDK et récupère le contexte (workspace actuel)</li>
+                    <li><strong>Liste workspaces</strong> : Appel API pour afficher tous les workspaces accessibles</li>
+                    <li><strong>Navigation arbre</strong> : L'utilisateur déplie les workspaces → lakehouses → Files/Tables</li>
+                    <li><strong>Chargement OneLake</strong> : Appels DFS API pour lister le contenu des dossiers</li>
+                    <li><strong>Sélection</strong> : L'utilisateur coche les éléments à sauvegarder</li>
+                    <li><strong>Génération</strong> : Clic sur "Generate" → création du code PySpark</li>
+                    <li><strong>Déploiement</strong> : Clic sur "Deploy" → création du notebook dans le workspace via API</li>
+                    <li><strong>Exécution</strong> : L'utilisateur ouvre et exécute le notebook dans Fabric</li>
+                </ol>
             </div>
         </div>
 
@@ -1053,14 +1106,46 @@ nuget pack package.nuspec -OutputDirectory .
             <h2>🔐 Authentication Flow</h2>
             
             <div class="explanation">
-                <h4>💡 Token Management</h4>
-                <p>The Fabric Workload SDK handles token acquisition transparently. The frontend requests tokens with specific scopes 
-                for different APIs. No secrets are stored in the frontend - everything goes through the Workload SDK.</p>
+                <h4>💡 Gestion des Tokens</h4>
+                <p>Le Workload SDK gère l'authentification de manière transparente. Aucun secret n'est stocké dans le frontend - 
+                tout passe par le SDK qui communique avec le Fabric Shell.</p>
             </div>
 
             <!-- D2 Auth Flow Diagram -->
             <div class="d2-diagram">
                 <img src="auth-flow.svg" alt="Authentication Flow Diagram" />
+            </div>
+
+            <div class="explanation">
+                <h4>🔑 Deux types de tokens</h4>
+                <ul>
+                    <li><strong>Fabric Token</strong> (<code>api.fabric.microsoft.com</code>) : Pour appeler l'API REST Fabric (workspaces, items, notebooks)</li>
+                    <li><strong>Storage Token</strong> (<code>storage.azure.com</code>) : Pour accéder à OneLake via le protocole DFS (Azure Data Lake Storage Gen2)</li>
+                </ul>
+                <p style="margin-top: 15px;">Les tokens sont :</p>
+                <ul>
+                    <li>✅ Acquis silencieusement (pas de popup)</li>
+                    <li>✅ Rafraîchis automatiquement par le SDK</li>
+                    <li>✅ Scopés aux permissions de l'utilisateur connecté</li>
+                    <li>✅ Jamais exposés dans le code source</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>⚡ Backend - Rôle Futur</h2>
+            
+            <div class="explanation">
+                <h4>💡 Pourquoi un backend Azure Functions ?</h4>
+                <p>Actuellement, tous les appels API se font depuis le frontend. Le backend est <strong>déployé mais non utilisé</strong>, 
+                réservé pour des fonctionnalités futures qui nécessitent :</p>
+                <ul>
+                    <li><strong>Opérations longues</strong> : Copies de données volumineuses avec suivi de progression</li>
+                    <li><strong>Jobs planifiés</strong> : Sauvegardes automatiques via Timer Triggers</li>
+                    <li><strong>Historique persistant</strong> : Stockage des exécutions dans Cosmos DB ou SQL</li>
+                    <li><strong>Webhooks</strong> : Réception d'événements Fabric (notifications de changement)</li>
+                    <li><strong>Secrets</strong> : Credentials Azure Storage pour la destination (service principal)</li>
+                </ul>
             </div>
         </div>
 
