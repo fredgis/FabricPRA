@@ -82,8 +82,10 @@ sequenceDiagram
 - **PowerShell 7+** (pwsh) - [Install PowerShell](https://aka.ms/powershell)
 - Node.js 18+ and npm
 - Azure subscription
-- Microsoft Fabric workspace
-- Microsoft Entra ID app registration (for production)
+- Microsoft Fabric workspace with Admin access
+- Microsoft Entra ID app registration (configured as SPA with multitenant support)
+- Custom domain verified in Microsoft Entra ID (for Fabric workload deployment)
+- NuGet CLI for building workload packages
 
 ## 🚀 Quick Start
 
@@ -197,38 +199,76 @@ az staticwebapp create `
   --location eastus
 ```
 
-### 2. Configure Microsoft Entra ID
+### 2. Configure Microsoft Entra ID Application
 
-1. **Register Application:**
-   - Go to Azure Portal > Microsoft Entra ID > App registrations
-   - Click "New registration"
-   - Name: "PRA Zone Manager"
-   - Supported account types: Single tenant
-   - Redirect URI: Add your frontend URL
+> ⚠️ **Critical**: The Entra ID app configuration is essential for the workload to function. Follow these steps exactly.
 
-2. **Configure API Permissions:**
-   - Add Microsoft Graph permissions if needed for OneLake access
-   - Add Storage permissions for Azure Storage
+#### Step 1: Register Application
 
-3. **Enable Managed Identity:**
-   ```powershell
-   # Enable system-assigned identity for backend
-   az webapp identity assign `
-     --name pra-zone-backend `
-     --resource-group pra-zone-manager-rg
-   
-   # Get the principal ID
-   $principalId = az webapp identity show `
-     --name pra-zone-backend `
-     --resource-group pra-zone-manager-rg `
-     --query principalId -o tsv
-   
-   # Grant Storage Blob Data Contributor role
-   az role assignment create `
-     --assignee $principalId `
-     --role "Storage Blob Data Contributor" `
-     --scope "/subscriptions/<subscription-id>/resourceGroups/pra-zone-manager-rg/providers/Microsoft.Storage/storageAccounts/prazonebackups"
+1. Go to **Azure Portal** → **Microsoft Entra ID** → **App registrations**
+2. Click **"+ New registration"**
+3. Configure:
+   - **Name**: `PRA Zone Manager` (or your workload name)
+   - **Supported account types**: **"Accounts in any organizational directory (Any Microsoft Entra ID tenant - Multitenant)"**
+   - Click **Register**
+
+4. Note the **Application (client) ID** - you'll need this for the manifest
+
+#### Step 2: Configure Authentication (SPA Platform)
+
+> ⚠️ **Important**: You MUST use **Single-page application (SPA)** platform, NOT Web platform.
+
+1. Go to **Authentication** → **+ Add a platform** → **Single-page application**
+2. Add these **Redirect URIs**:
    ```
+   http://localhost:60006/close
+   https://app.powerbi.com/workloadSignIn/{YOUR-TENANT-ID}/Org.YourWorkloadName
+   https://app.fabric.microsoft.com/workloadSignIn/{YOUR-TENANT-ID}/Org.YourWorkloadName
+   https://your-frontend-domain.com/close
+   ```
+   Replace `{YOUR-TENANT-ID}` with your Fabric tenant ID and update the workload name.
+
+3. In **Implicit grant and hybrid flows**, check:
+   - ✅ **Access tokens**
+   - ✅ **ID tokens**
+
+4. Set **Allow public client flows** → **Yes**
+
+5. Click **Save**
+
+#### Step 3: Configure API Permissions
+
+1. Go to **API permissions** → **+ Add a permission**
+2. Click **APIs my organization uses** tab
+3. Search for **"Power BI Service"** and select it
+4. Select **Delegated permissions**
+5. Add these permissions:
+   - `Workspace.Read.All`
+   - `Item.Read.All`
+   - `Item.ReadWrite.All`
+   - `Item.Execute.All`
+   - `Item.Reshare.All`
+   - (Add any other permissions shown)
+
+6. Click **Add permissions**
+7. Click **"Grant admin consent for [tenant]"** button
+8. Confirm the consent
+
+#### Step 4: Expose an API (Optional but Recommended)
+
+1. Go to **Expose an API**
+2. Click **+ Add** next to "Application ID URI"
+3. Accept the default value (e.g., `api://your-app-id`)
+4. Click **Save**
+
+#### Step 5: Verify Configuration
+
+Your app should have:
+- ✅ Multitenant support enabled
+- ✅ SPA redirect URIs (not Web)
+- ✅ Access tokens and ID tokens enabled
+- ✅ Public client flows allowed
+- ✅ Power BI Service permissions with admin consent
 
 ### 3. Configure Custom Domain (Required for Fabric)
 
@@ -431,7 +471,131 @@ The Fabric workload package requires specific file formats. Here are the correct
 }
 ```
 
-### 5. Deploy Services
+### 5. Integrate Fabric Workload SDK in Frontend
+
+> ⚠️ **Critical**: Your frontend MUST use the `@ms-fabric/workload-client` SDK to communicate with Fabric. A standard React app will NOT work.
+
+#### Install SDK
+
+```powershell
+cd Workload/Frontend
+npm install @ms-fabric/workload-client history
+```
+
+#### Entry Point (main.tsx)
+
+Replace your standard React entry point with the Fabric bootstrap:
+
+```typescript
+import { bootstrap } from '@ms-fabric/workload-client';
+
+// Handle authentication redirect
+const redirectUriPath = '/close';
+const url = new URL(window.location.href);
+if (url.pathname?.startsWith(redirectUriPath)) {
+  if (url?.hash?.includes("error")) {
+    console.error('Authentication error:', url.hash);
+  }
+  window.close();
+}
+
+// Check if running inside Fabric iframe or standalone
+const isInFabric = window.parent !== window;
+
+if (isInFabric) {
+  bootstrap({
+    initializeWorker: (params) => {
+      return import('./index.worker').then(({ initialize }) => initialize(params));
+    },
+    initializeUI: (params) => {
+      return import('./index.ui').then(({ initialize }) => initialize(params));
+    },
+  });
+} else {
+  // Standalone mode for testing outside Fabric
+  import('./index.standalone').then(({ initialize }) => initialize());
+}
+```
+
+#### UI Initializer (index.ui.tsx)
+
+```typescript
+import { createBrowserHistory } from 'history';
+import { createRoot } from 'react-dom/client';
+import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import { createWorkloadClient, InitParams } from '@ms-fabric/workload-client';
+import App from './App';
+
+export async function initialize(params: InitParams) {
+  const workloadClient = createWorkloadClient();
+  const history = createBrowserHistory();
+
+  // Handle navigation events from Fabric
+  workloadClient.navigation.onNavigate((route) => {
+    history.replace(route.targetUrl);
+  });
+
+  // Handle tab actions from Fabric
+  workloadClient.action.onAction(async function ({ action, data }) {
+    switch (action) {
+      case 'item.tab.onInit':
+        return { title: 'Your Item Title' };
+      case 'item.tab.canDeactivate':
+        return { canDeactivate: true };
+      case 'item.tab.onDeactivate':
+      case 'item.tab.canDestroy':
+      case 'item.tab.onDestroy':
+      case 'item.tab.onDelete':
+        return {};
+      default:
+        return {};
+    }
+  });
+
+  const root = createRoot(document.getElementById('root')!);
+  root.render(
+    <FluentProvider theme={webLightTheme}>
+      <App />
+    </FluentProvider>
+  );
+}
+```
+
+#### Worker Initializer (index.worker.ts)
+
+```typescript
+import { createWorkloadClient, InitParams, NotificationType } from '@ms-fabric/workload-client';
+
+export async function initialize(params: InitParams) {
+  const workloadClient = createWorkloadClient();
+
+  workloadClient.action.onAction(async function ({ action, data }) {
+    switch (action) {
+      case 'item.onCreationSuccess': {
+        const itemData = data as { item: { objectId: string; itemType: string } };
+        await workloadClient.page.open({
+          workloadName: 'Org.YourWorkloadName',
+          route: `/YourItemType-editor/${itemData.item.objectId}` as any,
+        });
+        return { succeeded: true };
+      }
+      case 'item.onCreationFailure': {
+        const failureData = data as { errorCode?: string };
+        await workloadClient.notification.open({
+          title: 'Error creating item',
+          notificationType: NotificationType.Error,
+          message: `Failed to create item. Error: ${failureData.errorCode || 'Unknown'}`,
+        });
+        return;
+      }
+      default:
+        return {};
+    }
+  });
+}
+```
+
+### 6. Deploy Services
 
 **Backend:**
 ```powershell
@@ -448,8 +612,15 @@ az webapp deployment source config-zip `
 ```
 
 **Frontend:**
+
+> 💡 **Note**: The frontend uses `VITE_API_URL` environment variable for the backend URL. The default is `https://pra-zone-backend.azurewebsites.net/api`. Set this during build if using a different backend.
+
 ```powershell
 cd Workload/Frontend
+
+# Set backend URL if different from default
+$env:VITE_API_URL = "https://your-backend.azurewebsites.net/api"
+
 npm run build
 
 # Deploy via SWA CLI
@@ -462,7 +633,7 @@ $TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group 
 swa deploy ./dist --deployment-token $TOKEN --env production
 ```
 
-### 6. Create NuGet Package
+### 7. Create NuGet Package
 
 #### Package Structure
 
@@ -522,7 +693,7 @@ Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.
 .\nuget.exe pack YourWorkload.nuspec -OutputDirectory . -NoPackageAnalysis
 ```
 
-### 7. Upload Workload to Fabric
+### 8. Upload Workload to Fabric
 
 1. **Enable Developer Mode (for testing):**
    - Go to Fabric Admin Portal → Tenant settings
@@ -547,7 +718,7 @@ Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.
 | `Required properties missing: displayNamePlural` | Add `displayNamePlural` to item JSON |
 | `Invalid type. Expected Object but got String. Path 'icon'` | Change `"icon": "name.png"` to `"icon": {"name": "name.png"}` |
 
-### 8. Local Development with DevGateway (Optional)
+### 9. Local Development with DevGateway (Optional)
 
 For local development without uploading to Fabric, use the DevGateway from the [Fabric Extensibility Toolkit](https://github.com/microsoft/Microsoft-Fabric-tools-workload):
 
@@ -664,7 +835,70 @@ cd Workload/Backend
 npm test
 ```
 
-## 📝 Common Issues
+## 📝 Common Issues & Troubleshooting
+
+### Issue: "Cannot deserialize XML: There is an error in XML document (2, 2)"
+
+**Cause:** Incorrect root element in manifest XML files.
+
+**Solution:** 
+- WorkloadManifest.xml must have root `<WorkloadManifestConfiguration SchemaVersion="2.0.0">`
+- Item XML files must have root `<ItemManifestConfiguration SchemaVersion="2.0.0">`
+
+### Issue: "WorkloadName must start with 'Org.' prefix"
+
+**Cause:** Fabric requires all workload names to use the `Org.` prefix.
+
+**Solution:** Rename your workload to `Org.YourWorkloadName` in WorkloadManifest.xml.
+
+### Issue: "Frontend Uri domain not in tenant domains list"
+
+**Cause:** The frontend URL uses a domain not verified in your Entra tenant.
+
+**Solution:**
+1. Purchase a custom domain
+2. Verify it in Microsoft Entra ID (Settings → Domain names → Add)
+3. Configure it on your Static Web App
+4. Update WorkloadManifest.xml with the new URL
+
+### Issue: "The 'Name' element is invalid - Backend"
+
+**Cause:** Fabric only accepts a `Frontend` endpoint, not `Backend`.
+
+**Solution:** Remove any `<Endpoint Name="Backend">` from WorkloadManifest.xml.
+
+### Issue: Authentication 400 Bad Request on token endpoint
+
+**Cause:** Wrong redirect URI platform type in Entra app registration.
+
+**Solution:**
+1. Go to Entra App → Authentication
+2. **Remove** any Web platform redirect URIs
+3. Add redirect URIs under **Single-page application (SPA)** platform:
+   - `https://app.powerbi.com/workloadSignIn/{tenant-id}/Org.YourWorkload`
+   - `https://app.fabric.microsoft.com/workloadSignIn/{tenant-id}/Org.YourWorkload`
+   - `https://your-frontend-domain.com/close`
+4. Enable **Access tokens** and **ID tokens** checkboxes
+5. Set **Allow public client flows** to **Yes**
+
+### Issue: Workload shows blank page in Fabric
+
+**Cause:** Frontend not using Fabric Workload SDK.
+
+**Solution:**
+1. Install `@ms-fabric/workload-client`
+2. Replace ReactDOM.render with `bootstrap()` from the SDK
+3. Create `index.ui.tsx` and `index.worker.ts` initialization files
+4. See Section 5 for complete code examples
+
+### Issue: "ERR_CONNECTION_REFUSED to localhost:5000"
+
+**Cause:** Frontend API client pointing to localhost instead of deployed backend.
+
+**Solution:** Update `src/services/api.ts` to use your deployed backend URL:
+```typescript
+const API_BASE_URL = 'https://your-backend.azurewebsites.net/api';
+```
 
 ### Issue: Package validation fails
 
@@ -673,12 +907,11 @@ npm test
 - Subdomains of your verified Entra domain
 - Return HTTP 200-399 status codes
 
-### Issue: Authentication fails
+### Issue: Item creation dialog doesn't open editor
 
-**Solution:** 
-- Verify Entra App ID is correct
-- Check redirect URIs are properly configured
-- Ensure managed identity has proper role assignments
+**Cause:** Worker not handling `item.onCreationSuccess` action.
+
+**Solution:** Implement the action handler in `index.worker.ts` to call `workloadClient.page.open()` with the correct route.
 
 ### Issue: Cannot connect to OneLake
 
@@ -704,14 +937,24 @@ The current implementation achieves the first milestone:
 ✅ Test file copy functionality (mock data for MVP)  
 ✅ Deployable Fabric workload package  
 ✅ Complete documentation  
+✅ Workload loads and authenticates in Fabric  
+✅ Item creation works in Fabric workspace  
 
 ### What Works Now:
 
-1. **UI**: Full Fabric-native interface with Fluent UI
+1. **UI**: Full Fabric-native interface with Fluent UI running in Fabric iframe
 2. **Directory Browser**: Tree view for OneLake selection (using mock data)
 3. **Job Creation**: Create and track copy jobs
 4. **Storage Integration**: Azure Storage upload with Managed Identity
 5. **Package**: Complete deployable workload package
+6. **Authentication**: Fully working Entra ID authentication via Fabric SDK
+7. **Item Lifecycle**: Create items in Fabric workspace, open editor
+
+### Known Limitations:
+
+1. Backend calls localhost in browser console (update `api.ts` with Azure URL)
+2. OneLake API not yet integrated (mock data only)
+3. No actual file copy yet (UI only)
 
 ### Next Steps for Production:
 
