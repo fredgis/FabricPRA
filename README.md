@@ -13,6 +13,23 @@ PRA Zone Manager enables organizations to implement disaster recovery strategies
 - Deploying notebooks directly to Fabric workspaces
 - Tracking execution history with status monitoring
 
+### Screenshots
+
+#### Main Interface - 3-Column Layout
+![Main Interface](images/IMG1.png)
+
+#### OneLake Tree Browser - Navigate Workspaces and Lakehouses
+![OneLake Browser](images/IMG2.png)
+
+#### Notebook Generation and Preview
+![Notebook Preview](images/IMG3.png)
+
+#### Configuration and Deployment
+![Configuration](images/IMG4.png)
+
+#### Execution History with Status Tracking
+![Execution History](images/IMG5.png)
+
 ---
 
 ## 📦 Part 1: Installation
