@@ -4,6 +4,8 @@
 
 A Microsoft Fabric workload for zone-based disaster recovery (PRA) of OneLake data to Azure Storage.
 
+📖 **[View Full Documentation](https://fredgis.github.io/FabricPRA/)** - Interactive dashboard with architecture diagrams
+
 ## 🎯 Overview
 
 PRA Zone Manager enables organizations to implement disaster recovery strategies by:
@@ -15,19 +17,19 @@ PRA Zone Manager enables organizations to implement disaster recovery strategies
 
 ### Screenshots
 
-#### Main Interface - 3-Column Layout
-![Main Interface](images/IMG1.png)
+#### OneLake Tree Browser & Main Interface
+![OneLake Tree Browser & Main Interface](images/IMG1.png)
 
-#### OneLake Tree Browser - Navigate Workspaces and Lakehouses
-![OneLake Browser](images/IMG2.png)
+#### Execution History
+![Execution History](images/IMG2.png)
 
-#### Notebook Generation and Preview
-![Notebook Preview](images/IMG3.png)
+#### Workload List
+![Workload List](images/IMG3.png)
 
-#### Configuration and Deployment
-![Configuration](images/IMG4.png)
+#### Item Creation
+![Item Creation](images/IMG4.png)
 
-#### Execution History with Status Tracking
+#### Workload Admin Page
 ![Execution History](images/IMG5.png)
 
 ---

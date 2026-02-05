@@ -4,22 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PRA Zone Manager - Dashboard</title>
-    <!-- Mermaid.js for diagrams -->
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
-    <script>
-        mermaid.initialize({ 
-            startOnLoad: true, 
-            theme: 'dark',
-            themeVariables: {
-                primaryColor: '#0078d4',
-                primaryTextColor: '#fff',
-                primaryBorderColor: '#106ebe',
-                lineColor: '#60a5fa',
-                secondaryColor: '#1e3a5f',
-                tertiaryColor: '#2d2d2d'
-            }
-        });
-    </script>
     <style>
         :root {
             --fabric-blue: #0078d4;
@@ -568,6 +552,131 @@
             margin-bottom: 5px;
         }
 
+        /* Sequence Diagram */
+        .sequence-diagram {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 1px solid var(--border);
+        }
+
+        .seq-row {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .seq-actor {
+            background: var(--fabric-blue);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-weight: 600;
+            text-align: center;
+            min-width: 100px;
+        }
+
+        .seq-message {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 20px;
+            margin: 5px 0;
+            font-size: 0.9rem;
+        }
+
+        .seq-from, .seq-to {
+            color: var(--fabric-blue);
+            font-weight: 600;
+            min-width: 80px;
+        }
+
+        .seq-arrow {
+            color: var(--success);
+            font-family: monospace;
+        }
+
+        .seq-label {
+            color: var(--text-secondary);
+            flex: 1;
+        }
+
+        /* Auth Flow Diagram */
+        .auth-flow {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 30px;
+            margin: 20px 0;
+            border: 1px solid var(--border);
+        }
+
+        .auth-section {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin: 15px 0;
+            flex-wrap: wrap;
+        }
+
+        .auth-box {
+            background: var(--bg-card);
+            border: 2px solid var(--border);
+            border-radius: 10px;
+            padding: 15px 25px;
+            text-align: center;
+            min-width: 180px;
+        }
+
+        .auth-box.sdk {
+            border-color: var(--fabric-blue);
+            background: linear-gradient(135deg, var(--fabric-light) 0%, var(--bg-card) 100%);
+        }
+
+        .auth-box.token {
+            border-color: var(--success);
+            background: linear-gradient(135deg, #1a3d1a 0%, var(--bg-card) 100%);
+        }
+
+        .auth-box.api {
+            border-color: #60a5fa;
+            background: linear-gradient(135deg, #1e3a5f 0%, var(--bg-card) 100%);
+        }
+
+        .auth-box .icon {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+        }
+
+        .auth-box .title {
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .auth-box .subtitle {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .auth-arrows {
+            display: flex;
+            justify-content: center;
+        }
+
+        .auth-arrow-line {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: var(--fabric-blue);
+            font-size: 0.9rem;
+        }
+
+        .arrow-down {
+            font-size: 1.5rem;
+        }
+
         /* Lightbox */
         .lightbox {
             display: none;
@@ -702,24 +811,24 @@
             <h2>📸 Screenshots</h2>
             <div class="gallery">
                 <div class="gallery-item">
-                    <img src="images/IMG1.png" alt="Main Interface" onclick="openLightbox(this)">
-                    <div class="caption">Main Interface - 3-Column Layout</div>
+                    <img src="images/IMG1.png" alt="OneLake Tree Browser & Main Interface" onclick="openLightbox(this)">
+                    <div class="caption">OneLake Tree Browser & Main Interface</div>
                 </div>
                 <div class="gallery-item">
-                    <img src="images/IMG2.png" alt="OneLake Browser" onclick="openLightbox(this)">
-                    <div class="caption">OneLake Tree Browser</div>
-                </div>
-                <div class="gallery-item">
-                    <img src="images/IMG3.png" alt="Notebook Preview" onclick="openLightbox(this)">
-                    <div class="caption">Notebook Generation & Preview</div>
-                </div>
-                <div class="gallery-item">
-                    <img src="images/IMG4.png" alt="Configuration" onclick="openLightbox(this)">
-                    <div class="caption">Configuration & Deployment</div>
-                </div>
-                <div class="gallery-item">
-                    <img src="images/IMG5.png" alt="Execution History" onclick="openLightbox(this)">
+                    <img src="images/IMG2.png" alt="Execution History" onclick="openLightbox(this)">
                     <div class="caption">Execution History</div>
+                </div>
+                <div class="gallery-item">
+                    <img src="images/IMG3.png" alt="Workload List" onclick="openLightbox(this)">
+                    <div class="caption">Workload List</div>
+                </div>
+                <div class="gallery-item">
+                    <img src="images/IMG4.png" alt="Item Creation" onclick="openLightbox(this)">
+                    <div class="caption">Item Creation</div>
+                </div>
+                <div class="gallery-item">
+                    <img src="images/IMG5.png" alt="Workload Admin Page" onclick="openLightbox(this)">
+                    <div class="caption">Workload Admin Page</div>
                 </div>
             </div>
         </div>
@@ -872,39 +981,57 @@ nuget pack package.nuspec -OutputDirectory .
                 </ul>
             </div>
 
-            <div class="mermaid-container">
-                <pre class="mermaid">
-graph TB
-    subgraph FabricPortal["🏢 Microsoft Fabric Portal"]
-        FabricUI[Fabric UI Shell]
-        OneLake[(OneLake Storage)]
-        FabricAPI[Fabric REST API]
-    end
-    
-    subgraph Workload["🛡️ PRA Zone Manager Workload"]
-        Frontend["⚛️ React Frontend<br/>Azure Static Web App<br/>Fluent UI v9"]
-        Backend["⚡ Azure Functions<br/>Node.js Backend<br/>(Reserved for future)"]
-    end
-    
-    subgraph Azure["☁️ Azure Services"]
-        Storage[("💾 Azure Storage<br/>Blob/ADLS Gen2<br/>Backup Destination")]
-        EntraID["🔐 Microsoft Entra ID<br/>OAuth 2.0"]
-    end
-    
-    FabricUI -->|"iframe"| Frontend
-    Frontend -->|"Workload SDK"| FabricUI
-    Frontend -->|"REST API + Token"| FabricAPI
-    Frontend -->|"DFS API"| OneLake
-    Frontend -.->|"acquireToken()"| EntraID
-    
-    Backend -.->|"Future: Scheduled Jobs"| OneLake
-    Backend -.->|"Future: Copy Operations"| Storage
-    
-    style Frontend fill:#22c55e,stroke:#16a34a,color:#fff
-    style Backend fill:#f59e0b,stroke:#d97706,color:#fff
-    style FabricPortal fill:#0078d4,stroke:#106ebe
-    style Azure fill:#0089d6,stroke:#0078d4
-                </pre>
+            <!-- HTML Architecture Diagram -->
+            <div class="architecture-diagram">
+                <div class="arch-row">
+                    <div class="arch-box fabric">
+                        <div class="icon">🏢</div>
+                        <div class="title">Microsoft Fabric Portal</div>
+                        <div class="subtitle">UI Shell + OneLake + REST API</div>
+                    </div>
+                </div>
+                
+                <div class="arch-row">
+                    <div class="arch-arrow down">⬇️ iframe</div>
+                </div>
+
+                <div class="arch-row">
+                    <div class="arch-box workload">
+                        <div class="icon">⚛️</div>
+                        <div class="title">React Frontend</div>
+                        <div class="subtitle">Azure Static Web App<br/>Fluent UI v9</div>
+                    </div>
+                    <div class="arch-arrow">⟷ API</div>
+                    <div class="arch-box workload" style="border-color: var(--warning);">
+                        <div class="icon">⚡</div>
+                        <div class="title">Azure Functions</div>
+                        <div class="subtitle">Node.js Backend<br/>(Reserved for future)</div>
+                    </div>
+                </div>
+
+                <div class="arch-row">
+                    <div class="arch-arrow down">⬇️ REST + DFS</div>
+                </div>
+
+                <div class="arch-row">
+                    <div class="arch-box azure">
+                        <div class="icon">🔐</div>
+                        <div class="title">Microsoft Entra ID</div>
+                        <div class="subtitle">OAuth 2.0 Authentication</div>
+                    </div>
+                    <div class="arch-arrow">⟷</div>
+                    <div class="arch-box azure">
+                        <div class="icon">🗄️</div>
+                        <div class="title">OneLake</div>
+                        <div class="subtitle">Source Data (DFS API)</div>
+                    </div>
+                    <div class="arch-arrow">⟷</div>
+                    <div class="arch-box azure">
+                        <div class="icon">💾</div>
+                        <div class="title">Azure Storage</div>
+                        <div class="subtitle">Backup Destination</div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -914,48 +1041,6 @@ graph TB
             <div class="explanation">
                 <h4>💡 How It Works</h4>
                 <p>When a user opens PRA Zone Manager from the Fabric portal, the following sequence occurs:</p>
-            </div>
-
-            <div class="mermaid-container">
-                <pre class="mermaid">
-sequenceDiagram
-    participant User
-    participant Fabric as Fabric Portal
-    participant Frontend as React Frontend
-    participant API as Fabric REST API
-    participant OneLake as OneLake DFS
-    participant NB as Notebook
-    
-    User->>Fabric: Open PRA Zone Manager
-    Fabric->>Frontend: Load in iframe
-    Frontend->>Frontend: Initialize Workload SDK
-    
-    Note over Frontend: User browses data sources
-    
-    Frontend->>API: GET /workspaces (with Fabric token)
-    API-->>Frontend: Workspaces list
-    
-    Frontend->>API: GET /workspaces/{id}/lakehouses
-    API-->>Frontend: Lakehouses list
-    
-    Frontend->>OneLake: List path (with Storage token)
-    OneLake-->>Frontend: Files and Tables
-    
-    Note over Frontend: User selects items & generates notebook
-    
-    User->>Frontend: Click "Generate"
-    Frontend->>Frontend: Build PySpark notebook code
-    
-    User->>Frontend: Click "Deploy"
-    Frontend->>API: POST /workspaces/{id}/items
-    API-->>Frontend: 202 Accepted + Location
-    
-    Note over NB: Notebook ready for execution
-    
-    User->>NB: Open & Execute in Fabric
-    NB->>OneLake: spark.read(source)
-    NB->>OneLake: spark.write(destination)
-                </pre>
             </div>
 
             <div class="flow-diagram">
@@ -989,6 +1074,53 @@ sequenceDiagram
                     <div class="label">Execute</div>
                 </div>
             </div>
+
+            <!-- Sequence diagram in HTML -->
+            <div class="sequence-diagram">
+                <div class="seq-row">
+                    <div class="seq-actor">👤 User</div>
+                    <div class="seq-actor">🏢 Fabric</div>
+                    <div class="seq-actor">⚛️ Frontend</div>
+                    <div class="seq-actor">🔌 API</div>
+                    <div class="seq-actor">🗄️ OneLake</div>
+                </div>
+                <div class="seq-message">
+                    <span class="seq-from">User</span>
+                    <span class="seq-arrow">──────────▶</span>
+                    <span class="seq-to">Fabric</span>
+                    <span class="seq-label">Open PRA Zone Manager</span>
+                </div>
+                <div class="seq-message">
+                    <span class="seq-from">Fabric</span>
+                    <span class="seq-arrow">──────────▶</span>
+                    <span class="seq-to">Frontend</span>
+                    <span class="seq-label">Load in iframe</span>
+                </div>
+                <div class="seq-message">
+                    <span class="seq-from">Frontend</span>
+                    <span class="seq-arrow">──────────▶</span>
+                    <span class="seq-to">API</span>
+                    <span class="seq-label">GET /workspaces (token)</span>
+                </div>
+                <div class="seq-message">
+                    <span class="seq-from">Frontend</span>
+                    <span class="seq-arrow">──────────▶</span>
+                    <span class="seq-to">OneLake</span>
+                    <span class="seq-label">List Files/Tables (DFS)</span>
+                </div>
+                <div class="seq-message">
+                    <span class="seq-from">User</span>
+                    <span class="seq-arrow">──────────▶</span>
+                    <span class="seq-to">Frontend</span>
+                    <span class="seq-label">Select + Generate + Deploy</span>
+                </div>
+                <div class="seq-message">
+                    <span class="seq-from">Frontend</span>
+                    <span class="seq-arrow">──────────▶</span>
+                    <span class="seq-to">API</span>
+                    <span class="seq-label">POST /items (create notebook)</span>
+                </div>
+            </div>
         </div>
 
         <div class="card">
@@ -1000,35 +1132,55 @@ sequenceDiagram
                 for different APIs. No secrets are stored in the frontend - everything goes through the Workload SDK.</p>
             </div>
 
-            <div class="mermaid-container">
-                <pre class="mermaid">
-flowchart LR
-    subgraph Frontend["React Frontend"]
-        SDK["Workload SDK"]
-        FC["FabricClient"]
-        OC["OneLakeClient"]
-    end
-    
-    subgraph Tokens["Token Scopes"]
-        FT["api.fabric.microsoft.com"]
-        ST["storage.azure.com"]
-    end
-    
-    subgraph APIs["APIs"]
-        FAPI["Fabric REST API"]
-        OAPI["OneLake DFS API"]
-    end
-    
-    SDK -->|"acquireToken()"| FT
-    SDK -->|"acquireToken()"| ST
-    
-    FC -->|"Bearer token"| FAPI
-    OC -->|"Bearer token"| OAPI
-    
-    style SDK fill:#0078d4,stroke:#106ebe,color:#fff
-    style FT fill:#22c55e,stroke:#16a34a,color:#fff
-    style ST fill:#22c55e,stroke:#16a34a,color:#fff
-                </pre>
+            <!-- HTML Auth Flow Diagram -->
+            <div class="auth-flow">
+                <div class="auth-section">
+                    <div class="auth-box sdk">
+                        <div class="icon">🔧</div>
+                        <div class="title">Workload SDK</div>
+                        <div class="subtitle">workloadClient.auth</div>
+                    </div>
+                </div>
+                
+                <div class="auth-arrows">
+                    <div class="auth-arrow-line">
+                        <span>acquireToken()</span>
+                        <span class="arrow-down">⬇️</span>
+                    </div>
+                </div>
+
+                <div class="auth-section">
+                    <div class="auth-box token">
+                        <div class="icon">🎫</div>
+                        <div class="title">Fabric Token</div>
+                        <div class="subtitle">api.fabric.microsoft.com</div>
+                    </div>
+                    <div class="auth-box token">
+                        <div class="icon">🎫</div>
+                        <div class="title">Storage Token</div>
+                        <div class="subtitle">storage.azure.com</div>
+                    </div>
+                </div>
+
+                <div class="auth-arrows">
+                    <div class="auth-arrow-line">
+                        <span>Bearer token</span>
+                        <span class="arrow-down">⬇️</span>
+                    </div>
+                </div>
+
+                <div class="auth-section">
+                    <div class="auth-box api">
+                        <div class="icon">🔌</div>
+                        <div class="title">Fabric REST API</div>
+                        <div class="subtitle">Workspaces, Items, Notebooks</div>
+                    </div>
+                    <div class="auth-box api">
+                        <div class="icon">🗄️</div>
+                        <div class="title">OneLake DFS API</div>
+                        <div class="subtitle">Files, Tables, Paths</div>
+                    </div>
+                </div>
             </div>
         </div>
 
