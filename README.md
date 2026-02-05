@@ -146,7 +146,7 @@ Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip
 cd ~
 rm -rf frontend-dist
 unzip frontend-dist.zip -d frontend-dist
-TOKEN=$(az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o tsv)
+$TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o tsv
 npx @azure/static-web-apps-cli deploy ./frontend-dist --deployment-token $TOKEN --env production
 ```
 
