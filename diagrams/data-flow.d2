@@ -1,0 +1,52 @@
+direction: right
+
+# User Journey Data Flow
+User: {
+  label: "👤 User"
+  shape: person
+  style.fill: "#0078d4"
+  style.font-color: "#ffffff"
+}
+
+Fabric: {
+  label: "🏢 Fabric Portal"
+  style.fill: "#0078d4"
+  style.font-color: "#ffffff"
+}
+
+Frontend: {
+  label: "⚛️ React Frontend"
+  style.fill: "#22c55e"
+  style.font-color: "#ffffff"
+}
+
+API: {
+  label: "🔌 Fabric API"
+  style.fill: "#60a5fa"
+  style.font-color: "#ffffff"
+}
+
+OneLake: {
+  label: "🗄️ OneLake"
+  shape: cylinder
+  style.fill: "#60a5fa"
+  style.font-color: "#ffffff"
+}
+
+Notebook: {
+  label: "📓 Notebook"
+  style.fill: "#f59e0b"
+  style.font-color: "#ffffff"
+}
+
+# Flow
+User -> Fabric: "1. Open Workload"
+Fabric -> Frontend: "2. Load iframe"
+Frontend -> API: "3. GET /workspaces"
+API -> Frontend: "4. Workspaces list"
+Frontend -> OneLake: "5. List Files/Tables"
+OneLake -> Frontend: "6. Data paths"
+User -> Frontend: "7. Select + Generate"
+Frontend -> API: "8. POST /items"
+API -> Notebook: "9. Create notebook"
+User -> Notebook: "10. Execute"

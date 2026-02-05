@@ -1,0 +1,94 @@
+direction: down
+
+MicrosoftFabric: {
+  label: "🏢 Microsoft Fabric Portal"
+  style.fill: "#0078d4"
+  style.font-color: "#ffffff"
+
+  FabricUI: {
+    label: "Fabric UI Shell"
+    style.fill: "#106ebe"
+    style.font-color: "#ffffff"
+  }
+
+  OneLake: {
+    label: "OneLake Storage"
+    shape: cylinder
+    style.fill: "#106ebe"
+    style.font-color: "#ffffff"
+  }
+
+  FabricAPI: {
+    label: "Fabric REST API"
+    style.fill: "#106ebe"
+    style.font-color: "#ffffff"
+  }
+}
+
+PRAWorkload: {
+  label: "🛡️ PRA Zone Manager Workload"
+  style.fill: "#1a3d1a"
+  style.font-color: "#ffffff"
+
+  Frontend: {
+    label: "⚛️ React Frontend\nAzure Static Web App\nFluent UI v9"
+    style.fill: "#22c55e"
+    style.font-color: "#ffffff"
+  }
+
+  Backend: {
+    label: "⚡ Azure Functions\nNode.js Backend\n(Reserved for future)"
+    style.fill: "#f59e0b"
+    style.font-color: "#ffffff"
+    style.stroke-dash: 4
+  }
+}
+
+Azure: {
+  label: "☁️ Azure Services"
+  style.fill: "#1e3a5f"
+  style.font-color: "#ffffff"
+
+  Storage: {
+    label: "💾 Azure Storage\nBlob / ADLS Gen2\nBackup Destination"
+    shape: cylinder
+    style.fill: "#60a5fa"
+    style.font-color: "#ffffff"
+  }
+
+  EntraID: {
+    label: "🔐 Microsoft Entra ID\nOAuth 2.0"
+    style.fill: "#60a5fa"
+    style.font-color: "#ffffff"
+  }
+}
+
+# Relations
+MicrosoftFabric.FabricUI -> PRAWorkload.Frontend: "iframe" {
+  style.stroke: "#60a5fa"
+}
+PRAWorkload.Frontend -> MicrosoftFabric.FabricUI: "Workload SDK" {
+  style.stroke: "#22c55e"
+}
+PRAWorkload.Frontend -> MicrosoftFabric.FabricAPI: "REST API + Token" {
+  style.stroke: "#60a5fa"
+}
+PRAWorkload.Frontend -> MicrosoftFabric.OneLake: "DFS API" {
+  style.stroke: "#60a5fa"
+}
+PRAWorkload.Frontend -> Azure.EntraID: "acquireToken()" {
+  style.stroke: "#22c55e"
+  style.stroke-dash: 3
+}
+
+PRAWorkload.Backend -> MicrosoftFabric.OneLake: {
+  label: "Future: Scheduled Jobs"
+  style.stroke: "#f59e0b"
+  style.stroke-dash: 4
+}
+
+PRAWorkload.Backend -> Azure.Storage: {
+  label: "Future: Copy Operations"
+  style.stroke: "#f59e0b"
+  style.stroke-dash: 4
+}

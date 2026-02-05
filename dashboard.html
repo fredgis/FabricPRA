@@ -245,6 +245,23 @@
             margin: 0 auto;
         }
 
+        /* D2 Diagram Container */
+        .d2-diagram {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+            text-align: center;
+        }
+
+        .d2-diagram img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+        }
+
         .arch-row {
             display: flex;
             justify-content: center;
@@ -1012,117 +1029,9 @@ nuget pack package.nuspec -OutputDirectory .
                 </ul>
             </div>
 
-            <!-- SVG Architecture Diagram -->
-            <div class="svg-diagram">
-                <svg viewBox="0 0 900 500" xmlns="http://www.w3.org/2000/svg">
-                    <!-- Definitions -->
-                    <defs>
-                        <linearGradient id="fabricGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#0078d4"/>
-                            <stop offset="100%" style="stop-color:#106ebe"/>
-                        </linearGradient>
-                        <linearGradient id="workloadGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#22c55e"/>
-                            <stop offset="100%" style="stop-color:#16a34a"/>
-                        </linearGradient>
-                        <linearGradient id="azureGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#60a5fa"/>
-                            <stop offset="100%" style="stop-color:#3b82f6"/>
-                        </linearGradient>
-                        <linearGradient id="warningGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#f59e0b"/>
-                            <stop offset="100%" style="stop-color:#d97706"/>
-                        </linearGradient>
-                        <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-                            <feDropShadow dx="2" dy="4" stdDeviation="4" flood-opacity="0.3"/>
-                        </filter>
-                        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-                            <polygon points="0 0, 10 3.5, 0 7" fill="#60a5fa"/>
-                        </marker>
-                        <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-                            <polygon points="0 0, 10 3.5, 0 7" fill="#f59e0b"/>
-                        </marker>
-                    </defs>
-                    
-                    <!-- Background -->
-                    <rect width="900" height="500" fill="#161b22"/>
-                    
-                    <!-- Fabric Portal Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="250" y="20" width="400" height="100" rx="12" fill="url(#fabricGrad)"/>
-                        <text x="450" y="55" text-anchor="middle" fill="white" font-size="18" font-weight="bold">🏢 Microsoft Fabric Portal</text>
-                        <text x="450" y="80" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="13">UI Shell • OneLake • REST API</text>
-                        <text x="450" y="100" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="11">app.fabric.microsoft.com</text>
-                    </g>
-                    
-                    <!-- Arrow: Fabric to Frontend -->
-                    <line x1="450" y1="120" x2="350" y2="170" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowhead)"/>
-                    <text x="380" y="150" fill="#8b949e" font-size="11">iframe</text>
-                    
-                    <!-- Frontend Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="150" y="180" width="200" height="120" rx="12" fill="url(#workloadGrad)"/>
-                        <text x="250" y="215" text-anchor="middle" fill="white" font-size="16" font-weight="bold">⚛️ React Frontend</text>
-                        <text x="250" y="240" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">Azure Static Web App</text>
-                        <text x="250" y="260" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">Fluent UI v9 + TypeScript</text>
-                        <text x="250" y="285" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">pra.yourdomain.com</text>
-                    </g>
-                    
-                    <!-- Backend Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="550" y="180" width="200" height="120" rx="12" fill="url(#warningGrad)"/>
-                        <text x="650" y="215" text-anchor="middle" fill="white" font-size="16" font-weight="bold">⚡ Azure Functions</text>
-                        <text x="650" y="240" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">Node.js Backend</text>
-                        <text x="650" y="260" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">(Reserved for future)</text>
-                        <text x="650" y="285" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">pra-zone-backend.azurewebsites.net</text>
-                    </g>
-                    
-                    <!-- Arrow: Frontend to Backend (dashed) -->
-                    <line x1="350" y1="240" x2="550" y2="240" stroke="#f59e0b" stroke-width="2" stroke-dasharray="8,4" marker-end="url(#arrowhead-dashed)"/>
-                    <text x="450" y="230" text-anchor="middle" fill="#8b949e" font-size="11">Future API</text>
-                    
-                    <!-- Arrow: Frontend to APIs -->
-                    <line x1="250" y1="300" x2="250" y2="350" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowhead)"/>
-                    <text x="265" y="330" fill="#8b949e" font-size="11">REST + DFS</text>
-                    
-                    <!-- Entra ID Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="50" y="370" width="180" height="100" rx="12" fill="url(#azureGrad)"/>
-                        <text x="140" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">🔐 Entra ID</text>
-                        <text x="140" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">OAuth 2.0</text>
-                        <text x="140" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Authentication</text>
-                    </g>
-                    
-                    <!-- OneLake Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="260" y="370" width="180" height="100" rx="12" fill="url(#azureGrad)"/>
-                        <text x="350" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">🗄️ OneLake</text>
-                        <text x="350" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">DFS API</text>
-                        <text x="350" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Source Data</text>
-                    </g>
-                    
-                    <!-- Azure Storage Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="470" y="370" width="180" height="100" rx="12" fill="url(#azureGrad)"/>
-                        <text x="560" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">💾 Azure Storage</text>
-                        <text x="560" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">Blob / ADLS Gen2</text>
-                        <text x="560" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Backup Destination</text>
-                    </g>
-                    
-                    <!-- Fabric API Box -->
-                    <g filter="url(#shadow)">
-                        <rect x="680" y="370" width="180" height="100" rx="12" fill="url(#fabricGrad)"/>
-                        <text x="770" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">🔌 Fabric API</text>
-                        <text x="770" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">REST API</text>
-                        <text x="770" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Notebooks, Items</text>
-                    </g>
-                    
-                    <!-- Connection lines -->
-                    <line x1="140" y1="370" x2="200" y2="300" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="4,2"/>
-                    <line x1="350" y1="370" x2="280" y2="300" stroke="#60a5fa" stroke-width="2"/>
-                    <line x1="650" y1="300" x2="560" y2="370" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,2"/>
-                    <line x1="650" y1="300" x2="770" y2="370" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,2"/>
-                </svg>
+            <!-- D2 Architecture Diagram -->
+            <div class="d2-diagram">
+                <img src="architecture.svg" alt="Architecture Diagram" />
             </div>
         </div>
 
@@ -1134,83 +1043,9 @@ nuget pack package.nuspec -OutputDirectory .
                 <p>When a user opens PRA Zone Manager from the Fabric portal, the following sequence occurs:</p>
             </div>
 
-            <div class="flow-diagram">
-                <div class="flow-step">
-                    <div class="number">1</div>
-                    <div class="label">Open Workload</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-step">
-                    <div class="number">2</div>
-                    <div class="label">Browse OneLake</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-step">
-                    <div class="number">3</div>
-                    <div class="label">Select Data</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-step">
-                    <div class="number">4</div>
-                    <div class="label">Generate Notebook</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-step">
-                    <div class="number">5</div>
-                    <div class="label">Deploy</div>
-                </div>
-                <div class="flow-arrow">→</div>
-                <div class="flow-step">
-                    <div class="number">6</div>
-                    <div class="label">Execute</div>
-                </div>
-            </div>
-
-            <!-- Sequence diagram in HTML -->
-            <div class="sequence-diagram">
-                <div class="seq-row">
-                    <div class="seq-actor">👤 User</div>
-                    <div class="seq-actor">🏢 Fabric</div>
-                    <div class="seq-actor">⚛️ Frontend</div>
-                    <div class="seq-actor">🔌 API</div>
-                    <div class="seq-actor">🗄️ OneLake</div>
-                </div>
-                <div class="seq-message">
-                    <span class="seq-from">User</span>
-                    <span class="seq-arrow">──────────▶</span>
-                    <span class="seq-to">Fabric</span>
-                    <span class="seq-label">Open PRA Zone Manager</span>
-                </div>
-                <div class="seq-message">
-                    <span class="seq-from">Fabric</span>
-                    <span class="seq-arrow">──────────▶</span>
-                    <span class="seq-to">Frontend</span>
-                    <span class="seq-label">Load in iframe</span>
-                </div>
-                <div class="seq-message">
-                    <span class="seq-from">Frontend</span>
-                    <span class="seq-arrow">──────────▶</span>
-                    <span class="seq-to">API</span>
-                    <span class="seq-label">GET /workspaces (token)</span>
-                </div>
-                <div class="seq-message">
-                    <span class="seq-from">Frontend</span>
-                    <span class="seq-arrow">──────────▶</span>
-                    <span class="seq-to">OneLake</span>
-                    <span class="seq-label">List Files/Tables (DFS)</span>
-                </div>
-                <div class="seq-message">
-                    <span class="seq-from">User</span>
-                    <span class="seq-arrow">──────────▶</span>
-                    <span class="seq-to">Frontend</span>
-                    <span class="seq-label">Select + Generate + Deploy</span>
-                </div>
-                <div class="seq-message">
-                    <span class="seq-from">Frontend</span>
-                    <span class="seq-arrow">──────────▶</span>
-                    <span class="seq-to">API</span>
-                    <span class="seq-label">POST /items (create notebook)</span>
-                </div>
+            <!-- D2 Data Flow Diagram -->
+            <div class="d2-diagram">
+                <img src="data-flow.svg" alt="Data Flow Diagram" />
             </div>
         </div>
 
@@ -1223,122 +1058,9 @@ nuget pack package.nuspec -OutputDirectory .
                 for different APIs. No secrets are stored in the frontend - everything goes through the Workload SDK.</p>
             </div>
 
-            <!-- SVG Auth Flow Timeline -->
-            <div class="svg-diagram">
-                <svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
-                    <defs>
-                        <linearGradient id="stepGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#0078d4"/>
-                            <stop offset="100%" style="stop-color:#106ebe"/>
-                        </linearGradient>
-                        <linearGradient id="tokenGradT" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#22c55e"/>
-                            <stop offset="100%" style="stop-color:#16a34a"/>
-                        </linearGradient>
-                        <linearGradient id="apiGradT" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" style="stop-color:#60a5fa"/>
-                            <stop offset="100%" style="stop-color:#3b82f6"/>
-                        </linearGradient>
-                        <filter id="shadowT" x="-20%" y="-20%" width="140%" height="140%">
-                            <feDropShadow dx="2" dy="3" stdDeviation="3" flood-opacity="0.3"/>
-                        </filter>
-                        <marker id="arrowT" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-                            <polygon points="0 0, 10 3.5, 0 7" fill="#60a5fa"/>
-                        </marker>
-                    </defs>
-                    
-                    <!-- Background -->
-                    <rect width="900" height="400" fill="#161b22"/>
-                    
-                    <!-- Title -->
-                    <text x="450" y="30" text-anchor="middle" fill="#e6edf3" font-size="16" font-weight="bold">Authentication Timeline</text>
-                    
-                    <!-- Timeline line -->
-                    <line x1="50" y1="200" x2="850" y2="200" stroke="#30363d" stroke-width="3"/>
-                    
-                    <!-- Step 1: User opens workload -->
-                    <g filter="url(#shadowT)">
-                        <circle cx="100" cy="200" r="25" fill="url(#stepGrad)"/>
-                        <text x="100" y="205" text-anchor="middle" fill="white" font-size="16" font-weight="bold">1</text>
-                    </g>
-                    <rect x="40" y="240" width="120" height="70" rx="8" fill="#21262d" stroke="#0078d4" stroke-width="2"/>
-                    <text x="100" y="265" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="bold">User Opens</text>
-                    <text x="100" y="282" text-anchor="middle" fill="#8b949e" font-size="10">Workload in</text>
-                    <text x="100" y="297" text-anchor="middle" fill="#8b949e" font-size="10">Fabric Portal</text>
-                    
-                    <!-- Step 2: SDK initialized -->
-                    <g filter="url(#shadowT)">
-                        <circle cx="250" cy="200" r="25" fill="url(#stepGrad)"/>
-                        <text x="250" y="205" text-anchor="middle" fill="white" font-size="16" font-weight="bold">2</text>
-                    </g>
-                    <rect x="190" y="100" width="120" height="70" rx="8" fill="#21262d" stroke="#0078d4" stroke-width="2"/>
-                    <text x="250" y="125" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="bold">SDK Init</text>
-                    <text x="250" y="142" text-anchor="middle" fill="#8b949e" font-size="10">workloadClient</text>
-                    <text x="250" y="157" text-anchor="middle" fill="#8b949e" font-size="10">initialized</text>
-                    <line x1="250" y1="170" x2="250" y2="175" stroke="#0078d4" stroke-width="2"/>
-                    
-                    <!-- Step 3: Acquire Fabric Token -->
-                    <g filter="url(#shadowT)">
-                        <circle cx="400" cy="200" r="25" fill="url(#tokenGradT)"/>
-                        <text x="400" y="205" text-anchor="middle" fill="white" font-size="16" font-weight="bold">3</text>
-                    </g>
-                    <rect x="340" y="240" width="120" height="80" rx="8" fill="#21262d" stroke="#22c55e" stroke-width="2"/>
-                    <text x="400" y="265" text-anchor="middle" fill="#22c55e" font-size="12" font-weight="bold">🎫 Get Token</text>
-                    <text x="400" y="282" text-anchor="middle" fill="#8b949e" font-size="9">acquireToken()</text>
-                    <text x="400" y="297" text-anchor="middle" fill="#e6edf3" font-size="9">api.fabric</text>
-                    <text x="400" y="310" text-anchor="middle" fill="#e6edf3" font-size="9">.microsoft.com</text>
-                    
-                    <!-- Step 4: Acquire Storage Token -->
-                    <g filter="url(#shadowT)">
-                        <circle cx="550" cy="200" r="25" fill="url(#tokenGradT)"/>
-                        <text x="550" y="205" text-anchor="middle" fill="white" font-size="16" font-weight="bold">4</text>
-                    </g>
-                    <rect x="490" y="100" width="120" height="80" rx="8" fill="#21262d" stroke="#22c55e" stroke-width="2"/>
-                    <text x="550" y="125" text-anchor="middle" fill="#22c55e" font-size="12" font-weight="bold">🎫 Get Token</text>
-                    <text x="550" y="142" text-anchor="middle" fill="#8b949e" font-size="9">acquireToken()</text>
-                    <text x="550" y="157" text-anchor="middle" fill="#e6edf3" font-size="9">storage</text>
-                    <text x="550" y="170" text-anchor="middle" fill="#e6edf3" font-size="9">.azure.com</text>
-                    <line x1="550" y1="180" x2="550" y2="175" stroke="#22c55e" stroke-width="2"/>
-                    
-                    <!-- Step 5: Call Fabric API -->
-                    <g filter="url(#shadowT)">
-                        <circle cx="700" cy="200" r="25" fill="url(#apiGradT)"/>
-                        <text x="700" y="205" text-anchor="middle" fill="white" font-size="16" font-weight="bold">5</text>
-                    </g>
-                    <rect x="640" y="240" width="120" height="80" rx="8" fill="#21262d" stroke="#60a5fa" stroke-width="2"/>
-                    <text x="700" y="265" text-anchor="middle" fill="#60a5fa" font-size="12" font-weight="bold">🔌 Call APIs</text>
-                    <text x="700" y="282" text-anchor="middle" fill="#8b949e" font-size="9">Bearer token</text>
-                    <text x="700" y="297" text-anchor="middle" fill="#e6edf3" font-size="9">Fabric REST API</text>
-                    <text x="700" y="310" text-anchor="middle" fill="#e6edf3" font-size="9">OneLake DFS API</text>
-                    
-                    <!-- Step 6: Data returned -->
-                    <g filter="url(#shadowT)">
-                        <circle cx="850" cy="200" r="25" fill="url(#apiGradT)"/>
-                        <text x="850" y="205" text-anchor="middle" fill="white" font-size="16" font-weight="bold">6</text>
-                    </g>
-                    <rect x="790" y="100" width="110" height="70" rx="8" fill="#21262d" stroke="#60a5fa" stroke-width="2"/>
-                    <text x="845" y="125" text-anchor="middle" fill="#60a5fa" font-size="12" font-weight="bold">✅ Response</text>
-                    <text x="845" y="142" text-anchor="middle" fill="#8b949e" font-size="9">Workspaces</text>
-                    <text x="845" y="157" text-anchor="middle" fill="#8b949e" font-size="9">Files, Tables</text>
-                    <line x1="850" y1="170" x2="850" y2="175" stroke="#60a5fa" stroke-width="2"/>
-                    
-                    <!-- Arrows between steps -->
-                    <path d="M 125 200 L 220 200" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowT)"/>
-                    <path d="M 275 200 L 370 200" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowT)"/>
-                    <path d="M 425 200 L 520 200" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowT)"/>
-                    <path d="M 575 200 L 670 200" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowT)"/>
-                    <path d="M 725 200 L 820 200" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowT)"/>
-                    
-                    <!-- Legend -->
-                    <rect x="50" y="355" width="15" height="15" rx="3" fill="url(#stepGrad)"/>
-                    <text x="72" y="367" fill="#8b949e" font-size="11">Initialization</text>
-                    
-                    <rect x="180" y="355" width="15" height="15" rx="3" fill="url(#tokenGradT)"/>
-                    <text x="202" y="367" fill="#8b949e" font-size="11">Token Acquisition</text>
-                    
-                    <rect x="350" y="355" width="15" height="15" rx="3" fill="url(#apiGradT)"/>
-                    <text x="372" y="367" fill="#8b949e" font-size="11">API Calls</text>
-                </svg>
+            <!-- D2 Auth Flow Diagram -->
+            <div class="d2-diagram">
+                <img src="auth-flow.svg" alt="Authentication Flow Diagram" />
             </div>
         </div>
 
