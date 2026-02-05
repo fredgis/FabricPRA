@@ -1029,24 +1029,24 @@ nuget pack package.nuspec -OutputDirectory .
             </div>
 
             <div class="explanation">
-                <h4>🏢 Comment fonctionne le Fabric Shell ?</h4>
-                <p>Le <strong>Fabric Shell</strong> (UI Shell) est le conteneur principal du portail Microsoft Fabric. Il charge notre workload dans une <strong>iframe</strong> sécurisée :</p>
+                <h4>🏢 How Does Fabric Shell Work?</h4>
+                <p>The <strong>Fabric Shell</strong> (UI Shell) is the main container of the Microsoft Fabric portal. It loads our workload in a secure <strong>iframe</strong>:</p>
                 <ul>
-                    <li><strong>Chargement</strong> : Quand l'utilisateur ouvre PRA Zone Manager, Fabric charge notre frontend depuis Azure Static Web Apps dans une iframe</li>
-                    <li><strong>Communication</strong> : Le Workload SDK (<code>@ms-fabric/workload-client</code>) établit un canal de communication bidirectionnel entre l'iframe et le Shell</li>
-                    <li><strong>Contexte</strong> : Le Shell transmet le contexte utilisateur (workspace actuel, tenant, permissions) au workload</li>
-                    <li><strong>Navigation</strong> : Le workload peut demander au Shell de naviguer vers d'autres pages Fabric</li>
+                    <li><strong>Loading</strong>: When the user opens PRA Zone Manager, Fabric loads our frontend from Azure Static Web Apps into an iframe</li>
+                    <li><strong>Communication</strong>: The Workload SDK (<code>@ms-fabric/workload-client</code>) establishes a bidirectional communication channel between the iframe and the Shell</li>
+                    <li><strong>Context</strong>: The Shell transmits user context (current workspace, tenant, permissions) to the workload</li>
+                    <li><strong>Navigation</strong>: The workload can request the Shell to navigate to other Fabric pages</li>
                 </ul>
             </div>
 
             <div class="explanation">
-                <h4>🔌 Comment se font les appels API ?</h4>
-                <p>Tous les appels aux APIs Microsoft passent par un flux d'authentification géré par le SDK :</p>
+                <h4>🔌 How Are API Calls Made?</h4>
+                <p>All calls to Microsoft APIs go through an authentication flow managed by the SDK:</p>
                 <ol>
-                    <li><strong>Demande de token</strong> : Le frontend appelle <code>workloadClient.auth.acquireFrontendAccessToken()</code> avec le scope requis</li>
-                    <li><strong>Token silencieux</strong> : Le SDK demande un token au Fabric Shell qui le récupère depuis Entra ID (sans popup pour l'utilisateur)</li>
-                    <li><strong>Appel API</strong> : Le frontend utilise le token Bearer dans les headers HTTP pour appeler les APIs</li>
-                    <li><strong>Réponse</strong> : Les APIs retournent les données JSON (workspaces, lakehouses, fichiers...)</li>
+                    <li><strong>Token Request</strong>: The frontend calls <code>workloadClient.auth.acquireFrontendAccessToken()</code> with the required scope</li>
+                    <li><strong>Silent Token</strong>: The SDK requests a token from the Fabric Shell which retrieves it from Entra ID (no popup for the user)</li>
+                    <li><strong>API Call</strong>: The frontend uses the Bearer token in HTTP headers to call the APIs</li>
+                    <li><strong>Response</strong>: APIs return JSON data (workspaces, lakehouses, files...)</li>
                 </ol>
             </div>
 
@@ -1055,18 +1055,18 @@ nuget pack package.nuspec -OutputDirectory .
                     <h4>📡 Fabric REST API</h4>
                     <p style="color: var(--text-secondary); font-size: 0.9rem;">Scope: <code>https://api.fabric.microsoft.com/.default</code></p>
                     <ul style="color: var(--text-secondary); font-size: 0.9rem;">
-                        <li><code>GET /workspaces</code> - Liste des workspaces</li>
+                        <li><code>GET /workspaces</code> - List workspaces</li>
                         <li><code>GET /workspaces/{id}/lakehouses</code> - Lakehouses</li>
-                        <li><code>POST /workspaces/{id}/items</code> - Créer notebook</li>
+                        <li><code>POST /workspaces/{id}/items</code> - Create notebook</li>
                     </ul>
                 </div>
                 <div class="card" style="margin-bottom: 0;">
                     <h4>🗄️ OneLake DFS API</h4>
                     <p style="color: var(--text-secondary); font-size: 0.9rem;">Scope: <code>https://storage.azure.com/.default</code></p>
                     <ul style="color: var(--text-secondary); font-size: 0.9rem;">
-                        <li><code>GET /{workspace}?resource=filesystem</code> - Liste racine</li>
-                        <li><code>GET /{workspace}?directory={path}</code> - Contenu dossier</li>
-                        <li>Protocole Azure Data Lake Storage Gen2</li>
+                        <li><code>GET /{workspace}?resource=filesystem</code> - Root listing</li>
+                        <li><code>GET /{workspace}?directory={path}</code> - Folder contents</li>
+                        <li>Azure Data Lake Storage Gen2 protocol</li>
                     </ul>
                 </div>
             </div>
@@ -1076,8 +1076,8 @@ nuget pack package.nuspec -OutputDirectory .
             <h2>🔄 Data Flow - User Journey</h2>
             
             <div class="explanation">
-                <h4>💡 Parcours Utilisateur</h4>
-                <p>Voici le parcours complet d'un utilisateur qui veut sauvegarder des données OneLake vers Azure Storage :</p>
+                <h4>💡 User Journey</h4>
+                <p>Here is the complete journey of a user who wants to backup OneLake data to Azure Storage:</p>
             </div>
 
             <!-- D2 Data Flow Diagram -->
@@ -1086,18 +1086,18 @@ nuget pack package.nuspec -OutputDirectory .
             </div>
 
             <div class="explanation">
-                <h4>📋 Étapes détaillées</h4>
+                <h4>📋 Detailed Steps</h4>
                 <ol>
-                    <li><strong>Ouverture</strong> : L'utilisateur clique sur "PRA Zone Manager" dans le menu Create de Fabric</li>
-                    <li><strong>Chargement iframe</strong> : Fabric Shell charge le frontend React dans une iframe sécurisée</li>
-                    <li><strong>Initialisation SDK</strong> : Le workload initialise le SDK et récupère le contexte (workspace actuel)</li>
-                    <li><strong>Liste workspaces</strong> : Appel API pour afficher tous les workspaces accessibles</li>
-                    <li><strong>Navigation arbre</strong> : L'utilisateur déplie les workspaces → lakehouses → Files/Tables</li>
-                    <li><strong>Chargement OneLake</strong> : Appels DFS API pour lister le contenu des dossiers</li>
-                    <li><strong>Sélection</strong> : L'utilisateur coche les éléments à sauvegarder</li>
-                    <li><strong>Génération</strong> : Clic sur "Generate" → création du code PySpark</li>
-                    <li><strong>Déploiement</strong> : Clic sur "Deploy" → création du notebook dans le workspace via API</li>
-                    <li><strong>Exécution</strong> : L'utilisateur ouvre et exécute le notebook dans Fabric</li>
+                    <li><strong>Opening</strong>: User clicks on "PRA Zone Manager" in Fabric's Create menu</li>
+                    <li><strong>Iframe Loading</strong>: Fabric Shell loads the React frontend in a secure iframe</li>
+                    <li><strong>SDK Initialization</strong>: The workload initializes the SDK and retrieves context (current workspace)</li>
+                    <li><strong>List Workspaces</strong>: API call to display all accessible workspaces</li>
+                    <li><strong>Tree Navigation</strong>: User expands workspaces → lakehouses → Files/Tables</li>
+                    <li><strong>OneLake Loading</strong>: DFS API calls to list folder contents</li>
+                    <li><strong>Selection</strong>: User checks items to backup</li>
+                    <li><strong>Generation</strong>: Click "Generate" → PySpark code is created</li>
+                    <li><strong>Deployment</strong>: Click "Deploy" → notebook is created in workspace via API</li>
+                    <li><strong>Execution</strong>: User opens and executes the notebook in Fabric</li>
                 </ol>
             </div>
         </div>
@@ -1106,9 +1106,9 @@ nuget pack package.nuspec -OutputDirectory .
             <h2>🔐 Authentication Flow</h2>
             
             <div class="explanation">
-                <h4>💡 Gestion des Tokens</h4>
-                <p>Le Workload SDK gère l'authentification de manière transparente. Aucun secret n'est stocké dans le frontend - 
-                tout passe par le SDK qui communique avec le Fabric Shell.</p>
+                <h4>💡 Token Management</h4>
+                <p>The Workload SDK handles authentication transparently. No secrets are stored in the frontend - 
+                everything goes through the SDK which communicates with the Fabric Shell.</p>
             </div>
 
             <!-- D2 Auth Flow Diagram -->
@@ -1117,34 +1117,34 @@ nuget pack package.nuspec -OutputDirectory .
             </div>
 
             <div class="explanation">
-                <h4>🔑 Deux types de tokens</h4>
+                <h4>🔑 Two Types of Tokens</h4>
                 <ul>
-                    <li><strong>Fabric Token</strong> (<code>api.fabric.microsoft.com</code>) : Pour appeler l'API REST Fabric (workspaces, items, notebooks)</li>
-                    <li><strong>Storage Token</strong> (<code>storage.azure.com</code>) : Pour accéder à OneLake via le protocole DFS (Azure Data Lake Storage Gen2)</li>
+                    <li><strong>Fabric Token</strong> (<code>api.fabric.microsoft.com</code>): To call the Fabric REST API (workspaces, items, notebooks)</li>
+                    <li><strong>Storage Token</strong> (<code>storage.azure.com</code>): To access OneLake via DFS protocol (Azure Data Lake Storage Gen2)</li>
                 </ul>
-                <p style="margin-top: 15px;">Les tokens sont :</p>
+                <p style="margin-top: 15px;">Tokens are:</p>
                 <ul>
-                    <li>✅ Acquis silencieusement (pas de popup)</li>
-                    <li>✅ Rafraîchis automatiquement par le SDK</li>
-                    <li>✅ Scopés aux permissions de l'utilisateur connecté</li>
-                    <li>✅ Jamais exposés dans le code source</li>
+                    <li>✅ Acquired silently (no popup)</li>
+                    <li>✅ Automatically refreshed by the SDK</li>
+                    <li>✅ Scoped to the connected user's permissions</li>
+                    <li>✅ Never exposed in source code</li>
                 </ul>
             </div>
         </div>
 
         <div class="card">
-            <h2>⚡ Backend - Rôle Futur</h2>
+            <h2>⚡ Backend - Future Role</h2>
             
             <div class="explanation">
-                <h4>💡 Pourquoi un backend Azure Functions ?</h4>
-                <p>Actuellement, tous les appels API se font depuis le frontend. Le backend est <strong>déployé mais non utilisé</strong>, 
-                réservé pour des fonctionnalités futures qui nécessitent :</p>
+                <h4>💡 Why an Azure Functions Backend?</h4>
+                <p>Currently, all API calls are made from the frontend. The backend is <strong>deployed but not used</strong>, 
+                reserved for future features that require:</p>
                 <ul>
-                    <li><strong>Opérations longues</strong> : Copies de données volumineuses avec suivi de progression</li>
-                    <li><strong>Jobs planifiés</strong> : Sauvegardes automatiques via Timer Triggers</li>
-                    <li><strong>Historique persistant</strong> : Stockage des exécutions dans Cosmos DB ou SQL</li>
-                    <li><strong>Webhooks</strong> : Réception d'événements Fabric (notifications de changement)</li>
-                    <li><strong>Secrets</strong> : Credentials Azure Storage pour la destination (service principal)</li>
+                    <li><strong>Long-running Operations</strong>: Large data copies with progress tracking</li>
+                    <li><strong>Scheduled Jobs</strong>: Automatic backups via Timer Triggers</li>
+                    <li><strong>Persistent History</strong>: Execution storage in Cosmos DB or SQL</li>
+                    <li><strong>Webhooks</strong>: Receiving Fabric events (change notifications)</li>
+                    <li><strong>Secrets</strong>: Azure Storage credentials for destination (service principal)</li>
                 </ul>
             </div>
         </div>
