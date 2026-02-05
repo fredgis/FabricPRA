@@ -1243,31 +1243,33 @@ nuget pack package.nuspec -OutputDirectory .
             <div class="mermaid-container">
                 <pre class="mermaid">
 flowchart LR
-    subgraph Frontend["⚛️ React Frontend"]
-        SDK["🔧 Workload SDK"]
-        FC["FabricClient"]
-        OC["OneLakeClient"]
+    subgraph Frontend[React Frontend]
+        SDK[Workload SDK]
+        FC[FabricClient]
+        OC[OneLakeClient]
     end
     
-    subgraph Tokens["🎫 Token Scopes"]
-        FT["api.fabric.microsoft.com"]
-        ST["storage.azure.com"]
+    subgraph Tokens[Token Scopes]
+        FT[api.fabric.microsoft.com]
+        ST[storage.azure.com]
     end
     
-    subgraph APIs["🔌 APIs"]
-        FAPI["Fabric REST API"]
-        OAPI["OneLake DFS API"]
+    subgraph APIs[Target APIs]
+        FAPI[Fabric REST API]
+        OAPI[OneLake DFS API]
     end
     
-    SDK -->|"acquireToken()"| FT
-    SDK -->|"acquireToken()"| ST
+    SDK -->|acquireToken| FT
+    SDK -->|acquireToken| ST
     
-    FC -->|"Bearer token"| FAPI
-    OC -->|"Bearer token"| OAPI
+    FC -->|Bearer token| FAPI
+    OC -->|Bearer token| OAPI
     
     style SDK fill:#0078d4,stroke:#106ebe,color:#fff
     style FT fill:#22c55e,stroke:#16a34a,color:#fff
     style ST fill:#22c55e,stroke:#16a34a,color:#fff
+    style FAPI fill:#60a5fa,stroke:#3b82f6,color:#fff
+    style OAPI fill:#60a5fa,stroke:#3b82f6,color:#fff
                 </pre>
             </div>
         </div>
