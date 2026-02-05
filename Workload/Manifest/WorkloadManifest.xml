@@ -1,26 +1,22 @@
-<?xml version="1.0" encoding="utf-8"?>
-<WorkloadManifest SchemaVersion="2.0.0">
-  <Workload WorkloadName="FredGis.PRAZoneManager" HostingType="FERemote" Version="1.0.0">
+<?xml version='1.0' encoding='utf-8'?>
+<WorkloadManifestConfiguration SchemaVersion="2.0.0">
+  <Workload WorkloadName="Org.PRAZoneManager" HostingType="FERemote">
+    <Version>1.0.0</Version>
     <RemoteServiceConfiguration>
       <CloudServiceConfiguration>
         <Cloud>Public</Cloud>
         <AADFEApp>
-          <AppId>00000000-0000-0000-0000-000000000000</AppId>
+          <AppId>a31dbd1c-ef2a-4c5a-be0f-f3e1a302234c</AppId>
         </AADFEApp>
         <EnableSandboxRelaxation>false</EnableSandboxRelaxation>
         <Endpoints>
           <ServiceEndpoint>
             <Name>Frontend</Name>
-            <Url>https://localhost:3000</Url>
-            <IsEndpointResolutionService>true</IsEndpointResolutionService>
-          </ServiceEndpoint>
-          <ServiceEndpoint>
-            <Name>Backend</Name>
-            <Url>https://localhost:5000</Url>
+            <Url>https://pra.fredgis.com</Url>
             <IsEndpointResolutionService>false</IsEndpointResolutionService>
           </ServiceEndpoint>
         </Endpoints>
       </CloudServiceConfiguration>
     </RemoteServiceConfiguration>
   </Workload>
-</WorkloadManifest>
+</WorkloadManifestConfiguration>

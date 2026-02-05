@@ -7,10 +7,16 @@ package-lock.json
 # Build outputs
 build/package/
 build/nuget/
+build/check/
+build/test-extract/
+build/simple-package/
 dist/
 out/
 *.nupkg
 *.log
+
+# Backend zip
+Workload/Backend/backend.zip
 
 # IDE
 .vscode/
