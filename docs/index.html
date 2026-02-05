@@ -4,6 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PRA Zone Manager - Dashboard</title>
+    <!-- Mermaid.js for diagrams -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true, 
+            theme: 'dark',
+            themeVariables: {
+                primaryColor: '#0078d4',
+                primaryTextColor: '#fff',
+                primaryBorderColor: '#106ebe',
+                lineColor: '#60a5fa',
+                secondaryColor: '#1e3a5f',
+                tertiaryColor: '#2d2d2d'
+            }
+        });
+    </script>
     <style>
         :root {
             --fabric-blue: #0078d4;
@@ -212,6 +228,37 @@
             padding: 20px;
             margin: 20px 0;
             overflow-x: auto;
+        }
+
+        .mermaid-container {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+        }
+
+        .mermaid-container .mermaid {
+            display: flex;
+            justify-content: center;
+        }
+
+        .svg-diagram {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+        }
+
+        .svg-diagram svg {
+            width: 100%;
+            max-width: 900px;
+            height: auto;
+            display: block;
+            margin: 0 auto;
         }
 
         .arch-row {
@@ -981,57 +1028,117 @@ nuget pack package.nuspec -OutputDirectory .
                 </ul>
             </div>
 
-            <!-- HTML Architecture Diagram -->
-            <div class="architecture-diagram">
-                <div class="arch-row">
-                    <div class="arch-box fabric">
-                        <div class="icon">🏢</div>
-                        <div class="title">Microsoft Fabric Portal</div>
-                        <div class="subtitle">UI Shell + OneLake + REST API</div>
-                    </div>
-                </div>
-                
-                <div class="arch-row">
-                    <div class="arch-arrow down">⬇️ iframe</div>
-                </div>
-
-                <div class="arch-row">
-                    <div class="arch-box workload">
-                        <div class="icon">⚛️</div>
-                        <div class="title">React Frontend</div>
-                        <div class="subtitle">Azure Static Web App<br/>Fluent UI v9</div>
-                    </div>
-                    <div class="arch-arrow">⟷ API</div>
-                    <div class="arch-box workload" style="border-color: var(--warning);">
-                        <div class="icon">⚡</div>
-                        <div class="title">Azure Functions</div>
-                        <div class="subtitle">Node.js Backend<br/>(Reserved for future)</div>
-                    </div>
-                </div>
-
-                <div class="arch-row">
-                    <div class="arch-arrow down">⬇️ REST + DFS</div>
-                </div>
-
-                <div class="arch-row">
-                    <div class="arch-box azure">
-                        <div class="icon">🔐</div>
-                        <div class="title">Microsoft Entra ID</div>
-                        <div class="subtitle">OAuth 2.0 Authentication</div>
-                    </div>
-                    <div class="arch-arrow">⟷</div>
-                    <div class="arch-box azure">
-                        <div class="icon">🗄️</div>
-                        <div class="title">OneLake</div>
-                        <div class="subtitle">Source Data (DFS API)</div>
-                    </div>
-                    <div class="arch-arrow">⟷</div>
-                    <div class="arch-box azure">
-                        <div class="icon">💾</div>
-                        <div class="title">Azure Storage</div>
-                        <div class="subtitle">Backup Destination</div>
-                    </div>
-                </div>
+            <!-- SVG Architecture Diagram -->
+            <div class="svg-diagram">
+                <svg viewBox="0 0 900 500" xmlns="http://www.w3.org/2000/svg">
+                    <!-- Definitions -->
+                    <defs>
+                        <linearGradient id="fabricGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#0078d4"/>
+                            <stop offset="100%" style="stop-color:#106ebe"/>
+                        </linearGradient>
+                        <linearGradient id="workloadGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#16a34a"/>
+                        </linearGradient>
+                        <linearGradient id="azureGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#60a5fa"/>
+                            <stop offset="100%" style="stop-color:#3b82f6"/>
+                        </linearGradient>
+                        <linearGradient id="warningGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#f59e0b"/>
+                            <stop offset="100%" style="stop-color:#d97706"/>
+                        </linearGradient>
+                        <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow dx="2" dy="4" stdDeviation="4" flood-opacity="0.3"/>
+                        </filter>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#60a5fa"/>
+                        </marker>
+                        <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#f59e0b"/>
+                        </marker>
+                    </defs>
+                    
+                    <!-- Background -->
+                    <rect width="900" height="500" fill="#161b22"/>
+                    
+                    <!-- Fabric Portal Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="250" y="20" width="400" height="100" rx="12" fill="url(#fabricGrad)"/>
+                        <text x="450" y="55" text-anchor="middle" fill="white" font-size="18" font-weight="bold">🏢 Microsoft Fabric Portal</text>
+                        <text x="450" y="80" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="13">UI Shell • OneLake • REST API</text>
+                        <text x="450" y="100" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="11">app.fabric.microsoft.com</text>
+                    </g>
+                    
+                    <!-- Arrow: Fabric to Frontend -->
+                    <line x1="450" y1="120" x2="350" y2="170" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowhead)"/>
+                    <text x="380" y="150" fill="#8b949e" font-size="11">iframe</text>
+                    
+                    <!-- Frontend Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="150" y="180" width="200" height="120" rx="12" fill="url(#workloadGrad)"/>
+                        <text x="250" y="215" text-anchor="middle" fill="white" font-size="16" font-weight="bold">⚛️ React Frontend</text>
+                        <text x="250" y="240" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">Azure Static Web App</text>
+                        <text x="250" y="260" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">Fluent UI v9 + TypeScript</text>
+                        <text x="250" y="285" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">pra.yourdomain.com</text>
+                    </g>
+                    
+                    <!-- Backend Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="550" y="180" width="200" height="120" rx="12" fill="url(#warningGrad)"/>
+                        <text x="650" y="215" text-anchor="middle" fill="white" font-size="16" font-weight="bold">⚡ Azure Functions</text>
+                        <text x="650" y="240" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">Node.js Backend</text>
+                        <text x="650" y="260" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12">(Reserved for future)</text>
+                        <text x="650" y="285" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">pra-zone-backend.azurewebsites.net</text>
+                    </g>
+                    
+                    <!-- Arrow: Frontend to Backend (dashed) -->
+                    <line x1="350" y1="240" x2="550" y2="240" stroke="#f59e0b" stroke-width="2" stroke-dasharray="8,4" marker-end="url(#arrowhead-dashed)"/>
+                    <text x="450" y="230" text-anchor="middle" fill="#8b949e" font-size="11">Future API</text>
+                    
+                    <!-- Arrow: Frontend to APIs -->
+                    <line x1="250" y1="300" x2="250" y2="350" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowhead)"/>
+                    <text x="265" y="330" fill="#8b949e" font-size="11">REST + DFS</text>
+                    
+                    <!-- Entra ID Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="50" y="370" width="180" height="100" rx="12" fill="url(#azureGrad)"/>
+                        <text x="140" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">🔐 Entra ID</text>
+                        <text x="140" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">OAuth 2.0</text>
+                        <text x="140" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Authentication</text>
+                    </g>
+                    
+                    <!-- OneLake Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="260" y="370" width="180" height="100" rx="12" fill="url(#azureGrad)"/>
+                        <text x="350" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">🗄️ OneLake</text>
+                        <text x="350" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">DFS API</text>
+                        <text x="350" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Source Data</text>
+                    </g>
+                    
+                    <!-- Azure Storage Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="470" y="370" width="180" height="100" rx="12" fill="url(#azureGrad)"/>
+                        <text x="560" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">💾 Azure Storage</text>
+                        <text x="560" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">Blob / ADLS Gen2</text>
+                        <text x="560" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Backup Destination</text>
+                    </g>
+                    
+                    <!-- Fabric API Box -->
+                    <g filter="url(#shadow)">
+                        <rect x="680" y="370" width="180" height="100" rx="12" fill="url(#fabricGrad)"/>
+                        <text x="770" y="405" text-anchor="middle" fill="white" font-size="15" font-weight="bold">🔌 Fabric API</text>
+                        <text x="770" y="430" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="11">REST API</text>
+                        <text x="770" y="450" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="10">Notebooks, Items</text>
+                    </g>
+                    
+                    <!-- Connection lines -->
+                    <line x1="140" y1="370" x2="200" y2="300" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="4,2"/>
+                    <line x1="350" y1="370" x2="280" y2="300" stroke="#60a5fa" stroke-width="2"/>
+                    <line x1="650" y1="300" x2="560" y2="370" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,2"/>
+                    <line x1="650" y1="300" x2="770" y2="370" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,2"/>
+                </svg>
             </div>
         </div>
 
@@ -1132,55 +1239,36 @@ nuget pack package.nuspec -OutputDirectory .
                 for different APIs. No secrets are stored in the frontend - everything goes through the Workload SDK.</p>
             </div>
 
-            <!-- HTML Auth Flow Diagram -->
-            <div class="auth-flow">
-                <div class="auth-section">
-                    <div class="auth-box sdk">
-                        <div class="icon">🔧</div>
-                        <div class="title">Workload SDK</div>
-                        <div class="subtitle">workloadClient.auth</div>
-                    </div>
-                </div>
-                
-                <div class="auth-arrows">
-                    <div class="auth-arrow-line">
-                        <span>acquireToken()</span>
-                        <span class="arrow-down">⬇️</span>
-                    </div>
-                </div>
-
-                <div class="auth-section">
-                    <div class="auth-box token">
-                        <div class="icon">🎫</div>
-                        <div class="title">Fabric Token</div>
-                        <div class="subtitle">api.fabric.microsoft.com</div>
-                    </div>
-                    <div class="auth-box token">
-                        <div class="icon">🎫</div>
-                        <div class="title">Storage Token</div>
-                        <div class="subtitle">storage.azure.com</div>
-                    </div>
-                </div>
-
-                <div class="auth-arrows">
-                    <div class="auth-arrow-line">
-                        <span>Bearer token</span>
-                        <span class="arrow-down">⬇️</span>
-                    </div>
-                </div>
-
-                <div class="auth-section">
-                    <div class="auth-box api">
-                        <div class="icon">🔌</div>
-                        <div class="title">Fabric REST API</div>
-                        <div class="subtitle">Workspaces, Items, Notebooks</div>
-                    </div>
-                    <div class="auth-box api">
-                        <div class="icon">🗄️</div>
-                        <div class="title">OneLake DFS API</div>
-                        <div class="subtitle">Files, Tables, Paths</div>
-                    </div>
-                </div>
+            <!-- Mermaid Auth Flow Diagram -->
+            <div class="mermaid-container">
+                <pre class="mermaid">
+flowchart LR
+    subgraph Frontend["⚛️ React Frontend"]
+        SDK["🔧 Workload SDK"]
+        FC["FabricClient"]
+        OC["OneLakeClient"]
+    end
+    
+    subgraph Tokens["🎫 Token Scopes"]
+        FT["api.fabric.microsoft.com"]
+        ST["storage.azure.com"]
+    end
+    
+    subgraph APIs["🔌 APIs"]
+        FAPI["Fabric REST API"]
+        OAPI["OneLake DFS API"]
+    end
+    
+    SDK -->|"acquireToken()"| FT
+    SDK -->|"acquireToken()"| ST
+    
+    FC -->|"Bearer token"| FAPI
+    OC -->|"Bearer token"| OAPI
+    
+    style SDK fill:#0078d4,stroke:#106ebe,color:#fff
+    style FT fill:#22c55e,stroke:#16a34a,color:#fff
+    style ST fill:#22c55e,stroke:#16a34a,color:#fff
+                </pre>
             </div>
         </div>
 
