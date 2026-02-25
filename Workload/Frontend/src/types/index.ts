@@ -41,6 +41,30 @@ export interface PRAZoneConfig {
   };
 }
 
+export interface Execution {
+  id: string;
+  jobId: string;
+  workspaceId?: string;
+  scheduleId?: string;
+  notebookId?: string;
+  status: 'running' | 'completed' | 'failed';
+  startedAt: string;
+  completedAt?: string;
+  durationMs?: number;
+  summary?: Record<string, unknown>;
+  error?: string;
+  logs: string[];
+}
+
+export interface DashboardStats {
+  totalExecutions: number;
+  successCount: number;
+  failureCount: number;
+  runningCount: number;
+  successRate: number;
+  avgDurationMs: number;
+}
+
 export type RecurrenceType = 'once' | 'daily' | 'weekly' | 'cron';
 
 export interface RecurrenceConfig {

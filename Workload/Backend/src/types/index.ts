@@ -74,6 +74,7 @@ export interface Schedule {
 export interface Execution {
   id: string;
   jobId: string;
+  workspaceId?: string;
   scheduleId?: string;
   notebookId?: string;
   /** Fabric job instance ID (returned by the Fabric trigger API). Used by SyncService for reconciliation. */
