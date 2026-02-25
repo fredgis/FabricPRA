@@ -3,6 +3,10 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import onelakeRoutes from './routes/onelake.routes';
 import jobRoutes from './routes/job.routes';
+import scheduleRoutes from './routes/schedule.routes';
+import callbackRoutes from './routes/callback.routes';
+import executionRoutes from './routes/execution.routes';
+import dashboardRoutes from './routes/dashboard.routes';
 import { logger } from './services/logger';
 
 dotenv.config();
@@ -28,6 +32,10 @@ app.get('/health', (_req, res) => {
 // API Routes
 app.use('/api/onelake', onelakeRoutes);
 app.use('/api/jobs', jobRoutes);
+app.use('/api/schedules', scheduleRoutes);
+app.use('/api/callbacks', callbackRoutes);
+app.use('/api/executions', executionRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // Error handling
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -35,7 +43,11 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'Internal server error' });
 });
 
-app.listen(PORT, () => {
-  logger.info(`PRA Zone Manager Backend listening on port ${PORT}`);
-  logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
-});
+export { app };
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    logger.info(`PRA Zone Manager Backend listening on port ${PORT}`);
+    logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
+  });
+}

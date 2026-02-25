@@ -1,0 +1,337 @@
+import request from 'supertest';
+
+// Mock CosmosDbService before any imports that use it
+const mockCosmosService = {
+  createSchedule: jest.fn(),
+  getScheduleById: jest.fn(),
+  listSchedules: jest.fn(),
+  updateSchedule: jest.fn(),
+  deleteSchedule: jest.fn(),
+  createExecution: jest.fn(),
+  getExecutionById: jest.fn(),
+  listAllExecutions: jest.fn(),
+  updateExecution: jest.fn(),
+  getDashboardStats: jest.fn(),
+  createJob: jest.fn(),
+  getJobById: jest.fn(),
+  getJob: jest.fn(),
+  listJobs: jest.fn(),
+  updateJob: jest.fn(),
+};
+
+jest.mock('../services/cosmos.service', () => ({
+  CosmosDbService: jest.fn().mockImplementation(() => mockCosmosService),
+}));
+
+jest.mock('../services/storage.service', () => ({
+  StorageService: jest.fn().mockImplementation(() => ({
+    copyFiles: jest.fn(),
+  })),
+}));
+
+import { app } from '../index';
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+// ── Schedule routes ─────────────────────────────────────────────────────────
+
+describe('POST /api/schedules', () => {
+  it('should create a schedule', async () => {
+    mockCosmosService.createSchedule.mockImplementation(async (s: unknown) => s);
+
+    const res = await request(app)
+      .post('/api/schedules')
+      .send({
+        jobId: 'job-1',
+        workspaceId: 'ws-1',
+        cronExpression: '0 * * * *',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      jobId: 'job-1',
+      workspaceId: 'ws-1',
+      cronExpression: '0 * * * *',
+      enabled: true,
+    });
+    expect(res.body.id).toBeDefined();
+  });
+
+  it('should return 400 when required fields are missing', async () => {
+    const res = await request(app)
+      .post('/api/schedules')
+      .send({ jobId: 'job-1' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+});
+
+describe('GET /api/schedules', () => {
+  it('should list schedules', async () => {
+    const schedules = [{ id: 's-1', jobId: 'j-1', workspaceId: 'ws-1' }];
+    mockCosmosService.listSchedules.mockResolvedValue(schedules);
+
+    const res = await request(app).get('/api/schedules');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(schedules);
+  });
+});
+
+describe('PATCH /api/schedules/:id', () => {
+  it('should update a schedule', async () => {
+    const existing = {
+      id: 's-1',
+      jobId: 'j-1',
+      workspaceId: 'ws-1',
+      cronExpression: '0 * * * *',
+      enabled: true,
+      createdAt: '2024-01-01',
+      updatedAt: '2024-01-01',
+    };
+    mockCosmosService.getScheduleById.mockResolvedValue(existing);
+    mockCosmosService.updateSchedule.mockImplementation(async (s: unknown) => s);
+
+    const res = await request(app)
+      .patch('/api/schedules/s-1')
+      .send({ enabled: false });
+
+    expect(res.status).toBe(200);
+    expect(res.body.enabled).toBe(false);
+  });
+
+  it('should return 404 for non-existent schedule', async () => {
+    mockCosmosService.getScheduleById.mockResolvedValue(null);
+
+    const res = await request(app)
+      .patch('/api/schedules/missing')
+      .send({ enabled: false });
+
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('DELETE /api/schedules/:id', () => {
+  it('should delete a schedule', async () => {
+    mockCosmosService.getScheduleById.mockResolvedValue({
+      id: 's-1',
+      workspaceId: 'ws-1',
+    });
+    mockCosmosService.deleteSchedule.mockResolvedValue(undefined);
+
+    const res = await request(app).delete('/api/schedules/s-1');
+
+    expect(res.status).toBe(204);
+  });
+
+  it('should return 404 for non-existent schedule', async () => {
+    mockCosmosService.getScheduleById.mockResolvedValue(null);
+
+    const res = await request(app).delete('/api/schedules/missing');
+
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /api/schedules/:id/trigger', () => {
+  it('should trigger a schedule', async () => {
+    const existing = {
+      id: 's-1',
+      jobId: 'j-1',
+      workspaceId: 'ws-1',
+      cronExpression: '0 * * * *',
+      enabled: true,
+      createdAt: '2024-01-01',
+      updatedAt: '2024-01-01',
+    };
+    mockCosmosService.getScheduleById.mockResolvedValue(existing);
+    mockCosmosService.updateSchedule.mockImplementation(async (s: unknown) => s);
+
+    const res = await request(app).post('/api/schedules/s-1/trigger');
+
+    expect(res.status).toBe(200);
+    expect(res.body.lastRunAt).toBeDefined();
+  });
+});
+
+// ── Callback routes ─────────────────────────────────────────────────────────
+
+describe('POST /api/callbacks/execution-start', () => {
+  it('should start an execution', async () => {
+    mockCosmosService.createExecution.mockImplementation(async (e: unknown) => e);
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-start')
+      .send({ jobId: 'job-1', notebookId: 'nb-1' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('running');
+    expect(res.body.jobId).toBe('job-1');
+  });
+
+  it('should return 400 when jobId is missing', async () => {
+    const res = await request(app)
+      .post('/api/callbacks/execution-start')
+      .send({});
+
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/callbacks/execution-end', () => {
+  it('should end an execution', async () => {
+    const existing = {
+      id: 'exec-1',
+      jobId: 'job-1',
+      status: 'running',
+      startedAt: new Date(Date.now() - 5000).toISOString(),
+      logs: [],
+    };
+    mockCosmosService.getExecutionById.mockResolvedValue(existing);
+    mockCosmosService.updateExecution.mockImplementation(async (e: unknown) => e);
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-end')
+      .send({ executionId: 'exec-1', summary: { rows: 100 } });
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('completed');
+    expect(res.body.summary).toEqual({ rows: 100 });
+  });
+
+  it('should return 400 when executionId is missing', async () => {
+    const res = await request(app)
+      .post('/api/callbacks/execution-end')
+      .send({});
+
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/callbacks/execution-error', () => {
+  it('should mark execution as failed', async () => {
+    const existing = {
+      id: 'exec-1',
+      jobId: 'job-1',
+      status: 'running',
+      startedAt: new Date(Date.now() - 5000).toISOString(),
+      logs: [],
+    };
+    mockCosmosService.getExecutionById.mockResolvedValue(existing);
+    mockCosmosService.updateExecution.mockImplementation(async (e: unknown) => e);
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-error')
+      .send({ executionId: 'exec-1', error: 'Something broke' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('failed');
+    expect(res.body.error).toBe('Something broke');
+  });
+
+  it('should return 400 when required fields are missing', async () => {
+    const res = await request(app)
+      .post('/api/callbacks/execution-error')
+      .send({ executionId: 'exec-1' });
+
+    expect(res.status).toBe(400);
+  });
+});
+
+// ── Execution routes ────────────────────────────────────────────────────────
+
+describe('GET /api/executions', () => {
+  it('should return paginated executions', async () => {
+    const result = {
+      items: [{ id: 'e-1', jobId: 'j-1', status: 'completed' }],
+      total: 1,
+    };
+    mockCosmosService.listAllExecutions.mockResolvedValue(result);
+
+    const res = await request(app).get('/api/executions?limit=10&offset=0');
+
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.total).toBe(1);
+  });
+});
+
+describe('GET /api/executions/:id', () => {
+  it('should return execution detail', async () => {
+    const execution = { id: 'e-1', jobId: 'j-1', status: 'completed' };
+    mockCosmosService.getExecutionById.mockResolvedValue(execution);
+
+    const res = await request(app).get('/api/executions/e-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe('e-1');
+  });
+
+  it('should return 404 for non-existent execution', async () => {
+    mockCosmosService.getExecutionById.mockResolvedValue(null);
+
+    const res = await request(app).get('/api/executions/missing');
+
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /api/executions/:id/logs', () => {
+  it('should return execution logs', async () => {
+    const execution = { id: 'e-1', logs: ['log line 1', 'log line 2'] };
+    mockCosmosService.getExecutionById.mockResolvedValue(execution);
+
+    const res = await request(app).get('/api/executions/e-1/logs');
+
+    expect(res.status).toBe(200);
+    expect(res.body.logs).toHaveLength(2);
+    expect(res.body.executionId).toBe('e-1');
+  });
+
+  it('should return 404 for non-existent execution', async () => {
+    mockCosmosService.getExecutionById.mockResolvedValue(null);
+
+    const res = await request(app).get('/api/executions/missing/logs');
+
+    expect(res.status).toBe(404);
+  });
+});
+
+// ── Dashboard routes ────────────────────────────────────────────────────────
+
+describe('GET /api/dashboard/stats', () => {
+  it('should return dashboard stats with success rate', async () => {
+    mockCosmosService.getDashboardStats.mockResolvedValue({
+      totalExecutions: 100,
+      successCount: 80,
+      failureCount: 15,
+      runningCount: 5,
+      avgDurationMs: 3500,
+    });
+
+    const res = await request(app).get('/api/dashboard/stats');
+
+    expect(res.status).toBe(200);
+    expect(res.body.totalExecutions).toBe(100);
+    expect(res.body.successRate).toBe(80);
+    expect(res.body.avgDurationMs).toBe(3500);
+  });
+});
+
+// ── Callback auth middleware ────────────────────────────────────────────────
+
+describe('Callback authentication', () => {
+  it('should allow requests when no CALLBACK_AUTH_TOKEN is configured', async () => {
+    // The token env var is not set in test, so auth is disabled
+    mockCosmosService.createExecution.mockImplementation(async (e: unknown) => e);
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-start')
+      .send({ jobId: 'job-1' });
+
+    expect(res.status).toBe(201);
+  });
+});
