@@ -140,10 +140,25 @@ export class CosmosDbService {
     return resources;
   }
 
+  async getScheduleById(id: string): Promise<Schedule | null> {
+    const container = await this.getContainer('schedules');
+    const query = {
+      query: 'SELECT * FROM c WHERE c.id = @id',
+      parameters: [{ name: '@id', value: id }],
+    };
+    const { resources } = await container.items.query<Schedule>(query).fetchAll();
+    return resources[0] ?? null;
+  }
+
   async updateSchedule(schedule: Schedule): Promise<Schedule> {
     const container = await this.getContainer('schedules');
     const { resource } = await container.items.upsert<Schedule>(schedule);
     return resource as Schedule;
+  }
+
+  async deleteSchedule(id: string, workspaceId: string): Promise<void> {
+    const container = await this.getContainer('schedules');
+    await container.item(id, workspaceId).delete();
   }
 
   // ── Executions ────────────────────────────────────────────────────────────
@@ -158,6 +173,16 @@ export class CosmosDbService {
     const container = await this.getContainer('executions');
     const { resource } = await container.item(id, jobId).read<Execution>();
     return resource ?? null;
+  }
+
+  async getExecutionById(id: string): Promise<Execution | null> {
+    const container = await this.getContainer('executions');
+    const query = {
+      query: 'SELECT * FROM c WHERE c.id = @id',
+      parameters: [{ name: '@id', value: id }],
+    };
+    const { resources } = await container.items.query<Execution>(query).fetchAll();
+    return resources[0] ?? null;
   }
 
   async listExecutions(jobId: string): Promise<Execution[]> {
@@ -194,5 +219,93 @@ export class CosmosDbService {
       })
       .fetchAll();
     return resources;
+  }
+
+  // ── Paginated Executions ─────────────────────────────────────────────────
+
+  async listAllExecutions(options?: {
+    status?: string;
+    jobId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ items: Execution[]; total: number }> {
+    const container = await this.getContainer('executions');
+
+    const conditions: string[] = [];
+    const parameters: { name: string; value: string | number }[] = [];
+
+    if (options?.status) {
+      conditions.push('c.status = @status');
+      parameters.push({ name: '@status', value: options.status });
+    }
+    if (options?.jobId) {
+      conditions.push('c.jobId = @jobId');
+      parameters.push({ name: '@jobId', value: options.jobId });
+    }
+
+    const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+
+    // Count query
+    const countQuery = { query: `SELECT VALUE COUNT(1) FROM c${where}`, parameters };
+    const { resources: countRes } = await container.items.query<number>(countQuery).fetchAll();
+    const total = countRes[0] ?? 0;
+
+    // Data query with pagination
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const dataQuery = {
+      query: `SELECT * FROM c${where} ORDER BY c.startedAt DESC OFFSET @offset LIMIT @limit`,
+      parameters: [...parameters, { name: '@offset', value: offset }, { name: '@limit', value: limit }],
+    };
+    const { resources: items } = await container.items.query<Execution>(dataQuery).fetchAll();
+
+    return { items, total };
+  }
+
+  // ── Dashboard Stats ──────────────────────────────────────────────────────
+
+  async getDashboardStats(): Promise<{
+    totalExecutions: number;
+    successCount: number;
+    failureCount: number;
+    runningCount: number;
+    avgDurationMs: number;
+  }> {
+    const container = await this.getContainer('executions');
+
+    const { resources: totals } = await container.items
+      .query<number>({ query: 'SELECT VALUE COUNT(1) FROM c' })
+      .fetchAll();
+    const totalExecutions = totals[0] ?? 0;
+
+    const { resources: successes } = await container.items
+      .query<number>({
+        query: "SELECT VALUE COUNT(1) FROM c WHERE c.status = 'completed'",
+      })
+      .fetchAll();
+    const successCount = successes[0] ?? 0;
+
+    const { resources: failures } = await container.items
+      .query<number>({
+        query: "SELECT VALUE COUNT(1) FROM c WHERE c.status = 'failed'",
+      })
+      .fetchAll();
+    const failureCount = failures[0] ?? 0;
+
+    const { resources: running } = await container.items
+      .query<number>({
+        query: "SELECT VALUE COUNT(1) FROM c WHERE c.status = 'running'",
+      })
+      .fetchAll();
+    const runningCount = running[0] ?? 0;
+
+    const { resources: avgDur } = await container.items
+      .query<number>({
+        query: 'SELECT VALUE AVG(c.durationMs) FROM c WHERE IS_DEFINED(c.durationMs)',
+      })
+      .fetchAll();
+    const avgDurationMs = avgDur[0] ?? 0;
+
+    return { totalExecutions, successCount, failureCount, runningCount, avgDurationMs };
   }
 }
