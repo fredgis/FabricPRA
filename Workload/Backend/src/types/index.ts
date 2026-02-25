@@ -76,6 +76,8 @@ export interface Execution {
   jobId: string;
   scheduleId?: string;
   notebookId?: string;
+  /** Fabric job instance ID (returned by the Fabric trigger API). Used by SyncService for reconciliation. */
+  fabricJobInstanceId?: string;
   status: 'running' | 'completed' | 'failed';
   startedAt: string;
   completedAt?: string;
