@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Table,
   TableHeader,
@@ -9,16 +9,34 @@ import {
   Badge,
   Button,
   Spinner,
+  Text,
+  Toaster,
+  Toast,
+  ToastTitle,
+  ToastBody,
+  useToastController,
+  useId,
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
 import { ArrowClockwiseRegular } from '@fluentui/react-icons';
-import { CopyJob } from '../types';
+import { Execution, DashboardStats, Schedule } from '../types';
 import { apiService } from '../services/api';
+import { KpiCards } from './KpiCards';
+import { ExecutionDetail } from './ExecutionDetail';
+import { ExecutionFilters, ExecutionFiltersValue } from './ExecutionFilters';
+
+const POLL_INTERVAL_MS = 30_000;
 
 const useStyles = makeStyles({
   container: {
     padding: tokens.spacingVerticalM,
+  },
+  toolbar: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: tokens.spacingVerticalS,
   },
   table: {
     width: '100%',
@@ -26,139 +44,279 @@ const useStyles = makeStyles({
   statusBadge: {
     textTransform: 'capitalize',
   },
-  actions: {
-    display: 'flex',
-    gap: tokens.spacingHorizontalS,
-  },
   loading: {
     display: 'flex',
     justifyContent: 'center',
     padding: tokens.spacingVerticalXXL,
   },
-  progress: {
-    fontSize: tokens.fontSizeBase200,
-    color: tokens.colorNeutralForeground3,
+  clickableRow: {
+    cursor: 'pointer',
+    ':hover': {
+      background: tokens.colorNeutralBackground1Hover,
+    },
+  },
+  pager: {
+    display: 'flex',
+    justifyContent: 'center',
+    gap: tokens.spacingHorizontalS,
+    marginTop: tokens.spacingVerticalM,
   },
 });
 
-const getStatusColor = (status: CopyJob['status']) => {
+const getStatusColor = (status: Execution['status']): 'success' | 'informative' | 'danger' => {
   switch (status) {
-    case 'completed':
-      return 'success';
-    case 'running':
-      return 'informative';
-    case 'failed':
-      return 'danger';
-    case 'queued':
-      return 'warning';
-    default:
-      return 'subtle';
+    case 'completed': return 'success';
+    case 'running': return 'informative';
+    case 'failed': return 'danger';
   }
 };
 
+const formatDuration = (ms?: number): string => {
+  if (!ms) return '—';
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  if (m > 0) return `${m}m ${s % 60}s`;
+  return `${s}s`;
+};
+
+const PAGE_SIZE = 20;
+
 export const JobList: React.FC = () => {
   const styles = useStyles();
-  const [jobs, setJobs] = useState<CopyJob[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
+  const toasterId = useId('toaster');
+  const { dispatchToast } = useToastController(toasterId);
 
-  useEffect(() => {
-    loadJobs();
-    // Poll for updates every 5 seconds
-    const interval = setInterval(loadJobs, 5000);
-    return () => clearInterval(interval);
+  const [executions, setExecutions] = useState<Execution[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [lastSuccessful, setLastSuccessful] = useState<string | null>(null);
+  const [kpiLoading, setKpiLoading] = useState(true);
+  const [filters, setFilters] = useState<ExecutionFiltersValue>({
+    status: '',
+    dateFrom: '',
+    dateTo: '',
+    search: '',
+  });
+  const [selectedExecution, setSelectedExecution] = useState<Execution | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+
+  // Track previous running executions for change notifications
+  const prevRunningIds = useRef<Set<string>>(new Set());
+
+  const loadExecutions = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setRefreshing(true);
+    try {
+      const params: Record<string, string | number> = {
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
+      };
+      if (filters.status) params.status = filters.status;
+      if (filters.dateFrom) params.dateFrom = new Date(filters.dateFrom).toISOString();
+      if (filters.dateTo) {
+        // End of day
+        const d = new Date(filters.dateTo);
+        d.setHours(23, 59, 59, 999);
+        params.dateTo = d.toISOString();
+      }
+      if (filters.search) params.jobId = filters.search;
+
+      const result = await apiService.getExecutions(params as Parameters<typeof apiService.getExecutions>[0]);
+      const items = result.items;
+
+      // Detect completed / failed executions that were previously running
+      const currentRunningIds = new Set(items.filter(e => e.status === 'running').map(e => e.id));
+      for (const exec of items) {
+        if (prevRunningIds.current.has(exec.id) && exec.status !== 'running') {
+          if (exec.status === 'completed') {
+            dispatchToast(
+              <Toast>
+                <ToastTitle>Exécution terminée ✅</ToastTitle>
+                <ToastBody>{exec.id.substring(0, 8)} — terminée avec succès</ToastBody>
+              </Toast>,
+              { intent: 'success' }
+            );
+          } else if (exec.status === 'failed') {
+            dispatchToast(
+              <Toast>
+                <ToastTitle>Exécution échouée ❌</ToastTitle>
+                <ToastBody>{exec.id.substring(0, 8)} — {exec.error ?? 'erreur inconnue'}</ToastBody>
+              </Toast>,
+              { intent: 'error' }
+            );
+          }
+        }
+      }
+      prevRunningIds.current = currentRunningIds;
+
+      setExecutions(items);
+      setTotal(result.total);
+    } catch (error) {
+      console.error('Failed to load executions:', error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [page, filters, dispatchToast]);
+
+  const loadKpis = useCallback(async () => {
+    setKpiLoading(true);
+    try {
+      const [statsData, schedulesData, lastSuccessData] = await Promise.allSettled([
+        apiService.getDashboardStats(),
+        apiService.getSchedules(),
+        apiService.getExecutions({ status: 'completed', limit: 1, offset: 0 }),
+      ]);
+      if (statsData.status === 'fulfilled') setStats(statsData.value);
+      if (schedulesData.status === 'fulfilled') setSchedules(schedulesData.value);
+      if (lastSuccessData.status === 'fulfilled') {
+        const items = lastSuccessData.value.items;
+        setLastSuccessful(items.length > 0 ? items[0].completedAt ?? items[0].startedAt : null);
+      }
+    } catch (err) {
+      console.error('Failed to load KPIs:', err);
+    } finally {
+      setKpiLoading(false);
+    }
   }, []);
 
-  const loadJobs = async () => {
-    try {
-      const data = await apiService.getJobs();
-      setJobs(data);
-      setLoading(false);
-    } catch (error) {
-      console.error('Failed to load jobs:', error);
-      setLoading(false);
-    }
+  // Initial load
+  useEffect(() => {
+    loadExecutions();
+    loadKpis();
+  }, [loadExecutions, loadKpis]);
+
+  // Polling every 30s (silent refresh)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadExecutions({ silent: true });
+      loadKpis();
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [loadExecutions, loadKpis]);
+
+  const handleRowClick = (exec: Execution) => {
+    setSelectedExecution(exec);
+    setDetailOpen(true);
   };
 
-  const handleRetry = async (jobId: string) => {
-    try {
-      setRetryingJobId(jobId);
-      await apiService.retryJob(jobId);
-      await loadJobs();
-    } catch (error) {
-      console.error('Failed to retry job:', error);
-    } finally {
-      setRetryingJobId(null);
-    }
-  };
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
   if (loading) {
     return (
       <div className={styles.loading}>
-        <Spinner label="Loading jobs..." />
+        <Spinner label="Chargement des exécutions…" />
       </div>
     );
   }
 
   return (
     <div className={styles.container}>
+      <Toaster toasterId={toasterId} position="top-end" />
+
+      {/* KPI Cards */}
+      <KpiCards
+        stats={stats}
+        schedules={schedules}
+        lastSuccessfulBackup={lastSuccessful}
+        loading={kpiLoading}
+      />
+
+      {/* Filters + Refresh */}
+      <div className={styles.toolbar}>
+        <ExecutionFilters filters={filters} onChange={f => { setPage(0); setFilters(f); }} />
+        <Button
+          appearance="subtle"
+          icon={refreshing ? <Spinner size="tiny" /> : <ArrowClockwiseRegular />}
+          onClick={() => loadExecutions()}
+          disabled={refreshing}
+        >
+          Actualiser
+        </Button>
+      </div>
+
+      {/* Table */}
       <Table className={styles.table}>
         <TableHeader>
           <TableRow>
-            <TableHeaderCell>Job ID</TableHeaderCell>
-            <TableHeaderCell>Status</TableHeaderCell>
-            <TableHeaderCell>Progress</TableHeaderCell>
-            <TableHeaderCell>Created</TableHeaderCell>
-            <TableHeaderCell>Actions</TableHeaderCell>
+            <TableHeaderCell>ID</TableHeaderCell>
+            <TableHeaderCell>Statut</TableHeaderCell>
+            <TableHeaderCell>Démarré</TableHeaderCell>
+            <TableHeaderCell>Durée</TableHeaderCell>
+            <TableHeaderCell>Job</TableHeaderCell>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {jobs.length === 0 ? (
+          {executions.length === 0 ? (
             <TableRow>
               <TableCell colSpan={5} style={{ textAlign: 'center' }}>
-                No jobs found
+                <Text>Aucune exécution trouvée</Text>
               </TableCell>
             </TableRow>
           ) : (
-            jobs.map(job => (
-              <TableRow key={job.id}>
-                <TableCell>{job.id.substring(0, 8)}</TableCell>
+            executions.map(exec => (
+              <TableRow
+                key={exec.id}
+                className={styles.clickableRow}
+                onClick={() => handleRowClick(exec)}
+              >
+                <TableCell>
+                  <Text style={{ fontFamily: 'monospace' }}>{exec.id.substring(0, 8)}</Text>
+                </TableCell>
                 <TableCell>
                   <Badge
                     appearance="filled"
-                    color={getStatusColor(job.status)}
+                    color={getStatusColor(exec.status)}
                     className={styles.statusBadge}
                   >
-                    {job.status}
+                    {exec.status}
                   </Badge>
                 </TableCell>
+                <TableCell>{new Date(exec.startedAt).toLocaleString()}</TableCell>
+                <TableCell>{formatDuration(exec.durationMs)}</TableCell>
                 <TableCell>
-                  <div className={styles.progress}>
-                    {job.progress.copiedFiles} / {job.progress.totalFiles} files
-                    <br />
-                    {(job.progress.copiedBytes / 1024 / 1024).toFixed(2)} MB / 
-                    {(job.progress.totalBytes / 1024 / 1024).toFixed(2)} MB
-                  </div>
-                </TableCell>
-                <TableCell>{new Date(job.createdAt).toLocaleString()}</TableCell>
-                <TableCell>
-                  <div className={styles.actions}>
-                    {job.status === 'failed' && (
-                      <Button
-                        icon={<ArrowClockwiseRegular />}
-                        onClick={() => handleRetry(job.id)}
-                        disabled={retryingJobId === job.id}
-                      >
-                        Retry
-                      </Button>
-                    )}
-                  </div>
+                  <Text style={{ fontFamily: 'monospace', fontSize: tokens.fontSizeBase200 }}>
+                    {exec.jobId.substring(0, 8)}
+                  </Text>
                 </TableCell>
               </TableRow>
             ))
           )}
         </TableBody>
       </Table>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className={styles.pager}>
+          <Button
+            appearance="subtle"
+            disabled={page === 0}
+            onClick={() => setPage(p => p - 1)}
+          >
+            ← Précédent
+          </Button>
+          <Text style={{ alignSelf: 'center' }}>
+            Page {page + 1} / {totalPages}
+          </Text>
+          <Button
+            appearance="subtle"
+            disabled={page >= totalPages - 1}
+            onClick={() => setPage(p => p + 1)}
+          >
+            Suivant →
+          </Button>
+        </div>
+      )}
+
+      {/* Execution detail drawer */}
+      <ExecutionDetail
+        execution={selectedExecution}
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+      />
     </div>
   );
 };

@@ -40,3 +40,40 @@ export interface PRAZoneConfig {
     incremental?: boolean;
   };
 }
+
+export interface Execution {
+  id: string;
+  jobId: string;
+  scheduleId?: string;
+  notebookId?: string;
+  status: 'running' | 'completed' | 'failed';
+  startedAt: string;
+  completedAt?: string;
+  durationMs?: number;
+  summary?: Record<string, unknown>;
+  error?: string;
+  logs: string[];
+}
+
+export interface DashboardStats {
+  totalExecutions: number;
+  successCount: number;
+  failureCount: number;
+  runningCount: number;
+  successRate: number;
+  avgDurationMs: number;
+}
+
+export interface Schedule {
+  id: string;
+  jobId: string;
+  workspaceId: string;
+  notebookId?: string;
+  description?: string;
+  cronExpression: string;
+  enabled: boolean;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
