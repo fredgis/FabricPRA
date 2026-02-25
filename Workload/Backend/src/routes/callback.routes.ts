@@ -28,13 +28,13 @@ router.post('/execution-start', async (req: Request, res: Response) => {
 // POST /api/callbacks/execution-end
 router.post('/execution-end', async (req: Request, res: Response) => {
   try {
-    const { executionId, summary } = req.body;
+    const { executionId, summary, jobId } = req.body;
 
     if (!executionId) {
       return res.status(400).json({ error: 'executionId is required' });
     }
 
-    const execution = await executionService.endExecution({ executionId, summary });
+    const execution = await executionService.endExecution({ executionId, summary, jobId });
     res.json(execution);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to end execution';
@@ -46,7 +46,7 @@ router.post('/execution-end', async (req: Request, res: Response) => {
 // POST /api/callbacks/execution-error
 router.post('/execution-error', async (req: Request, res: Response) => {
   try {
-    const { executionId, error: errorMessage } = req.body;
+    const { executionId, error: errorMessage, jobId } = req.body;
 
     if (!executionId || !errorMessage) {
       return res.status(400).json({ error: 'executionId and error are required' });
@@ -55,6 +55,7 @@ router.post('/execution-error', async (req: Request, res: Response) => {
     const execution = await executionService.errorExecution({
       executionId,
       error: errorMessage,
+      jobId,
     });
     res.json(execution);
   } catch (error) {

@@ -35,6 +35,7 @@ export class ExecutionService {
   async endExecution(data: {
     executionId: string;
     summary?: Record<string, unknown>;
+    jobId?: string;
   }): Promise<Execution> {
     const execution = await this.cosmosService.getExecutionById(data.executionId);
     if (!execution) {
@@ -57,6 +58,7 @@ export class ExecutionService {
   async errorExecution(data: {
     executionId: string;
     error: string;
+    jobId?: string;
   }): Promise<Execution> {
     const execution = await this.cosmosService.getExecutionById(data.executionId);
     if (!execution) {

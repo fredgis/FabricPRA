@@ -31,6 +31,7 @@ export class JobService {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       logs: [],
+      callbackToken: uuidv4(),
     };
 
     const created = await this.cosmosService.createJob(job);

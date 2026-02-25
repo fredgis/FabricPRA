@@ -157,6 +157,32 @@ describe('POST /api/schedules/:id/trigger', () => {
   });
 });
 
+// ── Job routes ───────────────────────────────────────────────────────────────
+
+describe('POST /api/jobs', () => {
+  it('should create a job and include a callbackToken', async () => {
+    mockCosmosService.createJob.mockImplementation(async (j: unknown) => j);
+    mockCosmosService.getJob.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post('/api/jobs')
+      .send({
+        sourcePaths: ['ws/lh/Files/data'],
+        destination: {
+          accountName: 'myaccount',
+          containerName: 'mycontainer',
+          path: 'backup/',
+          useManagedIdentity: true,
+        },
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.callbackToken).toBeDefined();
+    expect(typeof res.body.callbackToken).toBe('string');
+    expect(res.body.callbackToken.length).toBeGreaterThan(0);
+  });
+});
+
 // ── Callback routes ─────────────────────────────────────────────────────────
 
 describe('POST /api/callbacks/execution-start', () => {
@@ -331,6 +357,53 @@ describe('Callback authentication', () => {
     const res = await request(app)
       .post('/api/callbacks/execution-start')
       .send({ jobId: 'job-1' });
+
+    expect(res.status).toBe(201);
+  });
+
+  it('should reject requests with wrong token when CALLBACK_AUTH_TOKEN is set', async () => {
+    process.env.CALLBACK_AUTH_TOKEN = 'secret-token';
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-start')
+      .set('Authorization', 'Bearer wrong-token')
+      .send({ jobId: 'job-1' });
+
+    delete process.env.CALLBACK_AUTH_TOKEN;
+
+    expect(res.status).toBe(403);
+  });
+
+  it('should accept requests with correct global CALLBACK_AUTH_TOKEN', async () => {
+    process.env.CALLBACK_AUTH_TOKEN = 'secret-token';
+    mockCosmosService.createExecution.mockImplementation(async (e: unknown) => e);
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-start')
+      .set('Authorization', 'Bearer secret-token')
+      .send({ jobId: 'job-1' });
+
+    delete process.env.CALLBACK_AUTH_TOKEN;
+
+    expect(res.status).toBe(201);
+  });
+
+  it('should accept requests with a valid per-job callbackToken', async () => {
+    process.env.CALLBACK_AUTH_TOKEN = 'global-token';
+    const perJobToken = 'per-job-token-abc';
+
+    mockCosmosService.getJobById.mockResolvedValue({
+      id: 'job-1',
+      callbackToken: perJobToken,
+    });
+    mockCosmosService.createExecution.mockImplementation(async (e: unknown) => e);
+
+    const res = await request(app)
+      .post('/api/callbacks/execution-start')
+      .set('Authorization', `Bearer ${perJobToken}`)
+      .send({ jobId: 'job-1' });
+
+    delete process.env.CALLBACK_AUTH_TOKEN;
 
     expect(res.status).toBe(201);
   });

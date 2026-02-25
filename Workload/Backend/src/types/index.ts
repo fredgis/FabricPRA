@@ -29,6 +29,7 @@ export interface CopyJob {
   updatedAt: string;
   error?: string;
   logs: string[];
+  callbackToken?: string;
 }
 
 export interface Schedule {
