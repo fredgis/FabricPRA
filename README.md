@@ -412,26 +412,58 @@ The backend provides:
 
 ## 🔧 Development
 
-### Local Development
+### Deployment & Testing (inside Fabric)
+
+> ⚠️ Le frontend est un workload Fabric — il fonctionne uniquement dans l'iframe Fabric. Pas de mode standalone.
+
+**Étapes pour déployer la v2 avec backend :**
 
 ```powershell
-# Frontend
-cd Workload/Frontend
-npm install
-cp .env.example .env          # Set VITE_API_URL=http://localhost:5000/api
-npm run dev                    # → http://localhost:3000
+# 1. Créer le compte CosmosDB (si pas déjà fait — voir Step 2)
+# Les containers (jobs, schedules, executions, audit-log) sont créés automatiquement au premier démarrage.
 
-# Backend (in a separate terminal)
+# 2. Déployer le backend sur l'App Service
 cd Workload/Backend
 npm install
-cp .env.example .env           # Set COSMOS_ENDPOINT, COSMOS_KEY (or use CosmosDB emulator)
-npm run dev                    # → http://localhost:5000
+npm run build
+# Déployer via zip push ou Azure CLI (az webapp deploy)
 
-# Run backend tests
-npm test
+# 3. Configurer les variables d'environnement du backend sur l'App Service
+az webapp config appsettings set --name pra-zone-backend --resource-group pra-zone-manager-rg --settings `
+  NODE_ENV=production `
+  PORT=8080 `
+  COSMOS_ENDPOINT="https://pra-zone-cosmos.documents.azure.com:443/" `
+  COSMOS_KEY="<your-cosmos-key>" `
+  CORS_ORIGIN="https://pra.yourdomain.com" `
+  CALLBACK_AUTH_TOKEN="<generate-a-strong-token>"
+
+# 4. Builder le frontend avec l'URL du backend
+cd Workload/Frontend
+echo "VITE_API_URL=https://pra-zone-backend.azurewebsites.net/api" > .env.production
+npm install
+npm run build
+
+# 5. Déployer le frontend sur Static Web App
+Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip
+# Uploader le zip dans Azure Cloud Shell puis :
+$TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o tsv
+npx @azure/static-web-apps-cli deploy ./frontend-dist --deployment-token $TOKEN --env production
+
+# 6. Builder et uploader le package workload NuGet
+cd build
+nuget pack package.nuspec -OutputDirectory .
+# Uploader via admin.fabric.microsoft.com → Workload Publishing
 ```
 
-> **Note**: Full frontend functionality requires running inside the Fabric iframe. The backend can be developed and tested standalone.
+**Tester dans Fabric :**
+
+1. Ouvrir le portail Fabric → Créer un nouvel item PRA Zone Manager
+2. Parcourir l'arbre OneLake → sélectionner des fichiers/tables
+3. Configurer la destination Azure Storage → Déployer le notebook
+4. Vérifier le job dans l'onglet **Executions** (polling toutes les 30s)
+5. Exécuter le notebook dans Fabric → le callback met à jour le statut automatiquement
+6. Onglet **Schedules** : créer un schedule → vérifie qu'il apparaît dans Fabric
+7. Dashboard **KPIs** : taux de succès, dernière sauvegarde, prochaine exécution
 
 ### Backend Environment Variables
 
@@ -447,24 +479,12 @@ npm test
 | `SYNC_POLLING_ENABLED` | ❌ | Enable/disable status reconciliation polling (default: `true`) |
 | `SYNC_POLLING_INTERVAL_MS` | ❌ | Polling interval in ms (default: `300000` = 5 min) |
 
-### Build Commands
+### Backend Tests
 
 ```powershell
-# Build frontend
-cd Workload/Frontend
-npm run build
-
-# Build backend
 cd Workload/Backend
-npm run build
-
-# Run backend tests
-cd Workload/Backend
-npm test
-
-# Create frontend deployment zip
-cd Workload/Frontend
-Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip
+npm install
+npm test     # 452+ tests (routes, sync, fabric-api — tous mockés, pas besoin de CosmosDB)
 ```
 
 ---
