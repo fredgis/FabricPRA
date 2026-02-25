@@ -40,3 +40,31 @@ export interface PRAZoneConfig {
     incremental?: boolean;
   };
 }
+
+export type RecurrenceType = 'once' | 'daily' | 'weekly' | 'cron';
+
+export interface RecurrenceConfig {
+  type: RecurrenceType;
+  cronExpression?: string;
+  interval?: number;
+  daysOfWeek?: string[];
+  startDateTime?: string;
+  endDateTime?: string;
+  localTimeZoneId?: string;
+}
+
+export interface Schedule {
+  id: string;
+  jobId: string;
+  workspaceId: string;
+  notebookId?: string;
+  description?: string;
+  cronExpression: string;
+  enabled: boolean;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  recurrence?: RecurrenceConfig;
+  fabricScheduleId?: string;
+}
