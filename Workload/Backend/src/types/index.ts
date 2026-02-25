@@ -15,6 +15,7 @@ export interface AzureStorageConfig {
 
 export interface CopyJob {
   id: string;
+  workspaceId: string;
   status: 'queued' | 'running' | 'completed' | 'failed';
   sourcePaths: string[];
   destination: AzureStorageConfig;
@@ -28,4 +29,37 @@ export interface CopyJob {
   updatedAt: string;
   error?: string;
   logs: string[];
+}
+
+export interface Schedule {
+  id: string;
+  jobId: string;
+  workspaceId: string;
+  cronExpression: string;
+  enabled: boolean;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Execution {
+  id: string;
+  jobId: string;
+  status: 'running' | 'completed' | 'failed';
+  startedAt: string;
+  completedAt?: string;
+  error?: string;
+  logs: string[];
+  ttl?: number;
+}
+
+export interface AuditEntry {
+  id: string;
+  workspaceId: string;
+  jobId?: string;
+  action: string;
+  actor: string;
+  timestamp: string;
+  details?: Record<string, unknown>;
 }
