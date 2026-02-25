@@ -266,6 +266,15 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
         </MessageBar>
       )}
 
+      <Field label="Workspace" size="small" hint="Target workspace (read-only)">
+        <Input
+          size="small"
+          value={workspaceId}
+          readOnly
+          style={{ fontFamily: 'monospace', color: tokens.colorNeutralForeground3 }}
+        />
+      </Field>
+
       <Field label="Description" size="small">
         <Input
           size="small"
@@ -511,6 +520,9 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
                   style={{ backgroundColor: getStatusColor(schedule) }}
                 />
                 {schedule.description || `Schedule ${schedule.id.substring(0, 8)}`}
+              </Text>
+              <Text size={100} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
+                workspace: {schedule.workspaceId}
               </Text>
               <Text size={100} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
                 {schedule.cronExpression}
