@@ -29,6 +29,26 @@ jest.mock('../services/storage.service', () => ({
   })),
 }));
 
+// Mock FabricApiService
+const mockFabricApiService = {
+  createSchedule: jest.fn(),
+  updateSchedule: jest.fn(),
+  deleteSchedule: jest.fn(),
+  triggerRunNow: jest.fn(),
+};
+
+jest.mock('../services/fabric-api.service', () => ({
+  FabricApiService: jest.fn().mockImplementation(() => mockFabricApiService),
+  FabricApiError: class FabricApiError extends Error {
+    statusCode: number;
+    constructor(message: string, statusCode: number) {
+      super(message);
+      this.name = 'FabricApiError';
+      this.statusCode = statusCode;
+    }
+  },
+}));
+
 import { app } from '../index';
 
 beforeEach(() => {
@@ -57,6 +77,45 @@ describe('POST /api/schedules', () => {
       enabled: true,
     });
     expect(res.body.id).toBeDefined();
+  });
+
+  it('should create a schedule with daily recurrence and call Fabric API', async () => {
+    mockCosmosService.createSchedule.mockImplementation(async (s: unknown) => s);
+    mockFabricApiService.createSchedule.mockResolvedValue('fabric-sched-123');
+
+    const res = await request(app)
+      .post('/api/schedules')
+      .send({
+        jobId: 'job-1',
+        workspaceId: 'ws-1',
+        notebookId: 'nb-item-1',
+        cronExpression: '0 9 * * *',
+        recurrence: { type: 'daily', interval: 1, startDateTime: '2024-06-01T09:00:00' },
+      });
+
+    expect(res.status).toBe(201);
+    expect(mockFabricApiService.createSchedule).toHaveBeenCalledWith(
+      'ws-1',
+      'nb-item-1',
+      expect.objectContaining({ type: 'daily', interval: 1 }),
+      true,
+    );
+    expect(res.body.fabricScheduleId).toBe('fabric-sched-123');
+  });
+
+  it('should create a schedule without calling Fabric API when notebookId is absent', async () => {
+    mockCosmosService.createSchedule.mockImplementation(async (s: unknown) => s);
+
+    const res = await request(app)
+      .post('/api/schedules')
+      .send({
+        jobId: 'job-1',
+        workspaceId: 'ws-1',
+        cronExpression: '0 9 * * *',
+      });
+
+    expect(res.status).toBe(201);
+    expect(mockFabricApiService.createSchedule).not.toHaveBeenCalled();
   });
 
   it('should return 400 when required fields are missing', async () => {
@@ -103,6 +162,36 @@ describe('PATCH /api/schedules/:id', () => {
     expect(res.body.enabled).toBe(false);
   });
 
+  it('should sync with Fabric API when fabricScheduleId is set', async () => {
+    const existing = {
+      id: 's-1',
+      jobId: 'j-1',
+      workspaceId: 'ws-1',
+      notebookId: 'nb-item-1',
+      fabricScheduleId: 'fabric-sched-123',
+      cronExpression: '0 * * * *',
+      enabled: true,
+      createdAt: '2024-01-01',
+      updatedAt: '2024-01-01',
+    };
+    mockCosmosService.getScheduleById.mockResolvedValue(existing);
+    mockCosmosService.updateSchedule.mockImplementation(async (s: unknown) => s);
+    mockFabricApiService.updateSchedule.mockResolvedValue(undefined);
+
+    const res = await request(app)
+      .patch('/api/schedules/s-1')
+      .send({ enabled: false });
+
+    expect(res.status).toBe(200);
+    expect(mockFabricApiService.updateSchedule).toHaveBeenCalledWith(
+      'ws-1',
+      'nb-item-1',
+      'fabric-sched-123',
+      undefined,
+      false,
+    );
+  });
+
   it('should return 404 for non-existent schedule', async () => {
     mockCosmosService.getScheduleById.mockResolvedValue(null);
 
@@ -125,6 +214,26 @@ describe('DELETE /api/schedules/:id', () => {
     const res = await request(app).delete('/api/schedules/s-1');
 
     expect(res.status).toBe(204);
+  });
+
+  it('should delete Fabric schedule when fabricScheduleId is set', async () => {
+    mockCosmosService.getScheduleById.mockResolvedValue({
+      id: 's-1',
+      workspaceId: 'ws-1',
+      notebookId: 'nb-item-1',
+      fabricScheduleId: 'fabric-sched-123',
+    });
+    mockCosmosService.deleteSchedule.mockResolvedValue(undefined);
+    mockFabricApiService.deleteSchedule.mockResolvedValue(undefined);
+
+    const res = await request(app).delete('/api/schedules/s-1');
+
+    expect(res.status).toBe(204);
+    expect(mockFabricApiService.deleteSchedule).toHaveBeenCalledWith(
+      'ws-1',
+      'nb-item-1',
+      'fabric-sched-123',
+    );
   });
 
   it('should return 404 for non-existent schedule', async () => {
@@ -153,6 +262,28 @@ describe('POST /api/schedules/:id/trigger', () => {
     const res = await request(app).post('/api/schedules/s-1/trigger');
 
     expect(res.status).toBe(200);
+    expect(res.body.lastRunAt).toBeDefined();
+  });
+
+  it('should call triggerRunNow via Fabric API when notebookId is set', async () => {
+    const existing = {
+      id: 's-1',
+      jobId: 'j-1',
+      workspaceId: 'ws-1',
+      notebookId: 'nb-item-1',
+      cronExpression: '0 * * * *',
+      enabled: true,
+      createdAt: '2024-01-01',
+      updatedAt: '2024-01-01',
+    };
+    mockCosmosService.getScheduleById.mockResolvedValue(existing);
+    mockCosmosService.updateSchedule.mockImplementation(async (s: unknown) => s);
+    mockFabricApiService.triggerRunNow.mockResolvedValue('run-instance-1');
+
+    const res = await request(app).post('/api/schedules/s-1/trigger');
+
+    expect(res.status).toBe(200);
+    expect(mockFabricApiService.triggerRunNow).toHaveBeenCalledWith('ws-1', 'nb-item-1');
     expect(res.body.lastRunAt).toBeDefined();
   });
 });
@@ -408,3 +539,4 @@ describe('Callback authentication', () => {
     expect(res.status).toBe(201);
   });
 });
+
