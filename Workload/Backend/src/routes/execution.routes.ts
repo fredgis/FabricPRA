@@ -9,10 +9,11 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const status = req.query.status as string | undefined;
     const jobId = req.query.jobId as string | undefined;
+    const workspaceId = req.query.workspaceId as string | undefined;
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
     const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
-    const result = await executionService.listExecutions({ status, jobId, limit, offset });
+    const result = await executionService.listExecutions({ status, jobId, workspaceId, limit, offset });
     res.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to list executions';

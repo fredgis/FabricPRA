@@ -97,6 +97,7 @@ export const JobList: React.FC = () => {
   const [kpiLoading, setKpiLoading] = useState(true);
   const [filters, setFilters] = useState<ExecutionFiltersValue>({
     status: '',
+    workspaceId: '',
     dateFrom: '',
     dateTo: '',
     search: '',
@@ -115,6 +116,7 @@ export const JobList: React.FC = () => {
         offset: page * PAGE_SIZE,
       };
       if (filters.status) params.status = filters.status;
+      if (filters.workspaceId) params.workspaceId = filters.workspaceId;
       if (filters.dateFrom) params.dateFrom = new Date(filters.dateFrom).toISOString();
       if (filters.dateTo) {
         // End of day
@@ -166,9 +168,14 @@ export const JobList: React.FC = () => {
     setKpiLoading(true);
     try {
       const [statsData, schedulesData, lastSuccessData] = await Promise.allSettled([
-        apiService.getDashboardStats(),
+        apiService.getDashboardStats(filters.workspaceId || undefined),
         apiService.getSchedules(),
-        apiService.getExecutions({ status: 'completed', limit: 1, offset: 0 }),
+        apiService.getExecutions({
+          status: 'completed',
+          limit: 1,
+          offset: 0,
+          workspaceId: filters.workspaceId || undefined,
+        }),
       ]);
       if (statsData.status === 'fulfilled') setStats(statsData.value);
       if (schedulesData.status === 'fulfilled') setSchedules(schedulesData.value);
@@ -181,7 +188,7 @@ export const JobList: React.FC = () => {
     } finally {
       setKpiLoading(false);
     }
-  }, []);
+  }, [filters.workspaceId]);
 
   // Initial load
   useEffect(() => {
@@ -205,6 +212,11 @@ export const JobList: React.FC = () => {
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
+  // Derive distinct workspace IDs from loaded executions for the filter dropdown
+  const availableWorkspaces = Array.from(
+    new Set(executions.map(e => e.workspaceId).filter((w): w is string => Boolean(w)))
+  );
+
   if (loading) {
     return (
       <div className={styles.loading}>
@@ -223,11 +235,16 @@ export const JobList: React.FC = () => {
         schedules={schedules}
         lastSuccessfulBackup={lastSuccessful}
         loading={kpiLoading}
+        workspaceId={filters.workspaceId || undefined}
       />
 
       {/* Filters + Refresh */}
       <div className={styles.toolbar}>
-        <ExecutionFilters filters={filters} onChange={f => { setPage(0); setFilters(f); }} />
+        <ExecutionFilters
+            filters={filters}
+            availableWorkspaces={availableWorkspaces}
+            onChange={f => { setPage(0); setFilters(f); }}
+          />
         <Button
           appearance="subtle"
           icon={refreshing ? <Spinner size="tiny" /> : <ArrowClockwiseRegular />}
@@ -244,6 +261,7 @@ export const JobList: React.FC = () => {
           <TableRow>
             <TableHeaderCell>ID</TableHeaderCell>
             <TableHeaderCell>Statut</TableHeaderCell>
+            <TableHeaderCell>Workspace</TableHeaderCell>
             <TableHeaderCell>Démarré</TableHeaderCell>
             <TableHeaderCell>Durée</TableHeaderCell>
             <TableHeaderCell>Job</TableHeaderCell>
@@ -252,7 +270,7 @@ export const JobList: React.FC = () => {
         <TableBody>
           {executions.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={5} style={{ textAlign: 'center' }}>
+              <TableCell colSpan={6} style={{ textAlign: 'center' }}>
                 <Text>Aucune exécution trouvée</Text>
               </TableCell>
             </TableRow>
@@ -274,6 +292,11 @@ export const JobList: React.FC = () => {
                   >
                     {exec.status}
                   </Badge>
+                </TableCell>
+                <TableCell>
+                  <Text style={{ fontSize: tokens.fontSizeBase200 }}>
+                    {exec.workspaceId ?? '—'}
+                  </Text>
                 </TableCell>
                 <TableCell>{new Date(exec.startedAt).toLocaleString()}</TableCell>
                 <TableCell>{formatDuration(exec.durationMs)}</TableCell>

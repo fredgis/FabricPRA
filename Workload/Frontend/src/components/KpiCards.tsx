@@ -55,13 +55,16 @@ interface KpiCardsProps {
   schedules: Schedule[];
   lastSuccessfulBackup: string | null;
   loading: boolean;
+  workspaceId?: string;
 }
 
-export const KpiCards: React.FC<KpiCardsProps> = ({ stats, schedules, lastSuccessfulBackup, loading }) => {
+export const KpiCards: React.FC<KpiCardsProps> = ({ stats, schedules, lastSuccessfulBackup, loading, workspaceId }) => {
   const styles = useStyles();
 
+  const scopeLabel = workspaceId ?? 'Tous les workspaces';
+
   const nextSchedule = schedules
-    .filter(s => s.enabled && s.nextRunAt)
+    .filter(s => s.enabled && s.nextRunAt && (!workspaceId || s.workspaceId === workspaceId))
     .sort((a, b) => new Date(a.nextRunAt!).getTime() - new Date(b.nextRunAt!).getTime())[0];
 
   const formatDuration = (ms: number): string => {
@@ -106,7 +109,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ stats, schedules, lastSucces
       <Card className={styles.card}>
         <div className={styles.cardHeader}>
           <DataBarVerticalRegular fontSize={16} />
-          <Text className={styles.kpiLabel}>Taux de succès</Text>
+          <Text className={styles.kpiLabel}>Taux de succès — {scopeLabel}</Text>
         </div>
         <Text
           className={`${styles.kpiValue} ${stats && stats.successRate >= 80 ? styles.successRate : stats && stats.successRate < 50 ? styles.failRate : ''}`}

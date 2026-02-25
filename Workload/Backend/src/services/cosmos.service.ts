@@ -236,6 +236,7 @@ export class CosmosDbService {
   async listAllExecutions(options?: {
     status?: string;
     jobId?: string;
+    workspaceId?: string;
     limit?: number;
     offset?: number;
   }): Promise<{ items: Execution[]; total: number }> {
@@ -251,6 +252,10 @@ export class CosmosDbService {
     if (options?.jobId) {
       conditions.push('c.jobId = @jobId');
       parameters.push({ name: '@jobId', value: options.jobId });
+    }
+    if (options?.workspaceId) {
+      conditions.push('c.workspaceId = @workspaceId');
+      parameters.push({ name: '@workspaceId', value: options.workspaceId });
     }
 
     const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
@@ -274,7 +279,7 @@ export class CosmosDbService {
 
   // ── Dashboard Stats ──────────────────────────────────────────────────────
 
-  async getDashboardStats(): Promise<{
+  async getDashboardStats(options?: { workspaceId?: string }): Promise<{
     totalExecutions: number;
     successCount: number;
     failureCount: number;
@@ -283,39 +288,36 @@ export class CosmosDbService {
   }> {
     const container = await this.getContainer('executions');
 
-    const { resources: totals } = await container.items
-      .query<number>({ query: 'SELECT VALUE COUNT(1) FROM c' })
-      .fetchAll();
-    const totalExecutions = totals[0] ?? 0;
+    const wsParam = options?.workspaceId
+      ? [{ name: '@workspaceId', value: options.workspaceId }]
+      : [];
 
-    const { resources: successes } = await container.items
-      .query<number>({
-        query: "SELECT VALUE COUNT(1) FROM c WHERE c.status = 'completed'",
-      })
-      .fetchAll();
-    const successCount = successes[0] ?? 0;
+    /**
+     * Build a WHERE clause that optionally includes a status condition and/or a
+     * workspace condition, and optionally restricts to rows where durationMs is defined.
+     */
+    const buildWhere = (opts: { status?: string; requireDuration?: boolean }): string => {
+      const parts: string[] = [];
+      if (opts.status) parts.push(`c.status = '${opts.status}'`);
+      if (opts.requireDuration) parts.push('IS_DEFINED(c.durationMs)');
+      if (options?.workspaceId) parts.push('c.workspaceId = @workspaceId');
+      return parts.length > 0 ? ` WHERE ${parts.join(' AND ')}` : '';
+    };
 
-    const { resources: failures } = await container.items
-      .query<number>({
-        query: "SELECT VALUE COUNT(1) FROM c WHERE c.status = 'failed'",
-      })
-      .fetchAll();
-    const failureCount = failures[0] ?? 0;
+    const [totals, successes, failures, running, avgDur] = await Promise.all([
+      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({})}`, parameters: wsParam }).fetchAll(),
+      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({ status: 'completed' })}`, parameters: wsParam }).fetchAll(),
+      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({ status: 'failed' })}`, parameters: wsParam }).fetchAll(),
+      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({ status: 'running' })}`, parameters: wsParam }).fetchAll(),
+      container.items.query<number>({ query: `SELECT VALUE AVG(c.durationMs) FROM c${buildWhere({ requireDuration: true })}`, parameters: wsParam }).fetchAll(),
+    ]);
 
-    const { resources: running } = await container.items
-      .query<number>({
-        query: "SELECT VALUE COUNT(1) FROM c WHERE c.status = 'running'",
-      })
-      .fetchAll();
-    const runningCount = running[0] ?? 0;
-
-    const { resources: avgDur } = await container.items
-      .query<number>({
-        query: 'SELECT VALUE AVG(c.durationMs) FROM c WHERE IS_DEFINED(c.durationMs)',
-      })
-      .fetchAll();
-    const avgDurationMs = avgDur[0] ?? 0;
-
-    return { totalExecutions, successCount, failureCount, runningCount, avgDurationMs };
+    return {
+      totalExecutions: totals.resources[0] ?? 0,
+      successCount: successes.resources[0] ?? 0,
+      failureCount: failures.resources[0] ?? 0,
+      runningCount: running.resources[0] ?? 0,
+      avgDurationMs: avgDur.resources[0] ?? 0,
+    };
   }
 }

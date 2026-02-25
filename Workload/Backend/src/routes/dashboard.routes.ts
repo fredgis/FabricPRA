@@ -5,9 +5,10 @@ const router = Router();
 const executionService = new ExecutionService();
 
 // GET /api/dashboard/stats — KPIs
-router.get('/stats', async (_req: Request, res: Response) => {
+router.get('/stats', async (req: Request, res: Response) => {
   try {
-    const stats = await executionService.getStats();
+    const workspaceId = req.query.workspaceId as string | undefined;
+    const stats = await executionService.getStats({ workspaceId });
     res.json(stats);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to get dashboard stats';

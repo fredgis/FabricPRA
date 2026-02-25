@@ -42,6 +42,7 @@ export const apiService = {
   async getExecutions(params?: {
     status?: string;
     jobId?: string;
+    workspaceId?: string;
     dateFrom?: string;
     dateTo?: string;
     limit?: number;
@@ -62,8 +63,10 @@ export const apiService = {
   },
 
   // Dashboard stats
-  async getDashboardStats(): Promise<DashboardStats> {
-    const response = await api.get('/dashboard/stats');
+  async getDashboardStats(workspaceId?: string): Promise<DashboardStats> {
+    const response = await api.get('/dashboard/stats', {
+      params: workspaceId ? { workspaceId } : undefined,
+    });
     return response.data;
   },
 

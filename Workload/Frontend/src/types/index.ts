@@ -44,6 +44,7 @@ export interface PRAZoneConfig {
 export interface Execution {
   id: string;
   jobId: string;
+  workspaceId?: string;
   scheduleId?: string;
   notebookId?: string;
   status: 'running' | 'completed' | 'failed';

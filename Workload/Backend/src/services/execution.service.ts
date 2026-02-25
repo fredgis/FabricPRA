@@ -17,9 +17,13 @@ export class ExecutionService {
     notebookId?: string;
     scheduleId?: string;
   }): Promise<Execution> {
+    // Look up the CopyJob to inherit workspaceId
+    const job = await this.cosmosService.getJobById(data.jobId);
+
     const execution: Execution = {
       id: uuidv4(),
       jobId: data.jobId,
+      workspaceId: job?.workspaceId,
       notebookId: data.notebookId,
       scheduleId: data.scheduleId,
       status: 'running',
@@ -83,6 +87,7 @@ export class ExecutionService {
   async listExecutions(options?: {
     status?: string;
     jobId?: string;
+    workspaceId?: string;
     limit?: number;
     offset?: number;
   }): Promise<{ items: Execution[]; total: number }> {
@@ -103,7 +108,7 @@ export class ExecutionService {
 
   // ── Dashboard ────────────────────────────────────────────────────────────
 
-  async getStats(): Promise<{
+  async getStats(options?: { workspaceId?: string }): Promise<{
     totalExecutions: number;
     successCount: number;
     failureCount: number;
@@ -111,7 +116,7 @@ export class ExecutionService {
     successRate: number;
     avgDurationMs: number;
   }> {
-    const stats = await this.cosmosService.getDashboardStats();
+    const stats = await this.cosmosService.getDashboardStats(options);
     const successRate =
       stats.totalExecutions > 0
         ? Math.round((stats.successCount / stats.totalExecutions) * 10000) / 100

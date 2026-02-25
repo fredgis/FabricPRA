@@ -225,6 +225,12 @@ export const ExecutionDetail: React.FC<ExecutionDetailProps> = ({ execution, ope
             <Text className={styles.metaLabel}>Job ID</Text>
             <Text className={styles.metaValue} style={{ fontFamily: 'monospace' }}>{execution.jobId.substring(0, 12)}…</Text>
           </div>
+          {execution.workspaceId && (
+            <div className={styles.metaItem}>
+              <Text className={styles.metaLabel}>Workspace</Text>
+              <Text className={styles.metaValue} style={{ fontFamily: 'monospace' }}>{execution.workspaceId}</Text>
+            </div>
+          )}
           {execution.notebookId && (
             <div className={styles.metaItem}>
               <Text className={styles.metaLabel}>Notebook</Text>

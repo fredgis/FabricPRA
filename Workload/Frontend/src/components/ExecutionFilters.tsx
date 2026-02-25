@@ -33,6 +33,7 @@ const useStyles = makeStyles({
 
 export interface ExecutionFiltersValue {
   status: string;
+  workspaceId: string;
   dateFrom: string;
   dateTo: string;
   search: string;
@@ -40,10 +41,11 @@ export interface ExecutionFiltersValue {
 
 interface ExecutionFiltersProps {
   filters: ExecutionFiltersValue;
+  availableWorkspaces: string[];
   onChange: (filters: ExecutionFiltersValue) => void;
 }
 
-export const ExecutionFilters: React.FC<ExecutionFiltersProps> = ({ filters, onChange }) => {
+export const ExecutionFilters: React.FC<ExecutionFiltersProps> = ({ filters, availableWorkspaces, onChange }) => {
   const styles = useStyles();
 
   const update = (key: keyof ExecutionFiltersValue, value: string) => {
@@ -51,10 +53,10 @@ export const ExecutionFilters: React.FC<ExecutionFiltersProps> = ({ filters, onC
   };
 
   const clear = () => {
-    onChange({ status: '', dateFrom: '', dateTo: '', search: '' });
+    onChange({ status: '', workspaceId: '', dateFrom: '', dateTo: '', search: '' });
   };
 
-  const hasFilters = filters.status || filters.dateFrom || filters.dateTo || filters.search;
+  const hasFilters = filters.status || filters.workspaceId || filters.dateFrom || filters.dateTo || filters.search;
 
   return (
     <div className={styles.bar}>
@@ -74,6 +76,21 @@ export const ExecutionFilters: React.FC<ExecutionFiltersProps> = ({ filters, onC
           <option value="completed">Completed</option>
           <option value="running">Running</option>
           <option value="failed">Failed</option>
+        </Select>
+      </div>
+
+      {/* Workspace filter */}
+      <div className={styles.filterGroup}>
+        <Label className={styles.label}>Workspace</Label>
+        <Select
+          value={filters.workspaceId}
+          onChange={(_e, data) => update('workspaceId', data.value)}
+          style={{ minWidth: '160px' }}
+        >
+          <option value="">Tous les workspaces</option>
+          {availableWorkspaces.map(ws => (
+            <option key={ws} value={ws}>{ws}</option>
+          ))}
         </Select>
       </div>
 
@@ -99,9 +116,9 @@ export const ExecutionFilters: React.FC<ExecutionFiltersProps> = ({ filters, onC
         />
       </div>
 
-      {/* Search (workspace / notebook) */}
+      {/* Search (notebook / job) */}
       <div className={styles.filterGroup}>
-        <Label className={styles.label}>Workspace / Notebook</Label>
+        <Label className={styles.label}>Notebook / Job</Label>
         <Input
           placeholder="Rechercher…"
           value={filters.search}
