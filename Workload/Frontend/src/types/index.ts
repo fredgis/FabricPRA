@@ -65,6 +65,18 @@ export interface DashboardStats {
   avgDurationMs: number;
 }
 
+export type RecurrenceType = 'once' | 'daily' | 'weekly' | 'cron';
+
+export interface RecurrenceConfig {
+  type: RecurrenceType;
+  cronExpression?: string;
+  interval?: number;
+  daysOfWeek?: string[];
+  startDateTime?: string;
+  endDateTime?: string;
+  localTimeZoneId?: string;
+}
+
 export interface Schedule {
   id: string;
   jobId: string;
@@ -77,4 +89,6 @@ export interface Schedule {
   nextRunAt?: string;
   createdAt: string;
   updatedAt: string;
+  recurrence?: RecurrenceConfig;
+  fabricScheduleId?: string;
 }

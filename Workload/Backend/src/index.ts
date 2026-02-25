@@ -8,6 +8,7 @@ import callbackRoutes from './routes/callback.routes';
 import executionRoutes from './routes/execution.routes';
 import dashboardRoutes from './routes/dashboard.routes';
 import { logger } from './services/logger';
+import { SyncService } from './services/sync.service';
 
 dotenv.config();
 
@@ -46,8 +47,18 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 export { app };
 
 if (require.main === module) {
-  app.listen(PORT, () => {
+  const syncService = new SyncService();
+  const server = app.listen(PORT, () => {
     logger.info(`PRA Zone Manager Backend listening on port ${PORT}`);
     logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
+    syncService.start();
   });
+
+  const shutdown = () => {
+    logger.info('Shutting down...');
+    syncService.stop();
+    server.close(() => process.exit(0));
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }

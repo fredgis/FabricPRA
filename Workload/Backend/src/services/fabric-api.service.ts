@@ -60,6 +60,24 @@ interface FabricTriggerResponse {
   [key: string]: unknown;
 }
 
+export interface FabricJobInstance {
+  id: string;
+  itemId: string;
+  jobType: string;
+  invokeType: string;
+  /** Status reported by the Fabric API, e.g. 'NotStarted' | 'InProgress' | 'Completed' | 'Failed' | 'Cancelled'. */
+  status: string;
+  startTimeUtc?: string;
+  endTimeUtc?: string;
+  failureReason?: { errorCode?: string; message?: string } | null;
+}
+
+interface FabricJobInstancesResponse {
+  value: FabricJobInstance[];
+  continuationToken?: string | null;
+  continuationUri?: string | null;
+}
+
 // ── Service ──────────────────────────────────────────────────────────────────
 
 export class FabricApiService {
@@ -286,5 +304,16 @@ export class FabricApiService {
     const result = await this.request<FabricTriggerResponse>('POST', path, {});
     logger.info(`Fabric RunNotebook triggered: ${result.id}`);
     return result.id;
+  }
+
+  /**
+   * Lists job instances for a Fabric notebook item.
+   * Used by SyncService to reconcile execution statuses.
+   */
+  async listJobInstances(workspaceId: string, itemId: string): Promise<FabricJobInstance[]> {
+    const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/instances`;
+    logger.info(`Listing job instances for item ${itemId} in workspace ${workspaceId}`);
+    const result = await this.request<FabricJobInstancesResponse>('GET', path);
+    return result.value ?? [];
   }
 }

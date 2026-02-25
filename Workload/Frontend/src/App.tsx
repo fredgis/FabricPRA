@@ -16,6 +16,12 @@ import {
   Tooltip,
   MessageBar,
   MessageBarBody,
+  Dialog,
+  DialogSurface,
+  DialogBody,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@fluentui/react-components';
 import { 
   PlayRegular, 
@@ -28,9 +34,11 @@ import {
   DeleteRegular,
   CopyRegular,
   CheckmarkRegular,
+  CalendarRegular,
 } from '@fluentui/react-icons';
 import { OneLakeTreeBrowser } from './components/OneLakeTreeBrowser';
 import { JobList } from './components/JobList';
+import { SchedulePanel } from './components/ScheduleForm';
 import { AzureStorageConfig } from './types';
 import { useWorkloadClient } from './context/WorkloadContext';
 import { WorkspaceClient } from './clients';
@@ -205,7 +213,7 @@ const useStyles = makeStyles({
   },
 });
 
-type TabValue = 'configure' | 'executions';
+type TabValue = 'configure' | 'executions' | 'schedules';
 
 // Generate GUID
 const generateGuid = () => {
@@ -233,6 +241,8 @@ function App() {
   const [codeCopied, setCodeCopied] = useState(false);
   const [deployError, setDeployError] = useState<string | null>(null);
   const [deploySuccess, setDeploySuccess] = useState<string | null>(null);
+  const [showScheduleDialog, setShowScheduleDialog] = useState(false);
+  const [deployedJobId, setDeployedJobId] = useState<string | null>(null);
 
   // Get workloadClient and workspace info
   let workloadClient;
@@ -433,8 +443,10 @@ except Exception as _job_err:
     try {
       // Create backend job to obtain jobId and callbackToken for the notebook
       let callbackParams: { jobId: string; callbackToken: string; backendUrl: string } | undefined;
+      let createdJobId: string | null = null;
       try {
         const job = await apiService.createJob(selectedPaths, destination, workspaceId);
+        createdJobId = job.id;
         if (job.callbackToken) {
           callbackParams = {
             jobId: job.id,
@@ -458,6 +470,10 @@ except Exception as _job_err:
         setDeploySuccess(`✅ Notebook "${notebookName}" deployed to workspace!`);
       }
       setShowNotebookPreview(true);
+      if (createdJobId) {
+        setDeployedJobId(createdJobId);
+        setShowScheduleDialog(true);
+      }
     } catch (err: any) {
       console.error('Deploy failed:', err);
       // Provide more helpful error message
@@ -550,6 +566,7 @@ except Exception as _job_err:
         >
           <Tab value="configure" icon={<SettingsRegular />}>Configuration</Tab>
           <Tab value="executions" icon={<PlayRegular />}>Executions</Tab>
+          <Tab value="schedules" icon={<CalendarRegular />}>Schedules</Tab>
         </TabList>
 
         {selectedTab === 'configure' && (
@@ -761,6 +778,53 @@ except Exception as _job_err:
         {selectedTab === 'executions' && (
           <JobList />
         )}
+
+        {selectedTab === 'schedules' && (
+          <Card className={styles.card}>
+            <CardHeader
+              header={
+                <Text weight="semibold" style={{ color: tokens.colorBrandForeground1 }}>
+                  📅 Schedules
+                </Text>
+              }
+            />
+            <SchedulePanel
+              jobId={deployedJobId ?? 'default'}
+              workspaceId={getCurrentWorkspaceId() ?? 'default'}
+            />
+          </Card>
+        )}
+
+        {/* Post-deploy: suggest scheduling */}
+        <Dialog open={showScheduleDialog} onOpenChange={(_, d) => setShowScheduleDialog(d.open)}>
+          <DialogSurface>
+            <DialogBody>
+              <DialogTitle>Schedule this notebook?</DialogTitle>
+              <DialogContent>
+                <Text block style={{ marginBottom: tokens.spacingVerticalM }}>
+                  Your notebook was deployed successfully. Would you like to set up a recurring schedule?
+                </Text>
+                {deployedJobId && (
+                  <SchedulePanel
+                    jobId={deployedJobId}
+                    workspaceId={getCurrentWorkspaceId() ?? 'default'}
+                  />
+                )}
+              </DialogContent>
+              <DialogActions>
+                <Button appearance="secondary" onClick={() => setShowScheduleDialog(false)}>
+                  Skip
+                </Button>
+                <Button
+                  appearance="primary"
+                  onClick={() => { setShowScheduleDialog(false); setSelectedTab('schedules'); }}
+                >
+                  View Schedules
+                </Button>
+              </DialogActions>
+            </DialogBody>
+          </DialogSurface>
+        </Dialog>
       </main>
     </div>
   );

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { CopyJob, OneLakeDirectory, AzureStorageConfig, Execution, DashboardStats, Schedule } from '../types';
+import { CopyJob, OneLakeDirectory, AzureStorageConfig, Execution, DashboardStats, Schedule, RecurrenceConfig } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://pra-zone-backend.azurewebsites.net/api';
 
@@ -73,6 +73,38 @@ export const apiService = {
   // Schedule operations
   async getSchedules(workspaceId?: string): Promise<Schedule[]> {
     const response = await api.get('/schedules', { params: workspaceId ? { workspaceId } : undefined });
+    return response.data;
+  },
+
+  async createSchedule(data: {
+    jobId: string;
+    workspaceId: string;
+    notebookId?: string;
+    description?: string;
+    cronExpression: string;
+    enabled: boolean;
+    recurrence?: RecurrenceConfig;
+  }): Promise<Schedule> {
+    const response = await api.post('/schedules', data);
+    return response.data;
+  },
+
+  async updateSchedule(id: string, data: {
+    cronExpression?: string;
+    enabled?: boolean;
+    description?: string;
+    recurrence?: RecurrenceConfig;
+  }): Promise<Schedule> {
+    const response = await api.patch(`/schedules/${id}`, data);
+    return response.data;
+  },
+
+  async deleteSchedule(id: string): Promise<void> {
+    await api.delete(`/schedules/${id}`);
+  },
+
+  async triggerSchedule(id: string): Promise<Schedule> {
+    const response = await api.post(`/schedules/${id}/trigger`);
     return response.data;
   },
 };
