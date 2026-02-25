@@ -72,16 +72,31 @@ az staticwebapp create `
   --resource-group pra-zone-manager-rg `
   --location westeurope
 
-# Create Function App for Backend (for future use)
-az functionapp create `
+# Create App Service for Backend (Node.js Express)
+az appservice plan create `
+  --name pra-zone-backend-plan `
+  --resource-group pra-zone-manager-rg `
+  --sku B1 --is-linux
+
+az webapp create `
   --name pra-zone-backend `
   --resource-group pra-zone-manager-rg `
-  --consumption-plan-location westeurope `
-  --runtime node `
-  --runtime-version 20 `
-  --functions-version 4 `
-  --storage-account <storage-account-name>
+  --plan pra-zone-backend-plan `
+  --runtime "NODE:20-lts"
+
+# Create CosmosDB account (NoSQL API)
+az cosmosdb create `
+  --name pra-zone-cosmos `
+  --resource-group pra-zone-manager-rg `
+  --kind GlobalDocumentDB `
+  --locations regionName=westeurope failoverPriority=0
+
+# Get CosmosDB endpoint and key
+az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query documentEndpoint -o tsv
+az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query primaryMasterKey -o tsv
 ```
+
+> 💡 **Note**: The database `pra-workload` and containers (`jobs`, `schedules`, `executions`, `audit-log`) are created automatically on first startup via `createIfNotExists`.
 
 ### Step 3: Configure Microsoft Entra ID Application
 
@@ -151,11 +166,43 @@ Edit `Workload/Manifest/WorkloadManifest.xml`:
 </WorkloadManifestConfiguration>
 ```
 
-### Step 6: Deploy Frontend
+### Step 6: Configure and Deploy Backend
 
 ```powershell
-# Build frontend
+# Install backend dependencies
+cd Workload/Backend
+npm install
+
+# Configure environment variables on App Service
+az webapp config appsettings set --name pra-zone-backend --resource-group pra-zone-manager-rg --settings `
+  NODE_ENV=production `
+  PORT=8080 `
+  COSMOS_ENDPOINT="https://pra-zone-cosmos.documents.azure.com:443/" `
+  COSMOS_KEY="<your-cosmos-key>" `
+  CORS_ORIGIN="https://pra.yourdomain.com" `
+  CALLBACK_AUTH_TOKEN="<generate-a-strong-token>"
+
+# Optional: Fabric REST API scheduling (requires a Service Principal)
+az webapp config appsettings set --name pra-zone-backend --resource-group pra-zone-manager-rg --settings `
+  FABRIC_TENANT_ID="<your-tenant-id>" `
+  FABRIC_CLIENT_ID="<your-sp-client-id>" `
+  FABRIC_CLIENT_SECRET="<your-sp-client-secret>"
+
+# Build and deploy backend
+npm run build
+# Deploy via zip push, Azure CLI, or CI/CD
+```
+
+> 💡 **Managed Identity (recommended)**: Omit `COSMOS_KEY` and assign the CosmosDB Data Contributor role to the App Service managed identity instead.
+
+### Step 7: Deploy Frontend
+
+```powershell
+# Set backend URL in frontend environment
 cd Workload/Frontend
+echo "VITE_API_URL=https://pra-zone-backend.azurewebsites.net/api" > .env.production
+
+# Build frontend
 npm run build
 
 # Create zip and upload to Azure Cloud Shell
@@ -169,7 +216,7 @@ $TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group 
 npx @azure/static-web-apps-cli deploy ./frontend-dist --deployment-token $TOKEN --env production
 ```
 
-### Step 7: Build and Upload Workload Package
+### Step 8: Build and Upload Workload Package
 
 ```powershell
 # Build NuGet package
@@ -180,7 +227,7 @@ nuget pack package.nuspec -OutputDirectory .
 # Go to admin.fabric.microsoft.com → Workload Publishing → Upload
 ```
 
-### Step 8: Enable Workload in Fabric
+### Step 9: Enable Workload in Fabric
 
 1. Go to **Fabric Admin Portal** → **Tenant Settings**
 2. Enable **"Additional workloads"** or **"Capacity admins can add additional workloads"**
@@ -203,11 +250,12 @@ graph TB
     
     subgraph "PRA Zone Manager Workload"
         Frontend[React Frontend<br/>Azure Static Web App<br/>Fluent UI v9]
-        Backend[Azure Functions Backend<br/>Node.js<br/>Reserved for future use]
+        Backend[Node.js Express Backend<br/>Azure App Service<br/>CosmosDB + Fabric API]
     end
     
     subgraph "Azure"
         Storage[(Azure Storage<br/>Blob/ADLS Gen2<br/>Backup Destination)]
+        CosmosDB[(Azure CosmosDB<br/>Jobs, Schedules<br/>Executions, Audit)]
         EntraID[Microsoft Entra ID<br/>Authentication]
     end
     
@@ -215,18 +263,21 @@ graph TB
     Frontend -->|Workload SDK| FabricUI
     Frontend -->|REST API| FabricAPI
     Frontend -->|DFS API| OneLake
+    Frontend -->|REST API| Backend
     Frontend -.->|Token| EntraID
     
-    Backend -.->|Future: Scheduled Jobs| OneLake
-    Backend -.->|Future: Copy Operations| Storage
+    Backend -->|Fabric REST API| FabricAPI
+    Backend -->|Persistence| CosmosDB
+    Notebook -->|Callback| Backend
 ```
 
 ### Component Responsibilities
 
-| Component | Technology | Current Role |
-|-----------|------------|--------------|
-| **Frontend** | React + Fluent UI v9 + TypeScript | Main UI, OneLake browsing, notebook generation, deployment |
-| **Backend** | Azure Functions + Node.js | Reserved for future: scheduled jobs, execution history, async operations |
+| Component | Technology | Role |
+|-----------|------------|------|
+| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, scheduling, dashboard |
+| **Backend** | Node.js Express + TypeScript | API: jobs, schedules, executions, callbacks, dashboard stats, Fabric API scheduling |
+| **CosmosDB** | Azure CosmosDB NoSQL | Persistent storage: jobs, schedules, executions, audit log |
 | **OneLake** | Microsoft Fabric | Source data storage |
 | **Azure Storage** | Blob/ADLS Gen2 | Backup destination |
 | **Entra ID** | OAuth 2.0 | Authentication & authorization |
@@ -239,15 +290,50 @@ Frontend/
 │   ├── main.tsx              # Fabric bootstrap entry point
 │   ├── index.ui.tsx          # UI initialization with WorkloadProvider
 │   ├── index.worker.ts       # Background worker for Fabric events
-│   ├── App.tsx               # Main application component
+│   ├── App.tsx               # Main application component (tabs: Configure, Executions, Schedules)
 │   ├── components/
-│   │   └── OneLakeTreeBrowser.tsx  # Tree navigation component
+│   │   ├── OneLakeTreeBrowser.tsx  # Tree navigation component
+│   │   ├── JobList.tsx             # Execution history with polling, filters, toasts
+│   │   ├── KpiCards.tsx            # Dashboard KPIs (success rate, last backup, etc.)
+│   │   ├── ExecutionFilters.tsx    # Filter bar (status, workspace, date range)
+│   │   ├── ExecutionDetail.tsx     # Slide-in drawer with logs and timeline
+│   │   └── ScheduleForm.tsx       # Schedule CRUD (form + list + panel)
 │   ├── clients/
 │   │   ├── FabricClient.ts   # Base Fabric API client
 │   │   ├── WorkspaceClient.ts # Workspace/Item operations
 │   │   └── OneLakeClient.ts  # OneLake DFS API client
+│   ├── services/
+│   │   └── api.ts            # Backend API service (jobs, executions, schedules, stats)
 │   └── context/
 │       └── WorkloadContext.tsx # React context for workloadClient
+```
+
+### Backend Architecture
+
+```
+Backend/
+├── src/
+│   ├── index.ts              # Express app entry point
+│   ├── middleware/
+│   │   └── auth.ts           # Callback authentication (global + per-job token)
+│   ├── routes/
+│   │   ├── job.routes.ts     # POST/GET /api/jobs
+│   │   ├── schedule.routes.ts # CRUD /api/schedules
+│   │   ├── callback.routes.ts # POST /api/callbacks/execution-{start,end,error}
+│   │   ├── execution.routes.ts # GET /api/executions (paginated, filterable)
+│   │   └── dashboard.routes.ts # GET /api/dashboard/stats
+│   ├── services/
+│   │   ├── cosmos.service.ts  # CosmosDB CRUD operations
+│   │   ├── job.service.ts     # Job lifecycle management
+│   │   ├── schedule.service.ts # Schedule management + Fabric API sync
+│   │   ├── execution.service.ts # Execution tracking + dashboard stats
+│   │   ├── fabric-api.service.ts # Fabric REST API (schedules, triggers, polling)
+│   │   ├── sync.service.ts    # Background polling for status reconciliation
+│   │   ├── storage.service.ts # Azure Blob Storage uploads
+│   │   └── logger.ts         # Winston structured logging
+│   └── types/
+│       └── index.ts          # TypeScript interfaces
+└── __tests__/                # Jest tests (routes, sync, fabric-api)
 ```
 
 ### Data Flow
@@ -298,17 +384,16 @@ const storageToken = await workloadClient.auth.acquireFrontendAccessToken({
 });
 ```
 
-### Backend Role (Future)
+### Backend Role
 
-The backend Azure Functions app is currently deployed but **not actively used**. It's reserved for future features:
+The backend provides:
 
-1. **Scheduled Backups**: Trigger backup jobs on a schedule
-2. **Execution History**: Store job history in a database
-3. **Async Operations**: Long-running copy operations with progress tracking
-4. **Webhook Callbacks**: Handle Fabric event notifications
-5. **Configuration Storage**: Store destination configurations centrally
-
-Current implementation calls Fabric APIs directly from the frontend using the Workload SDK token.
+1. **Job Management**: Create, track, and retry copy jobs with per-workspace isolation
+2. **Notebook Callbacks**: Notebooks report execution status (start/end/error) to the backend via authenticated HTTP callbacks
+3. **Scheduling**: Create/update/delete notebook schedules via the Fabric REST API
+4. **Execution Dashboard**: Real-time KPIs, paginated history, workspace-scoped filtering
+5. **Status Reconciliation**: Background polling (SyncService) reconciles execution statuses with the Fabric API as a safety net
+6. **Audit Log**: Tracks all operations per workspace
 
 ### Key Technologies
 
@@ -316,9 +401,12 @@ Current implementation calls Fabric APIs directly from the frontend using the Wo
 |------------|---------|
 | `@ms-fabric/workload-client` | Fabric Workload SDK for authentication and events |
 | `@fluentui/react-components` | Fluent UI v9 components |
-| `history` | Browser history management |
-| `vite` | Build tooling |
-| `TypeScript` | Type safety |
+| `@azure/cosmos` | CosmosDB NoSQL SDK |
+| `@azure/identity` | Azure Managed Identity / Service Principal auth |
+| `express` | Backend HTTP framework |
+| `jest` + `supertest` | Backend testing |
+| `vite` | Frontend build tooling |
+| `TypeScript` | Type safety (frontend + backend) |
 
 ---
 
@@ -327,23 +415,55 @@ Current implementation calls Fabric APIs directly from the frontend using the Wo
 ### Local Development
 
 ```powershell
+# Frontend
 cd Workload/Frontend
 npm install
-npm run dev
+cp .env.example .env          # Set VITE_API_URL=http://localhost:5000/api
+npm run dev                    # → http://localhost:3000
+
+# Backend (in a separate terminal)
+cd Workload/Backend
+npm install
+cp .env.example .env           # Set COSMOS_ENDPOINT, COSMOS_KEY (or use CosmosDB emulator)
+npm run dev                    # → http://localhost:5000
+
+# Run backend tests
+npm test
 ```
 
-Note: Full functionality requires running inside Fabric iframe. Standalone mode provides limited testing.
+> **Note**: Full frontend functionality requires running inside the Fabric iframe. The backend can be developed and tested standalone.
+
+### Backend Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `COSMOS_ENDPOINT` | ✅ | CosmosDB account endpoint |
+| `COSMOS_KEY` | ❌ | Account key (omit for Managed Identity) |
+| `COSMOS_DATABASE_NAME` | ❌ | Database name (default: `pra-workload`) |
+| `CALLBACK_AUTH_TOKEN` | ❌ | Global auth token for notebook callbacks (permissive if unset) |
+| `FABRIC_TENANT_ID` | ❌ | Azure AD tenant for Fabric API scheduling |
+| `FABRIC_CLIENT_ID` | ❌ | Service principal client ID |
+| `FABRIC_CLIENT_SECRET` | ❌ | Service principal client secret |
+| `SYNC_POLLING_ENABLED` | ❌ | Enable/disable status reconciliation polling (default: `true`) |
+| `SYNC_POLLING_INTERVAL_MS` | ❌ | Polling interval in ms (default: `300000` = 5 min) |
 
 ### Build Commands
 
 ```powershell
 # Build frontend
+cd Workload/Frontend
 npm run build
 
-# Type check
-npm run typecheck
+# Build backend
+cd Workload/Backend
+npm run build
 
-# Create deployment zip
+# Run backend tests
+cd Workload/Backend
+npm test
+
+# Create frontend deployment zip
+cd Workload/Frontend
 Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip
 ```
 
