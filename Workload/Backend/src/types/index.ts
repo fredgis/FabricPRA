@@ -48,6 +48,7 @@ export interface CopyJob {
   updatedAt: string;
   error?: string;
   logs: string[];
+  callbackToken?: string;
   /** Fabric notebook item ID linked to this job, stored during deployment. */
   notebookItemId?: string;
 }

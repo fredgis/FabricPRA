@@ -34,6 +34,7 @@ import { OneLakeTreeBrowser } from './components/OneLakeTreeBrowser';
 import { AzureStorageConfig } from './types';
 import { useWorkloadClient } from './context/WorkloadContext';
 import { WorkspaceClient } from './clients';
+import { apiService } from './services/api';
 
 // Job execution type for the executions tab
 interface JobExecution {
@@ -390,11 +391,19 @@ function App() {
   };
 
   // Generate notebook code for the backup job
-  const generateNotebookCode = () => {
+  const generateNotebookCode = (callbackParams?: {
+    jobId: string;
+    callbackToken: string;
+    backendUrl: string;
+  }) => {
     const pathsList = selectedPaths.map(p => `    "${p}"`).join(',\n');
+    const jobId = callbackParams?.jobId || '';
+    const callbackToken = callbackParams?.callbackToken || '';
+    const backendUrl = callbackParams?.backendUrl || '';
     return `# PRA Zone Manager - Backup Job
 # Auto-generated notebook for OneLake to Azure Storage copy
 
+import requests
 from notebookutils import mssparkutils
 from datetime import datetime
 
@@ -410,33 +419,105 @@ DESTINATION = {
     "use_managed_identity": ${destination.useManagedIdentity}
 }
 
+# Callback configuration
+JOB_ID = "${jobId}"
+CALLBACK_TOKEN = "${callbackToken}"
+BACKEND_URL = "${backendUrl}"
+
+
+def _send_callback(endpoint, payload):
+    """Send a status callback to the backend. Failures are logged but never block execution."""
+    if not BACKEND_URL or not CALLBACK_TOKEN:
+        return None
+    try:
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {CALLBACK_TOKEN}",
+        }
+        resp = requests.post(
+            f"{BACKEND_URL}/callbacks/{endpoint}",
+            json=payload,
+            headers=headers,
+            timeout=10,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as _cb_err:
+        print(f"⚠️ Callback '{endpoint}' failed (non-blocking): {_cb_err}")
+        return None
+
+
+# ── execution-start ───────────────────────────────────────────────────────────
+_execution_id = None
+_start_time = datetime.now()
+_start_result = _send_callback("execution-start", {
+    "jobId": JOB_ID,
+    "status": "started",
+    "timestamp": _start_time.isoformat(),
+})
+if _start_result:
+    _execution_id = _start_result.get("id")
+
 # Generate backup timestamp
-backup_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+backup_timestamp = _start_time.strftime("%Y%m%d_%H%M%S")
 backup_folder = f"{DESTINATION['path']}{backup_timestamp}"
 
 print(f"🚀 Starting PRA backup job at {backup_timestamp}")
 print(f"📂 Source paths: {len(SOURCE_PATHS)}")
 print(f"☁️ Destination: {DESTINATION['account_name']}/{DESTINATION['container_name']}/{backup_folder}")
 
-# Copy files from OneLake to Azure Storage
-for source_path in SOURCE_PATHS:
-    print(f"📋 Processing: {source_path}")
-    
-    parts = source_path.split('/')
-    workspace_id = parts[0] if len(parts) > 0 else None
-    item_id = parts[1] if len(parts) > 1 else None
-    relative_path = '/'.join(parts[2:]) if len(parts) > 2 else ''
-    
-    onelake_path = f"abfss://{workspace_id}@onelake.dfs.fabric.microsoft.com/{item_id}/{relative_path}"
-    dest_path = f"abfss://{DESTINATION['container_name']}@{DESTINATION['account_name']}.dfs.core.windows.net/{backup_folder}/{item_id}/{relative_path}"
-    
-    try:
-        mssparkutils.fs.cp(onelake_path, dest_path, recurse=True)
-        print(f"  ✅ Copied to {dest_path}")
-    except Exception as e:
-        print(f"  ❌ Error: {e}")
+try:
+    _files_count = 0
+    _total_size_bytes = 0
 
-print(f"\\n✅ Backup job completed!")
+    # Copy files from OneLake to Azure Storage
+    for source_path in SOURCE_PATHS:
+        print(f"📋 Processing: {source_path}")
+
+        parts = source_path.split('/')
+        workspace_id = parts[0] if len(parts) > 0 else None
+        item_id = parts[1] if len(parts) > 1 else None
+        relative_path = '/'.join(parts[2:]) if len(parts) > 2 else ''
+
+        onelake_path = f"abfss://{workspace_id}@onelake.dfs.fabric.microsoft.com/{item_id}/{relative_path}"
+        dest_path = f"abfss://{DESTINATION['container_name']}@{DESTINATION['account_name']}.dfs.core.windows.net/{backup_folder}/{item_id}/{relative_path}"
+
+        try:
+            mssparkutils.fs.cp(onelake_path, dest_path, recurse=True)
+            _files_count += 1
+            print(f"  ✅ Copied to {dest_path}")
+        except Exception as e:
+            print(f"  ❌ Error: {e}")
+
+    # ── execution-end ─────────────────────────────────────────────────────────
+    _end_time = datetime.now()
+    _duration_seconds = int((_end_time - _start_time).total_seconds())
+    print(f"\\n✅ Backup job completed!")
+    if _execution_id:
+        _send_callback("execution-end", {
+            "executionId": _execution_id,
+            "jobId": JOB_ID,
+            "status": "completed",
+            "timestamp": _end_time.isoformat(),
+            "summary": {
+                "filesCount": _files_count,
+                "totalSizeBytes": _total_size_bytes,
+                "durationSeconds": _duration_seconds,
+            },
+        })
+
+except Exception as _job_err:
+    # ── execution-error ───────────────────────────────────────────────────────
+    print(f"\\n❌ Backup job failed: {_job_err}")
+    if _execution_id:
+        _send_callback("execution-error", {
+            "executionId": _execution_id,
+            "jobId": JOB_ID,
+            "status": "failed",
+            "timestamp": datetime.now().isoformat(),
+            "error": str(_job_err),
+        })
+    raise
 `;
   };
 
@@ -480,7 +561,22 @@ print(f"\\n✅ Backup job completed!")
     }
 
     try {
-      const notebookContent = generateNotebookCode();
+      // Create backend job to obtain jobId and callbackToken for the notebook
+      let callbackParams: { jobId: string; callbackToken: string; backendUrl: string } | undefined;
+      try {
+        const job = await apiService.createJob(selectedPaths, destination, workspaceId);
+        if (job.callbackToken) {
+          callbackParams = {
+            jobId: job.id,
+            callbackToken: job.callbackToken,
+            backendUrl: import.meta.env.VITE_API_URL || 'https://pra-zone-backend.azurewebsites.net/api',
+          };
+        }
+      } catch (jobErr) {
+        console.warn('Could not register backend job — notebook will run without callbacks:', jobErr);
+      }
+
+      const notebookContent = generateNotebookCode(callbackParams);
       console.log(`🚀 Deploying notebook ${notebookName} to workspace ${workspaceId}`);
       const result = await workspaceClient.createNotebook(workspaceId, notebookName, notebookContent);
       console.log('✅ Deploy result:', result);
@@ -527,7 +623,22 @@ print(f"\\n✅ Backup job completed!")
     // First deploy the notebook
     if (workspaceId && workspaceClient) {
       try {
-        const notebookContent = generateNotebookCode();
+        // Create backend job to obtain jobId and callbackToken for the notebook
+        let callbackParams: { jobId: string; callbackToken: string; backendUrl: string } | undefined;
+        try {
+          const job = await apiService.createJob(selectedPaths, destination, workspaceId);
+          if (job.callbackToken) {
+            callbackParams = {
+              jobId: job.id,
+              callbackToken: job.callbackToken,
+              backendUrl: import.meta.env.VITE_API_URL || 'https://pra-zone-backend.azurewebsites.net/api',
+            };
+          }
+        } catch (jobErr) {
+          console.warn('Could not register backend job — notebook will run without callbacks:', jobErr);
+        }
+
+        const notebookContent = generateNotebookCode(callbackParams);
         await workspaceClient.createNotebook(workspaceId, notebookName, notebookContent);
       } catch (err: any) {
         console.error('Deploy failed:', err);

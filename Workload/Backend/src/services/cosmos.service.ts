@@ -108,6 +108,16 @@ export class CosmosDbService {
     return resources;
   }
 
+  async getJobByCallbackToken(token: string): Promise<CopyJob | null> {
+    const container = await this.getContainer('jobs');
+    const query = {
+      query: 'SELECT * FROM c WHERE c.callbackToken = @token',
+      parameters: [{ name: '@token', value: token }],
+    };
+    const { resources } = await container.items.query<CopyJob>(query).fetchAll();
+    return resources[0] ?? null;
+  }
+
   async updateJob(job: CopyJob): Promise<CopyJob> {
     const container = await this.getContainer('jobs');
     const { resource } = await container.items.upsert<CopyJob>(job);

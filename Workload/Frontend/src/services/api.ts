@@ -18,8 +18,8 @@ export const apiService = {
   },
 
   // Job operations
-  async createJob(sourcePaths: string[], destination: AzureStorageConfig): Promise<CopyJob> {
-    const response = await api.post('/jobs', { sourcePaths, destination });
+  async createJob(sourcePaths: string[], destination: AzureStorageConfig, workspaceId?: string): Promise<CopyJob> {
+    const response = await api.post('/jobs', { sourcePaths, destination, workspaceId });
     return response.data;
   },
 
