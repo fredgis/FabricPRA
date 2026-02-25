@@ -7,7 +7,8 @@ const scheduleService = new ScheduleService();
 // POST /api/schedules — Create a schedule
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { jobId, workspaceId, notebookId, description, cronExpression, enabled } = req.body;
+    const { jobId, workspaceId, notebookId, description, cronExpression, enabled, recurrence } =
+      req.body;
 
     if (!jobId || !workspaceId || !cronExpression) {
       return res.status(400).json({ error: 'jobId, workspaceId and cronExpression are required' });
@@ -20,6 +21,7 @@ router.post('/', async (req: Request, res: Response) => {
       description,
       cronExpression,
       enabled,
+      recurrence,
     });
     res.status(201).json(schedule);
   } catch (error) {
@@ -43,11 +45,12 @@ router.get('/', async (req: Request, res: Response) => {
 // PATCH /api/schedules/:id — Update a schedule
 router.patch('/:id', async (req: Request, res: Response) => {
   try {
-    const { cronExpression, enabled, description } = req.body;
+    const { cronExpression, enabled, description, recurrence } = req.body;
     const schedule = await scheduleService.updateSchedule(req.params.id, {
       cronExpression,
       enabled,
       description,
+      recurrence,
     });
     res.json(schedule);
   } catch (error) {
