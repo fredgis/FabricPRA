@@ -168,6 +168,23 @@ Edit `Workload/Manifest/WorkloadManifest.xml`:
 
 ### Step 6: Configure and Deploy Backend
 
+**Backend Environment Variables:**
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `NODE_ENV` | ✅ | `production` |
+| `PORT` | ✅ | `8080` (App Service default) |
+| `COSMOS_ENDPOINT` | ✅ | CosmosDB account endpoint |
+| `COSMOS_KEY` | ❌ | Account key (omit if using Managed Identity) |
+| `COSMOS_DATABASE_NAME` | ❌ | Database name (default: `pra-workload`) |
+| `CORS_ORIGIN` | ✅ | Frontend custom domain URL |
+| `CALLBACK_AUTH_TOKEN` | ❌ | Global auth token for notebook callbacks |
+| `FABRIC_TENANT_ID` | ❌ | Azure AD tenant for Fabric API scheduling |
+| `FABRIC_CLIENT_ID` | ❌ | Service Principal client ID |
+| `FABRIC_CLIENT_SECRET` | ❌ | Service Principal client secret |
+| `SYNC_POLLING_ENABLED` | ❌ | Enable status reconciliation polling (default: `true`) |
+| `SYNC_POLLING_INTERVAL_MS` | ❌ | Polling interval in ms (default: `300000` = 5 min) |
+
 ```powershell
 # Install backend dependencies
 cd Workload/Backend
@@ -246,11 +263,12 @@ graph TB
         FabricUI[Fabric UI Shell]
         OneLake[(OneLake Storage)]
         FabricAPI[Fabric REST API]
+        Notebook[PySpark Notebook<br/>Auto-generated]
     end
     
     subgraph "PRA Zone Manager Workload"
         Frontend[React Frontend<br/>Azure Static Web App<br/>Fluent UI v9]
-        Backend[Node.js Express Backend<br/>Azure App Service<br/>CosmosDB + Fabric API]
+        Backend[Node.js Express Backend<br/>Azure App Service]
     end
     
     subgraph "Azure"
@@ -261,14 +279,20 @@ graph TB
     
     FabricUI -->|iframe| Frontend
     Frontend -->|Workload SDK| FabricUI
-    Frontend -->|REST API| FabricAPI
+    Frontend -->|Browse & Deploy| FabricAPI
     Frontend -->|DFS API| OneLake
-    Frontend -->|REST API| Backend
+    Frontend -->|Jobs, Schedules, Dashboard| Backend
     Frontend -.->|Token| EntraID
     
-    Backend -->|Fabric REST API| FabricAPI
+    Backend -->|Create/Update Schedules| FabricAPI
+    Backend -->|Poll Job Instances| FabricAPI
     Backend -->|Persistence| CosmosDB
-    Notebook -->|Callback| Backend
+    
+    Notebook -->|Read source data| OneLake
+    Notebook -->|Write backup| Storage
+    Notebook -->|Callback: start/end/error| Backend
+    
+    FabricAPI -->|Trigger on schedule| Notebook
 ```
 
 ### Component Responsibilities
@@ -342,30 +366,48 @@ Backend/
 sequenceDiagram
     participant User
     participant Frontend
+    participant Backend
     participant FabricAPI
     participant OneLake
     participant Notebook
+    participant Storage
     
     User->>Frontend: Open PRA Zone Manager
     Frontend->>FabricAPI: List Workspaces (with token)
     FabricAPI-->>Frontend: Workspaces list
     
-    User->>Frontend: Expand Workspace
-    Frontend->>FabricAPI: List Lakehouses
-    FabricAPI-->>Frontend: Lakehouses list
-    
-    User->>Frontend: Expand Lakehouse/Files
+    User->>Frontend: Browse OneLake tree
     Frontend->>OneLake: List path (DFS API)
     OneLake-->>Frontend: Files and folders
     
-    User->>Frontend: Select items + Click Deploy
-    Frontend->>Frontend: Generate notebook code
-    Frontend->>FabricAPI: POST /workspaces/{id}/items
+    User->>Frontend: Select items + Configure destination + Deploy
+    Frontend->>Backend: POST /api/jobs (create job)
+    Backend->>Backend: Store job in CosmosDB
+    Backend-->>Frontend: Job created (with callbackToken)
+    Frontend->>Frontend: Generate notebook code (with callback URL + token)
+    Frontend->>FabricAPI: POST /workspaces/{id}/items (deploy notebook)
     FabricAPI-->>Frontend: Notebook created (202 Accepted)
     
-    User->>Notebook: Open & Execute in Fabric
+    User->>Frontend: Create Schedule (optional)
+    Frontend->>Backend: POST /api/schedules
+    Backend->>FabricAPI: Create Fabric schedule on notebook
+    Backend->>Backend: Store schedule in CosmosDB
+    Backend-->>Frontend: Schedule created
+    
+    Note over FabricAPI,Notebook: Notebook runs (manual or scheduled)
+    FabricAPI->>Notebook: Trigger notebook execution
+    Notebook->>Backend: POST /api/callbacks/execution-start
     Notebook->>OneLake: Read source data
     Notebook->>Storage: Write to Azure Storage
+    Notebook->>Backend: POST /api/callbacks/execution-end (or error)
+    
+    User->>Frontend: View Executions tab
+    Frontend->>Backend: GET /api/executions (polling every 30s)
+    Backend-->>Frontend: Execution list with statuses
+    
+    User->>Frontend: View Dashboard KPIs
+    Frontend->>Backend: GET /api/dashboard/stats
+    Backend-->>Frontend: Success rate, last backup, next schedule
 ```
 
 ### Authentication Flow
@@ -408,84 +450,7 @@ The backend provides:
 | `vite` | Frontend build tooling |
 | `TypeScript` | Type safety (frontend + backend) |
 
----
 
-## 🔧 Development
-
-### Deployment & Testing (inside Fabric)
-
-> ⚠️ Le frontend est un workload Fabric — il fonctionne uniquement dans l'iframe Fabric. Pas de mode standalone.
-
-**Étapes pour déployer la v2 avec backend :**
-
-```powershell
-# 1. Créer le compte CosmosDB (si pas déjà fait — voir Step 2)
-# Les containers (jobs, schedules, executions, audit-log) sont créés automatiquement au premier démarrage.
-
-# 2. Déployer le backend sur l'App Service
-cd Workload/Backend
-npm install
-npm run build
-# Déployer via zip push ou Azure CLI (az webapp deploy)
-
-# 3. Configurer les variables d'environnement du backend sur l'App Service
-az webapp config appsettings set --name pra-zone-backend --resource-group pra-zone-manager-rg --settings `
-  NODE_ENV=production `
-  PORT=8080 `
-  COSMOS_ENDPOINT="https://pra-zone-cosmos.documents.azure.com:443/" `
-  COSMOS_KEY="<your-cosmos-key>" `
-  CORS_ORIGIN="https://pra.yourdomain.com" `
-  CALLBACK_AUTH_TOKEN="<generate-a-strong-token>"
-
-# 4. Builder le frontend avec l'URL du backend
-cd Workload/Frontend
-echo "VITE_API_URL=https://pra-zone-backend.azurewebsites.net/api" > .env.production
-npm install
-npm run build
-
-# 5. Déployer le frontend sur Static Web App
-Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip
-# Uploader le zip dans Azure Cloud Shell puis :
-$TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o tsv
-npx @azure/static-web-apps-cli deploy ./frontend-dist --deployment-token $TOKEN --env production
-
-# 6. Builder et uploader le package workload NuGet
-cd build
-nuget pack package.nuspec -OutputDirectory .
-# Uploader via admin.fabric.microsoft.com → Workload Publishing
-```
-
-**Tester dans Fabric :**
-
-1. Ouvrir le portail Fabric → Créer un nouvel item PRA Zone Manager
-2. Parcourir l'arbre OneLake → sélectionner des fichiers/tables
-3. Configurer la destination Azure Storage → Déployer le notebook
-4. Vérifier le job dans l'onglet **Executions** (polling toutes les 30s)
-5. Exécuter le notebook dans Fabric → le callback met à jour le statut automatiquement
-6. Onglet **Schedules** : créer un schedule → vérifie qu'il apparaît dans Fabric
-7. Dashboard **KPIs** : taux de succès, dernière sauvegarde, prochaine exécution
-
-### Backend Environment Variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `COSMOS_ENDPOINT` | ✅ | CosmosDB account endpoint |
-| `COSMOS_KEY` | ❌ | Account key (omit for Managed Identity) |
-| `COSMOS_DATABASE_NAME` | ❌ | Database name (default: `pra-workload`) |
-| `CALLBACK_AUTH_TOKEN` | ❌ | Global auth token for notebook callbacks (permissive if unset) |
-| `FABRIC_TENANT_ID` | ❌ | Azure AD tenant for Fabric API scheduling |
-| `FABRIC_CLIENT_ID` | ❌ | Service principal client ID |
-| `FABRIC_CLIENT_SECRET` | ❌ | Service principal client secret |
-| `SYNC_POLLING_ENABLED` | ❌ | Enable/disable status reconciliation polling (default: `true`) |
-| `SYNC_POLLING_INTERVAL_MS` | ❌ | Polling interval in ms (default: `300000` = 5 min) |
-
-### Backend Tests
-
-```powershell
-cd Workload/Backend
-npm install
-npm test     # 452+ tests (routes, sync, fabric-api — tous mockés, pas besoin de CosmosDB)
-```
 
 ---
 
