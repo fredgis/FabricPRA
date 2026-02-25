@@ -42,7 +42,11 @@ export class CosmosDbService {
     if (this.initPromise) {
       return this.initPromise;
     }
-    this.initPromise = this._initialize();
+    this.initPromise = this._initialize().catch((err) => {
+      // Clear the cached promise so the next call retries
+      this.initPromise = null;
+      throw err;
+    });
     return this.initPromise;
   }
 

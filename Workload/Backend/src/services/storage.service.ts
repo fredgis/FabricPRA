@@ -52,7 +52,7 @@ export class StorageService {
   async copyFiles(
     config: AzureStorageConfig,
     sourcePaths: string[],
-    onProgress?: (fileIndex: number, bytesUploaded: number) => void
+    onProgress?: (fileIndex: number, bytesUploaded: number) => void | Promise<void>
   ): Promise<void> {
     logger.info(`Starting copy operation for ${sourcePaths.length} path(s)`);
 
@@ -62,11 +62,11 @@ export class StorageService {
       // Mock file content for MVP - "Hello PRA"
       const mockContent = Buffer.from(`Hello PRA! This is a test file from ${sourcePath}`);
 
-      await this.uploadFile(config, sourcePath, mockContent, (bytes) => {
-        if (onProgress) {
-          onProgress(i, bytes);
-        }
-      });
+      await this.uploadFile(config, sourcePath, mockContent);
+
+      if (onProgress) {
+        await onProgress(i, mockContent.length);
+      }
     }
 
     logger.info('Copy operation completed successfully');
