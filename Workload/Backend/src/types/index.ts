@@ -98,3 +98,27 @@ export interface AuditEntry {
   timestamp: string;
   details?: Record<string, unknown>;
 }
+
+// ── Fabric Notebook / Schedule listing types ─────────────────────────────────
+
+export interface FabricNotebookItem {
+  id: string;
+  displayName: string;
+  description?: string;
+  type: string;
+  workspaceId: string;
+}
+
+export interface FabricSchedule {
+  id: string;
+  enabled: boolean;
+  configuration?: Record<string, unknown>;
+  nextRunTime?: string;
+}
+
+export interface NotebookWithSchedules {
+  notebookId: string;
+  displayName: string;
+  fabricSchedules: FabricSchedule[];
+  linkedJob?: Pick<CopyJob, 'id' | 'status'>;
+}
