@@ -43,7 +43,7 @@ PRA Zone Manager enables organizations to implement disaster recovery strategies
 - **Azure subscription** with permissions to create resources
 - **Microsoft Fabric workspace** with Admin access
 - **Custom domain** verified in Microsoft Entra ID (required for Fabric workloads)
-- **NuGet CLI** for building workload packages
+- **NuGet CLI** for building workload packages (included as `nuget.exe` in the repo root)
 
 ### Step 1: Clone and Build
 
@@ -52,11 +52,14 @@ PRA Zone Manager enables organizations to implement disaster recovery strategies
 git clone https://github.com/fredgis/FabricPRA.git
 cd FabricPRA
 
-# Install frontend dependencies
+# Install and build frontend
 cd Workload/Frontend
 npm install
+npm run build
 
-# Build frontend
+# Install and build backend
+cd ../Backend
+npm install
 npm run build
 ```
 
@@ -207,12 +210,13 @@ az webapp config appsettings set --name pra-zone-backend --resource-group pra-zo
 
 # Build and deploy backend
 npm run build
-# Deploy via zip push, Azure CLI, or CI/CD
+Compress-Archive -Path .\dist\*, .\package.json, .\package-lock.json, .\node_modules\ -DestinationPath backend.zip
+az webapp deploy --name pra-zone-backend --resource-group pra-zone-manager-rg --src-path backend.zip --type zip
 ```
 
 > 💡 **Managed Identity (recommended)**: Omit `COSMOS_KEY` and assign the CosmosDB Data Contributor role to the App Service managed identity instead.
 
-### Step 7: Deploy Frontend
+### Step 7: Build and Deploy Frontend
 
 ```powershell
 # Set backend URL in frontend environment
@@ -222,10 +226,11 @@ echo "VITE_API_URL=https://pra-zone-backend.azurewebsites.net/api" > .env.produc
 # Build frontend
 npm run build
 
-# Create zip and upload to Azure Cloud Shell
+# Create zip
 Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip
 
-# In Azure Cloud Shell:
+# Upload frontend-dist.zip to Azure Cloud Shell (click Upload icon in Cloud Shell toolbar)
+# Then in Cloud Shell (PowerShell):
 cd ~
 rm -rf frontend-dist
 unzip frontend-dist.zip -d frontend-dist
@@ -236,13 +241,16 @@ npx @azure/static-web-apps-cli deploy ./frontend-dist --deployment-token $TOKEN 
 ### Step 8: Build and Upload Workload Package
 
 ```powershell
-# Build NuGet package
-cd build
-nuget pack package.nuspec -OutputDirectory .
+# Build NuGet package (nuget.exe is included in the repo root)
+cd build/package
+..\..\nuget.exe pack FredGis.PRAZoneManager.nuspec -OutputDirectory ..
 
-# Upload to Fabric Admin Portal
+# Upload the generated .nupkg to Fabric Admin Portal
 # Go to admin.fabric.microsoft.com → Workload Publishing → Upload
+# File: build/Org.PRAZoneManager.x.x.x.nupkg
 ```
+
+> 💡 **Version**: Increment the `<version>` in `FredGis.PRAZoneManager.nuspec` before each upload (e.g., `1.0.1` → `1.0.2`).
 
 ### Step 9: Enable Workload in Fabric
 
