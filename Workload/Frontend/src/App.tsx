@@ -654,14 +654,18 @@ else:
         // Trigger execution
         if (notebookItemId) {
           try {
+            // Brief delay to ensure notebook is fully provisioned in Fabric
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            console.log(`🚀 Triggering RunNotebook: workspace=${workspaceId}, notebook=${notebookItemId}`);
             await workspaceClient.runNotebook(workspaceId, notebookItemId);
-            setDeploySuccess(`✅ Notebook "${notebookName}" deployed and running!`);
+            setDeploySuccess(`✅ Notebook "${notebookName}" deployed and execution triggered!`);
           } catch (runErr: any) {
-            console.warn('Notebook deployed but execution trigger failed:', runErr);
-            setDeploySuccess(`✅ Notebook "${notebookName}" deployed. Run it manually from Fabric.`);
+            console.error('RunNotebook failed:', runErr);
+            setDeploySuccess(`⚠️ Notebook "${notebookName}" deployed but execution failed: ${runErr.message || 'unknown error'}. Run it manually from Fabric.`);
           }
         } else {
-          setDeploySuccess(`✅ Notebook "${notebookName}" deployed. Run it manually from Fabric.`);
+          console.warn('No notebookItemId resolved — cannot trigger execution');
+          setDeploySuccess(`⚠️ Notebook "${notebookName}" deployed but could not resolve ID for auto-execution. Run it manually from Fabric.`);
         }
       } catch (err: any) {
         console.error('Deploy+Execute failed:', err);
