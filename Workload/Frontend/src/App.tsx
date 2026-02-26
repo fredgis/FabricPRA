@@ -43,6 +43,7 @@ import { AzureStorageConfig } from './types';
 import { useWorkloadClient } from './context/WorkloadContext';
 import { WorkspaceClient } from './clients';
 import { apiService } from './services/api';
+import { Highlight, themes } from 'prism-react-renderer';
 
 // Job execution type for the executions tab - removed, using real Execution type from API
 
@@ -758,7 +759,19 @@ except Exception as _job_err:
                       </Button>
                     </div>
                     <div className={styles.notebookPreview}>
-                      {generateNotebookCode()}
+                      <Highlight theme={themes.vsLight} code={generateNotebookCode()} language="python">
+                        {({ style, tokens: codeTokens, getLineProps, getTokenProps }) => (
+                          <pre style={{ ...style, margin: 0, background: 'transparent', fontSize: '11px', lineHeight: '1.5' }}>
+                            {codeTokens.map((line, i) => (
+                              <div key={i} {...getLineProps({ line })}>
+                                {line.map((token, key) => (
+                                  <span key={key} {...getTokenProps({ token })} />
+                                ))}
+                              </div>
+                            ))}
+                          </pre>
+                        )}
+                      </Highlight>
                     </div>
                   </div>
                 ) : (
