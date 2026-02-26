@@ -22,6 +22,8 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Radio,
+  RadioGroup,
 } from '@fluentui/react-components';
 import { 
   PlayRegular, 
@@ -39,7 +41,7 @@ import {
 import { OneLakeTreeBrowser } from './components/OneLakeTreeBrowser';
 import { JobList } from './components/JobList';
 import { SchedulePanel } from './components/ScheduleForm';
-import { AzureStorageConfig } from './types';
+import { AzureStorageConfig, Schedule } from './types';
 import { useWorkloadClient } from './context/WorkloadContext';
 import { WorkspaceClient } from './clients';
 import { apiService } from './services/api';
@@ -244,6 +246,9 @@ function App() {
   const [deploySuccess, setDeploySuccess] = useState<string | null>(null);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
   const [deployedJobId, setDeployedJobId] = useState<string | null>(null);
+  const [deployedNotebookId, setDeployedNotebookId] = useState<string | null>(null);
+  const [scheduleDialogOption, setScheduleDialogOption] = useState<'new' | 'existing'>('new');
+  const [assignSuccess, setAssignSuccess] = useState<Schedule | null>(null);
 
   // Get workloadClient and workspace info
   let workloadClient;
@@ -517,6 +522,9 @@ else:
       setShowNotebookPreview(true);
       if (createdJobId) {
         setDeployedJobId(createdJobId);
+        setDeployedNotebookId(result?.id ?? null);
+        setScheduleDialogOption('new');
+        setAssignSuccess(null);
         setShowScheduleDialog(true);
       }
     } catch (err: any) {
@@ -861,31 +869,68 @@ else:
         )}
 
         {/* Post-deploy: suggest scheduling */}
-        <Dialog open={showScheduleDialog} onOpenChange={(_, d) => setShowScheduleDialog(d.open)}>
+        <Dialog open={showScheduleDialog} onOpenChange={(_, d) => {
+          setShowScheduleDialog(d.open);
+          if (!d.open) setAssignSuccess(null);
+        }}>
           <DialogSurface>
             <DialogBody>
-              <DialogTitle>Schedule this notebook?</DialogTitle>
+              <DialogTitle>✅ Notebook deployed!</DialogTitle>
               <DialogContent>
                 <Text block style={{ marginBottom: tokens.spacingVerticalM }}>
-                  Your notebook was deployed successfully. Would you like to set up a recurring schedule?
+                  Your notebook was deployed successfully. What would you like to do next?
                 </Text>
-                {deployedJobId && (
-                  <SchedulePanel
-                    jobId={deployedJobId}
-                    workspaceId={getCurrentWorkspaceId() ?? 'default'}
-                  />
+
+                {assignSuccess ? (
+                  <MessageBar intent="success">
+                    <MessageBarBody>
+                      Schedule "{assignSuccess.description || assignSuccess.id.substring(0, 8)}" successfully assigned to this notebook.
+                    </MessageBarBody>
+                  </MessageBar>
+                ) : (
+                  <>
+                    <RadioGroup
+                      value={scheduleDialogOption}
+                      onChange={(_, data) => setScheduleDialogOption(data.value as 'new' | 'existing')}
+                      style={{ marginBottom: tokens.spacingVerticalM }}
+                    >
+                      <Radio value="new" label="Create a new schedule" />
+                      <Radio value="existing" label="Assign to an existing schedule" />
+                    </RadioGroup>
+
+                    {scheduleDialogOption === 'new' && deployedJobId && (
+                      <SchedulePanel
+                        jobId={deployedJobId}
+                        workspaceId={getCurrentWorkspaceId() ?? 'default'}
+                        notebookId={deployedNotebookId ?? undefined}
+                      />
+                    )}
+
+                    {scheduleDialogOption === 'existing' && (
+                      <SchedulePanel
+                        mode="assign"
+                        newNotebookId={deployedNotebookId ?? undefined}
+                        showAllSchedules
+                        onAssigned={schedule => {
+                          setAssignSuccess(schedule);
+                        }}
+                      />
+                    )}
+                  </>
                 )}
               </DialogContent>
               <DialogActions>
                 <Button appearance="secondary" onClick={() => setShowScheduleDialog(false)}>
-                  Skip
+                  {assignSuccess ? 'Close' : 'Skip'}
                 </Button>
-                <Button
-                  appearance="primary"
-                  onClick={() => { setShowScheduleDialog(false); setSelectedTab('schedules'); }}
-                >
-                  View Schedules
-                </Button>
+                {!assignSuccess && (
+                  <Button
+                    appearance="primary"
+                    onClick={() => { setShowScheduleDialog(false); setSelectedTab('schedules'); }}
+                  >
+                    View Schedules
+                  </Button>
+                )}
               </DialogActions>
             </DialogBody>
           </DialogSurface>

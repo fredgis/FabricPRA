@@ -140,6 +140,62 @@ export class ScheduleService {
     logger.info(`Deleted schedule ${id}`);
   }
 
+  async assignSchedule(
+    id: string,
+    data: { notebookId: string; jobId?: string },
+  ): Promise<Schedule> {
+    const schedule = await this.cosmosService.getScheduleById(id);
+    if (!schedule) {
+      throw new Error(`Schedule ${id} not found`);
+    }
+
+    // Delete old Fabric schedule (best-effort — 404 means already gone)
+    if (this.fabricApiService && schedule.notebookId && schedule.fabricScheduleId) {
+      try {
+        await this.fabricApiService.deleteSchedule(
+          schedule.workspaceId,
+          schedule.notebookId,
+          schedule.fabricScheduleId,
+        );
+      } catch (err) {
+        if (err instanceof FabricApiError && err.statusCode === 404) {
+          logger.warn(`Fabric schedule ${schedule.fabricScheduleId} already deleted`);
+        } else {
+          this.handleFabricError('deleteSchedule', err);
+        }
+      }
+    }
+
+    // Update notebookId and optionally jobId
+    schedule.notebookId = data.notebookId;
+    if (data.jobId) schedule.jobId = data.jobId;
+    schedule.fabricScheduleId = undefined;
+
+    // Create new Fabric schedule on the new notebookId
+    if (this.fabricApiService) {
+      const recurrence: RecurrenceConfig = schedule.recurrence ?? {
+        type: 'cron',
+        cronExpression: schedule.cronExpression,
+      };
+      try {
+        const fabricScheduleId = await this.fabricApiService.createSchedule(
+          schedule.workspaceId,
+          data.notebookId,
+          recurrence,
+          schedule.enabled,
+        );
+        schedule.fabricScheduleId = fabricScheduleId;
+      } catch (err) {
+        this.handleFabricError('createSchedule', err);
+      }
+    }
+
+    schedule.updatedAt = new Date().toISOString();
+    const updated = await this.cosmosService.updateSchedule(schedule);
+    logger.info(`Assigned schedule ${id} to notebook ${data.notebookId}`);
+    return updated;
+  }
+
   async triggerSchedule(id: string): Promise<Schedule> {
     const schedule = await this.cosmosService.getScheduleById(id);
     if (!schedule) {

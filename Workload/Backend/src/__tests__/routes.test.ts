@@ -291,7 +291,85 @@ describe('POST /api/schedules/:id/trigger', () => {
   });
 });
 
-// ── Job routes ───────────────────────────────────────────────────────────────
+describe('PATCH /api/schedules/:id/assign', () => {
+  it('should assign an existing schedule to a new notebook', async () => {
+    const existing = {
+      id: 's-1',
+      jobId: 'j-1',
+      workspaceId: 'ws-1',
+      notebookId: 'nb-old',
+      fabricScheduleId: 'fabric-old',
+      cronExpression: '0 9 * * *',
+      enabled: true,
+      createdAt: '2024-01-01',
+      updatedAt: '2024-01-01',
+    };
+    mockCosmosService.getScheduleById.mockResolvedValue(existing);
+    mockCosmosService.updateSchedule.mockImplementation(async (s: unknown) => s);
+    mockFabricApiService.deleteSchedule.mockResolvedValue(undefined);
+    mockFabricApiService.createSchedule.mockResolvedValue('fabric-new-123');
+
+    const res = await request(app)
+      .patch('/api/schedules/s-1/assign')
+      .send({ notebookId: 'nb-new', jobId: 'j-2' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.notebookId).toBe('nb-new');
+    expect(res.body.jobId).toBe('j-2');
+    expect(res.body.fabricScheduleId).toBe('fabric-new-123');
+    expect(mockFabricApiService.deleteSchedule).toHaveBeenCalledWith('ws-1', 'nb-old', 'fabric-old');
+    expect(mockFabricApiService.createSchedule).toHaveBeenCalledWith(
+      'ws-1',
+      'nb-new',
+      expect.any(Object),
+      true,
+    );
+  });
+
+  it('should assign a schedule without updating jobId when not provided', async () => {
+    const existing = {
+      id: 's-1',
+      jobId: 'j-1',
+      workspaceId: 'ws-1',
+      cronExpression: '0 9 * * *',
+      enabled: true,
+      createdAt: '2024-01-01',
+      updatedAt: '2024-01-01',
+    };
+    mockCosmosService.getScheduleById.mockResolvedValue(existing);
+    mockCosmosService.updateSchedule.mockImplementation(async (s: unknown) => s);
+    mockFabricApiService.createSchedule.mockResolvedValue('fabric-new-456');
+
+    const res = await request(app)
+      .patch('/api/schedules/s-1/assign')
+      .send({ notebookId: 'nb-new' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.notebookId).toBe('nb-new');
+    expect(res.body.jobId).toBe('j-1');
+  });
+
+  it('should return 400 when notebookId is missing', async () => {
+    const res = await request(app)
+      .patch('/api/schedules/s-1/assign')
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+
+  it('should return 404 for non-existent schedule', async () => {
+    mockCosmosService.getScheduleById.mockResolvedValue(null);
+
+    const res = await request(app)
+      .patch('/api/schedules/missing/assign')
+      .send({ notebookId: 'nb-new' });
+
+    expect(res.status).toBe(404);
+  });
+});
+
+
 
 describe('POST /api/jobs', () => {
   it('should create a job and include a callbackToken', async () => {

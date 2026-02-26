@@ -16,7 +16,7 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
-import { PlayRegular, CalendarRegular, DeleteRegular, EditRegular } from '@fluentui/react-icons';
+import { PlayRegular, CalendarRegular, DeleteRegular, EditRegular, LinkRegular } from '@fluentui/react-icons';
 import { Schedule, RecurrenceConfig, RecurrenceType } from '../types';
 import { apiService } from '../services/api';
 
@@ -402,6 +402,11 @@ interface ScheduleListProps {
   workspaceId?: string;
   jobId?: string;
   onScheduleSelect?: (schedule: Schedule) => void;
+  /** When set, show "Use this schedule" button instead of edit/delete */
+  assignMode?: boolean;
+  /** Notebook item ID to assign the selected schedule to */
+  newNotebookId?: string;
+  onAssigned?: (schedule: Schedule) => void;
 }
 
 const useListStyles = makeStyles({
@@ -450,11 +455,12 @@ const useListStyles = makeStyles({
   },
 });
 
-export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, onScheduleSelect }) => {
+export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, onScheduleSelect, assignMode, newNotebookId, onAssigned }) => {
   const styles = useListStyles();
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadSchedules = async () => {
@@ -483,6 +489,20 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
       setError(err?.response?.data?.error ?? err?.message ?? 'Failed to delete schedule');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleAssign = async (schedule: Schedule) => {
+    if (!newNotebookId) return;
+    setAssigningId(schedule.id);
+    setError(null);
+    try {
+      const updated = await apiService.assignSchedule(schedule.id, { notebookId: newNotebookId });
+      onAssigned?.(updated);
+    } catch (err: any) {
+      setError(err?.response?.data?.error ?? err?.message ?? 'Failed to assign schedule');
+    } finally {
+      setAssigningId(null);
     }
   };
 
@@ -544,21 +564,36 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
               <Text size={200} style={{ color: schedule.enabled ? tokens.colorPaletteGreenForeground2 : tokens.colorNeutralForeground3 }}>
                 {schedule.enabled ? '● Active' : '○ Paused'}
               </Text>
-              <Button
-                appearance="subtle"
-                size="small"
-                icon={<EditRegular />}
-                onClick={() => onScheduleSelect?.(schedule)}
-                title="Edit schedule"
-              />
-              <Button
-                appearance="subtle"
-                size="small"
-                icon={deletingId === schedule.id ? <Spinner size="tiny" /> : <DeleteRegular />}
-                onClick={() => handleDelete(schedule.id)}
-                disabled={deletingId === schedule.id}
-                title="Delete schedule"
-              />
+              {assignMode ? (
+                <Button
+                  appearance="primary"
+                  size="small"
+                  icon={assigningId === schedule.id ? <Spinner size="tiny" /> : <LinkRegular />}
+                  onClick={() => handleAssign(schedule)}
+                  disabled={assigningId === schedule.id || !newNotebookId}
+                  title="Assign this schedule to the deployed notebook"
+                >
+                  {assigningId === schedule.id ? 'Assigning…' : 'Use this schedule'}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    appearance="subtle"
+                    size="small"
+                    icon={<EditRegular />}
+                    onClick={() => onScheduleSelect?.(schedule)}
+                    title="Edit schedule"
+                  />
+                  <Button
+                    appearance="subtle"
+                    size="small"
+                    icon={deletingId === schedule.id ? <Spinner size="tiny" /> : <DeleteRegular />}
+                    onClick={() => handleDelete(schedule.id)}
+                    disabled={deletingId === schedule.id}
+                    title="Delete schedule"
+                  />
+                </>
+              )}
             </div>
           </div>
         ))
@@ -575,9 +610,14 @@ interface SchedulePanelProps {
   workspaceId?: string;
   notebookId?: string;
   showAllSchedules?: boolean;
+  /** When 'assign', shows schedules with "Use this schedule" button */
+  mode?: 'default' | 'assign';
+  /** Notebook item ID of the freshly deployed notebook (used in assign mode) */
+  newNotebookId?: string;
+  onAssigned?: (schedule: Schedule) => void;
 }
 
-export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules }) => {
+export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules, mode = 'default', newNotebookId, onAssigned }) => {
   const [editingSchedule, setEditingSchedule] = useState<Schedule | undefined>(undefined);
   const [showForm, setShowForm] = useState(false);
   const [listKey, setListKey] = useState(0);
@@ -586,6 +626,11 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
     setShowForm(false);
     setEditingSchedule(undefined);
     setListKey(k => k + 1);
+  };
+
+  const handleScheduleSelect = (s: Schedule) => {
+    setEditingSchedule(s);
+    setShowForm(false);
   };
 
   return (
@@ -610,23 +655,31 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
         </Card>
       ) : (
         <>
-          <div style={{ padding: tokens.spacingVerticalS, display: 'flex', justifyContent: 'flex-end' }}>
-            <Button
-              appearance="primary"
-              size="small"
-              icon={<CalendarRegular />}
-              onClick={() => setShowForm(true)}
-              disabled={!jobId}
-              title={!jobId ? 'Deploy a notebook first to create a schedule' : undefined}
-            >
-              New Schedule
-            </Button>
-          </div>
+          {mode !== 'assign' && (
+            <div style={{ padding: tokens.spacingVerticalS, display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                appearance="primary"
+                size="small"
+                icon={<CalendarRegular />}
+                onClick={() => setShowForm(true)}
+                disabled={!jobId}
+                title={!jobId ? 'Deploy a notebook first to create a schedule' : undefined}
+              >
+                New Schedule
+              </Button>
+            </div>
+          )}
           <ScheduleList
             key={listKey}
             workspaceId={showAllSchedules ? undefined : workspaceId}
             jobId={showAllSchedules ? undefined : jobId}
-            onScheduleSelect={s => { setEditingSchedule(s); setShowForm(false); }}
+            onScheduleSelect={mode !== 'assign' ? handleScheduleSelect : undefined}
+            assignMode={mode === 'assign'}
+            newNotebookId={newNotebookId}
+            onAssigned={schedule => {
+              setListKey(k => k + 1);
+              onAssigned?.(schedule);
+            }}
           />
         </>
       )}

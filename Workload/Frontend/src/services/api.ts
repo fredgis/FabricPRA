@@ -103,6 +103,11 @@ export const apiService = {
     await api.delete(`/schedules/${id}`);
   },
 
+  async assignSchedule(id: string, data: { notebookId: string; jobId?: string }): Promise<Schedule> {
+    const response = await api.patch(`/schedules/${id}/assign`, data);
+    return response.data;
+  },
+
   async triggerSchedule(id: string): Promise<Schedule> {
     const response = await api.post(`/schedules/${id}/trigger`);
     return response.data;
