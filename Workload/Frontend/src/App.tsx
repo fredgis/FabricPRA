@@ -694,7 +694,7 @@ else:
         <div className={styles.titleArea}>
           <CloudArrowUpRegular style={{ fontSize: '28px', color: tokens.colorNeutralForegroundOnBrand }} />
           <h1 className={styles.title}>PRA Zone Manager</h1>
-          <Badge appearance="tint" color="informative" size="medium">v0.1.0</Badge>
+          <Badge appearance="tint" color="informative" size="medium">v0.5.0</Badge>
         </div>
         <span className={styles.subtitle}>by @fredgis</span>
       </header>

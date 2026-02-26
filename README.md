@@ -1,6 +1,6 @@
 # PRA Zone Manager for Microsoft Fabric
 
-**Version 0.1.0** | Author: [@fredgis](https://github.com/fredgis)
+**Version 0.5.0** | Author: [@fredgis](https://github.com/fredgis)
 
 A Microsoft Fabric workload for zone-based disaster recovery (PRA) of OneLake data to Azure Storage.
 
