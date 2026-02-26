@@ -13,7 +13,8 @@ PRA Zone Manager enables organizations to implement disaster recovery strategies
 - Selecting data to backup with multi-selection support
 - Generating PySpark notebooks for OneLake to Azure Storage copy operations
 - Deploying notebooks directly to Fabric workspaces
-- Tracking execution history with status monitoring
+- Managing deployed notebooks and triggering on-demand execution
+- Tracking execution history with status monitoring and notebook names
 
 ### Screenshots
 
@@ -377,13 +378,14 @@ Frontend/
 │   ├── main.tsx              # Fabric bootstrap entry point
 │   ├── index.ui.tsx          # UI initialization with WorkloadProvider
 │   ├── index.worker.ts       # Background worker for Fabric events
-│   ├── App.tsx               # Main application component (tabs: Configure, Executions, Schedules)
+│   ├── App.tsx               # Main application component (tabs: Configure, Executions, Schedules, Notebooks)
 │   ├── components/
 │   │   ├── OneLakeTreeBrowser.tsx  # Tree navigation component
 │   │   ├── JobList.tsx             # Execution history with polling, filters, toasts
 │   │   ├── KpiCards.tsx            # Dashboard KPIs (success rate, last backup, etc.)
 │   │   ├── ExecutionFilters.tsx    # Filter bar (status, workspace, date range)
 │   │   ├── ExecutionDetail.tsx     # Slide-in drawer with logs and timeline
+│   │   ├── NotebookList.tsx        # Deployed notebooks list (from CosmosDB)
 │   │   └── ScheduleForm.tsx       # Schedule CRUD (form + list + panel)
 │   ├── clients/
 │   │   ├── FabricClient.ts   # Base Fabric API client
@@ -404,10 +406,11 @@ Backend/
 │   ├── middleware/
 │   │   └── auth.ts           # Callback authentication (global + per-job token)
 │   ├── routes/
-│   │   ├── job.routes.ts     # POST/GET /api/jobs
+│   │   ├── job.routes.ts     # POST/GET/PATCH /api/jobs
 │   │   ├── schedule.routes.ts # CRUD /api/schedules
 │   │   ├── callback.routes.ts # POST /api/callbacks/execution-{start,end,error}
-│   │   ├── execution.routes.ts # GET /api/executions (paginated, filterable)
+│   │   ├── execution.routes.ts # GET /api/executions (enriched with notebook names)
+│   │   ├── notebook.routes.ts  # GET /api/notebooks (from CosmosDB jobs)
 │   │   └── dashboard.routes.ts # GET /api/dashboard/stats
 │   ├── services/
 │   │   ├── cosmos.service.ts  # CosmosDB CRUD operations
@@ -493,12 +496,13 @@ const storageToken = await workloadClient.auth.acquireFrontendAccessToken({
 
 The backend provides:
 
-1. **Job Management**: Create, track, and retry copy jobs with per-workspace isolation
-2. **Notebook Callbacks**: Notebooks report execution status (start/end/error) to the backend via authenticated HTTP callbacks
-3. **Scheduling**: Create/update/delete notebook schedules via the Fabric REST API
-4. **Execution Dashboard**: Real-time KPIs, paginated history, workspace-scoped filtering
-5. **Status Reconciliation**: Background polling (SyncService) reconciles execution statuses with the Fabric API as a safety net
-6. **Audit Log**: Tracks all operations per workspace
+1. **Job Management**: Create, track, and update copy jobs with per-workspace isolation
+2. **Notebook Tracking**: Backend is source of truth for deployed notebooks — `GET /api/notebooks` reads from CosmosDB (no Fabric credentials needed for listing)
+3. **Notebook Callbacks**: Notebooks report execution status (start/end/error) to the backend via authenticated HTTP callbacks
+4. **Scheduling**: Create/update/delete notebook schedules via the Fabric REST API
+5. **Execution Dashboard**: Real-time KPIs, paginated history enriched with notebook names, workspace-scoped filtering
+6. **Status Reconciliation**: Background polling (SyncService) reconciles execution statuses with the Fabric API as a safety net
+7. **Audit Log**: Tracks all operations per workspace
 
 ### Key Technologies
 
