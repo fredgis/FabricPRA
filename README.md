@@ -130,6 +130,20 @@ az cosmosdb sql container create --account-name pra-zone-cosmos --resource-group
 
 > 💡 **Note**: The backend uses `DefaultAzureCredential` (Managed Identity) — no CosmosDB key needed.
 
+#### Storage Account Access for Fabric Notebooks
+
+The generated notebooks copy data from OneLake to Azure Storage. The Fabric workspace managed identity needs write access to the destination storage account:
+
+```powershell
+# Assign Storage Blob Data Contributor to the Fabric workspace managed identity
+az role assignment create `
+  --assignee <fabric-workspace-managed-identity-id> `
+  --role "Storage Blob Data Contributor" `
+  --scope /subscriptions/<subscription-id>/resourceGroups/pra-zone-manager-rg/providers/Microsoft.Storage/storageAccounts/<storage-account-name>
+```
+
+> You can find the Fabric workspace managed identity in the Fabric portal → Workspace Settings → Identity.
+
 ### Step 3: Configure Microsoft Entra ID Application
 
 1. **Register Application**
