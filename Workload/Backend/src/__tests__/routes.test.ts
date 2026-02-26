@@ -17,6 +17,7 @@ const mockCosmosService = {
   getJob: jest.fn(),
   listJobs: jest.fn(),
   updateJob: jest.fn(),
+  listJobsByNotebookItemId: jest.fn(),
 };
 
 jest.mock('../services/cosmos.service', () => ({
@@ -35,6 +36,8 @@ const mockFabricApiService = {
   updateSchedule: jest.fn(),
   deleteSchedule: jest.fn(),
   triggerRunNow: jest.fn(),
+  listWorkspaceItems: jest.fn(),
+  listItemSchedules: jest.fn(),
 };
 
 jest.mock('../services/fabric-api.service', () => ({
@@ -537,6 +540,69 @@ describe('Callback authentication', () => {
     delete process.env.CALLBACK_AUTH_TOKEN;
 
     expect(res.status).toBe(201);
+  });
+});
+
+// ── Notebook routes ─────────────────────────────────────────────────────────
+
+describe('GET /api/notebooks', () => {
+  it('should return 400 when workspaceId is missing', async () => {
+    const res = await request(app).get('/api/notebooks');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+
+  it('should list notebooks with schedules and no linked job', async () => {
+    mockFabricApiService.listWorkspaceItems.mockResolvedValue([
+      { id: 'nb-1', displayName: 'PRA_backup_daily', type: 'Notebook', workspaceId: 'ws-1' },
+    ]);
+    mockFabricApiService.listItemSchedules.mockResolvedValue([
+      { id: 'sched-1', enabled: true, configuration: {}, nextRunTime: '2024-06-01T09:00:00Z' },
+    ]);
+    mockCosmosService.listJobsByNotebookItemId.mockResolvedValue([]);
+
+    const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.notebooks).toHaveLength(1);
+    expect(res.body.notebooks[0].notebookId).toBe('nb-1');
+    expect(res.body.notebooks[0].displayName).toBe('PRA_backup_daily');
+    expect(res.body.notebooks[0].fabricSchedules).toHaveLength(1);
+    expect(res.body.notebooks[0].linkedJob).toBeUndefined();
+  });
+
+  it('should cross-reference linked CosmosDB job', async () => {
+    mockFabricApiService.listWorkspaceItems.mockResolvedValue([
+      { id: 'nb-1', displayName: 'PRA_backup_daily', type: 'Notebook', workspaceId: 'ws-1' },
+    ]);
+    mockFabricApiService.listItemSchedules.mockResolvedValue([]);
+    mockCosmosService.listJobsByNotebookItemId.mockResolvedValue([
+      { id: 'job-1', status: 'active', workspaceId: 'ws-1' },
+    ]);
+
+    const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.notebooks[0].linkedJob).toEqual({ id: 'job-1', status: 'active' });
+  });
+
+  it('should return empty notebooks array when workspace has no notebooks', async () => {
+    mockFabricApiService.listWorkspaceItems.mockResolvedValue([]);
+
+    const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.notebooks).toEqual([]);
+  });
+
+  it('should return 500 when Fabric API throws', async () => {
+    mockFabricApiService.listWorkspaceItems.mockRejectedValue(new Error('Fabric error'));
+
+    const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
+
+    expect(res.status).toBe(500);
+    expect(res.body.error).toBe('Fabric error');
   });
 });
 

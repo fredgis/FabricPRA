@@ -1,5 +1,5 @@
 import { ClientSecretCredential } from '@azure/identity';
-import { RecurrenceConfig } from '../types';
+import { RecurrenceConfig, FabricNotebookItem, FabricSchedule } from '../types';
 import { logger } from './logger';
 
 const FABRIC_API_BASE_URL = process.env.FABRIC_API_BASE_URL || 'https://api.fabric.microsoft.com/v1';
@@ -314,6 +314,30 @@ export class FabricApiService {
     const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/instances`;
     logger.info(`Listing job instances for item ${itemId} in workspace ${workspaceId}`);
     const result = await this.request<FabricJobInstancesResponse>('GET', path);
+    return result.value ?? [];
+  }
+
+  /**
+   * Lists items of a given type in a Fabric workspace.
+   * Defaults to type='Notebook'.
+   */
+  async listWorkspaceItems(
+    workspaceId: string,
+    type = 'Notebook',
+  ): Promise<FabricNotebookItem[]> {
+    const path = `/workspaces/${workspaceId}/items?type=${encodeURIComponent(type)}`;
+    logger.info(`Listing workspace items of type ${type} in workspace ${workspaceId}`);
+    const result = await this.request<{ value: FabricNotebookItem[] }>('GET', path);
+    return result.value ?? [];
+  }
+
+  /**
+   * Lists the Fabric schedules associated with a specific item.
+   */
+  async listItemSchedules(workspaceId: string, itemId: string): Promise<FabricSchedule[]> {
+    const path = `/workspaces/${workspaceId}/items/${itemId}/schedules`;
+    logger.info(`Listing schedules for item ${itemId} in workspace ${workspaceId}`);
+    const result = await this.request<{ value: FabricSchedule[] }>('GET', path);
     return result.value ?? [];
   }
 }

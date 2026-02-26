@@ -115,6 +115,16 @@ export class CosmosDbService {
     return resource as CopyJob;
   }
 
+  async listJobsByNotebookItemId(notebookItemId: string): Promise<CopyJob[]> {
+    const container = await this.getContainer('jobs');
+    const query = {
+      query: 'SELECT * FROM c WHERE c.notebookItemId = @notebookItemId ORDER BY c.createdAt DESC',
+      parameters: [{ name: '@notebookItemId', value: notebookItemId }],
+    };
+    const { resources } = await container.items.query<CopyJob>(query).fetchAll();
+    return resources;
+  }
+
   // ── Schedules ─────────────────────────────────────────────────────────────
 
   async createSchedule(schedule: Schedule): Promise<Schedule> {
