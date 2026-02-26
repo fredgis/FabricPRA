@@ -63,10 +63,10 @@ const useStyles = makeStyles({
   },
 });
 
-const getStatusColor = (status: Execution['status']): 'success' | 'informative' | 'danger' => {
+const getStatusColor = (status: Execution['status']): 'success' | 'warning' | 'danger' => {
   switch (status) {
     case 'completed': return 'success';
-    case 'running': return 'informative';
+    case 'running': return 'warning';
     case 'failed': return 'danger';
   }
 };
@@ -136,16 +136,16 @@ export const JobList: React.FC = () => {
           if (exec.status === 'completed') {
             dispatchToast(
               <Toast>
-                <ToastTitle>Exécution terminée ✅</ToastTitle>
-                <ToastBody>{exec.id.substring(0, 8)} — terminée avec succès</ToastBody>
+                <ToastTitle>Execution completed ✅</ToastTitle>
+                <ToastBody>{exec.id.substring(0, 8)} — completed successfully</ToastBody>
               </Toast>,
               { intent: 'success' }
             );
           } else if (exec.status === 'failed') {
             dispatchToast(
               <Toast>
-                <ToastTitle>Exécution échouée ❌</ToastTitle>
-                <ToastBody>{exec.id.substring(0, 8)} — {exec.error ?? 'erreur inconnue'}</ToastBody>
+                <ToastTitle>Execution failed ❌</ToastTitle>
+                <ToastBody>{exec.id.substring(0, 8)} — {exec.error ?? 'unknown error'}</ToastBody>
               </Toast>,
               { intent: 'error' }
             );
@@ -220,7 +220,7 @@ export const JobList: React.FC = () => {
   if (loading) {
     return (
       <div className={styles.loading}>
-        <Spinner label="Chargement des exécutions…" />
+        <Spinner label="Loading executions…" />
       </div>
     );
   }
@@ -251,7 +251,7 @@ export const JobList: React.FC = () => {
           onClick={() => loadExecutions()}
           disabled={refreshing}
         >
-          Actualiser
+          Refresh
         </Button>
       </div>
 
@@ -260,18 +260,19 @@ export const JobList: React.FC = () => {
         <TableHeader>
           <TableRow>
             <TableHeaderCell>ID</TableHeaderCell>
-            <TableHeaderCell>Statut</TableHeaderCell>
+            <TableHeaderCell>Status</TableHeaderCell>
+            <TableHeaderCell>Notebook</TableHeaderCell>
             <TableHeaderCell>Workspace</TableHeaderCell>
-            <TableHeaderCell>Démarré</TableHeaderCell>
-            <TableHeaderCell>Durée</TableHeaderCell>
+            <TableHeaderCell>Started</TableHeaderCell>
+            <TableHeaderCell>Duration</TableHeaderCell>
             <TableHeaderCell>Job</TableHeaderCell>
           </TableRow>
         </TableHeader>
         <TableBody>
           {executions.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={6} style={{ textAlign: 'center' }}>
-                <Text>Aucune exécution trouvée</Text>
+              <TableCell colSpan={7} style={{ textAlign: 'center' }}>
+                <Text>No executions found</Text>
               </TableCell>
             </TableRow>
           ) : (
@@ -295,7 +296,12 @@ export const JobList: React.FC = () => {
                 </TableCell>
                 <TableCell>
                   <Text style={{ fontSize: tokens.fontSizeBase300 }}>
-                    {exec.workspaceId ?? '—'}
+                    {exec.notebookName ?? '—'}
+                  </Text>
+                </TableCell>
+                <TableCell>
+                  <Text style={{ fontSize: tokens.fontSizeBase200, fontFamily: 'monospace' }}>
+                    {exec.workspaceId ? exec.workspaceId.substring(0, 8) + '…' : '—'}
                   </Text>
                 </TableCell>
                 <TableCell>{new Date(exec.startedAt).toLocaleString()}</TableCell>
@@ -319,7 +325,7 @@ export const JobList: React.FC = () => {
             disabled={page === 0}
             onClick={() => setPage(p => p - 1)}
           >
-            ← Précédent
+            ← Previous
           </Button>
           <Text style={{ alignSelf: 'center' }}>
             Page {page + 1} / {totalPages}
@@ -329,7 +335,7 @@ export const JobList: React.FC = () => {
             disabled={page >= totalPages - 1}
             onClick={() => setPage(p => p + 1)}
           >
-            Suivant →
+            Next →
           </Button>
         </div>
       )}

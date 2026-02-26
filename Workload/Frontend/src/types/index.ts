@@ -47,6 +47,7 @@ export interface Execution {
   workspaceId?: string;
   scheduleId?: string;
   notebookId?: string;
+  notebookName?: string;
   status: 'running' | 'completed' | 'failed';
   startedAt: string;
   completedAt?: string;
