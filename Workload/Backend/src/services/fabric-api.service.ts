@@ -166,7 +166,7 @@ export class FabricApiService {
 
     let configuration: FabricScheduleConfiguration;
 
-    if (recurrence.type === 'daily') {
+    if (recurrence.type === 'daily' || recurrence.type === 'once') {
       configuration = {
         type: 'Daily',
         startDateTime,

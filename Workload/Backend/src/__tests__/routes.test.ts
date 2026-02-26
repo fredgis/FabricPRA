@@ -631,14 +631,13 @@ describe('GET /api/notebooks', () => {
     expect(res.body.error).toBeDefined();
   });
 
-  it('should list notebooks with schedules and no linked job', async () => {
-    mockFabricApiService.listWorkspaceItems.mockResolvedValue([
-      { id: 'nb-1', displayName: 'PRA_backup_daily', type: 'Notebook', workspaceId: 'ws-1' },
+  it('should list notebooks from CosmosDB jobs with schedules', async () => {
+    mockCosmosService.listJobs.mockResolvedValue([
+      { id: 'job-1', workspaceId: 'ws-1', status: 'completed', notebookItemId: 'nb-1', notebookName: 'PRA_backup_daily', sourcePaths: [], destination: {}, progress: {}, createdAt: '', updatedAt: '', logs: [] },
     ]);
-    mockFabricApiService.listItemSchedules.mockResolvedValue([
-      { id: 'sched-1', enabled: true, configuration: {}, nextRunTime: '2024-06-01T09:00:00Z' },
+    mockCosmosService.listSchedules.mockResolvedValue([
+      { id: 'sched-1', workspaceId: 'ws-1', notebookId: 'nb-1', enabled: true, cronExpression: '0 9 * * *', recurrence: { type: 'daily' }, createdAt: '', updatedAt: '' },
     ]);
-    mockCosmosService.listJobsByNotebookItemId.mockResolvedValue([]);
 
     const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
 
@@ -647,26 +646,25 @@ describe('GET /api/notebooks', () => {
     expect(res.body.notebooks[0].notebookId).toBe('nb-1');
     expect(res.body.notebooks[0].displayName).toBe('PRA_backup_daily');
     expect(res.body.notebooks[0].fabricSchedules).toHaveLength(1);
-    expect(res.body.notebooks[0].linkedJob).toBeUndefined();
+    expect(res.body.notebooks[0].linkedJob).toEqual({ id: 'job-1', status: 'completed' });
   });
 
-  it('should cross-reference linked CosmosDB job', async () => {
-    mockFabricApiService.listWorkspaceItems.mockResolvedValue([
-      { id: 'nb-1', displayName: 'PRA_backup_daily', type: 'Notebook', workspaceId: 'ws-1' },
+  it('should return notebooks without schedules', async () => {
+    mockCosmosService.listJobs.mockResolvedValue([
+      { id: 'job-1', workspaceId: 'ws-1', status: 'running', notebookItemId: 'nb-1', notebookName: 'PRA_backup_daily', sourcePaths: [], destination: {}, progress: {}, createdAt: '', updatedAt: '', logs: [] },
     ]);
-    mockFabricApiService.listItemSchedules.mockResolvedValue([]);
-    mockCosmosService.listJobsByNotebookItemId.mockResolvedValue([
-      { id: 'job-1', status: 'active', workspaceId: 'ws-1' },
-    ]);
+    mockCosmosService.listSchedules.mockResolvedValue([]);
 
     const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
 
     expect(res.status).toBe(200);
-    expect(res.body.notebooks[0].linkedJob).toEqual({ id: 'job-1', status: 'active' });
+    expect(res.body.notebooks[0].fabricSchedules).toEqual([]);
+    expect(res.body.notebooks[0].linkedJob).toEqual({ id: 'job-1', status: 'running' });
   });
 
-  it('should return empty notebooks array when workspace has no notebooks', async () => {
-    mockFabricApiService.listWorkspaceItems.mockResolvedValue([]);
+  it('should return empty notebooks array when no jobs have notebooks', async () => {
+    mockCosmosService.listJobs.mockResolvedValue([]);
+    mockCosmosService.listSchedules.mockResolvedValue([]);
 
     const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
 
@@ -674,13 +672,13 @@ describe('GET /api/notebooks', () => {
     expect(res.body.notebooks).toEqual([]);
   });
 
-  it('should return 500 when Fabric API throws', async () => {
-    mockFabricApiService.listWorkspaceItems.mockRejectedValue(new Error('Fabric error'));
+  it('should return 500 when CosmosDB throws', async () => {
+    mockCosmosService.listJobs.mockRejectedValue(new Error('CosmosDB error'));
 
     const res = await request(app).get('/api/notebooks?workspaceId=ws-1');
 
     expect(res.status).toBe(500);
-    expect(res.body.error).toBe('Fabric error');
+    expect(res.body.error).toBe('CosmosDB error');
   });
 });
 

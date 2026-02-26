@@ -6,10 +6,10 @@ export interface OneLakeDirectory {
   children?: OneLakeDirectory[];
 }
 
-export type RecurrenceType = 'cron' | 'daily' | 'weekly';
+export type RecurrenceType = 'once' | 'cron' | 'daily' | 'weekly';
 
 export interface RecurrenceConfig {
-  /** Recurrence type: 'cron' (raw cron expression), 'daily', or 'weekly'. */
+  /** Recurrence type: 'once' (single run), 'cron' (raw cron expression), 'daily', or 'weekly'. */
   type: RecurrenceType;
   /** Used when type='cron'. Standard 5-field cron expression, e.g. '0 9 * * 1'. */
   cronExpression?: string;

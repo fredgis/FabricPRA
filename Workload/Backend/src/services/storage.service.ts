@@ -56,6 +56,12 @@ export class StorageService {
   ): Promise<void> {
     logger.info(`Starting copy operation for ${sourcePaths.length} path(s)`);
 
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('StorageService.copyFiles: real OneLake-to-Blob copy not implemented yet. Mock data disabled in production.');
+    }
+
+    logger.warn('StorageService: using mock file content (development mode)');
+
     for (let i = 0; i < sourcePaths.length; i++) {
       const sourcePath = sourcePaths[i];
 

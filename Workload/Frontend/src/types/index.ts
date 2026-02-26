@@ -15,6 +15,7 @@ export interface AzureStorageConfig {
 
 export interface CopyJob {
   id: string;
+  workspaceId?: string;
   status: 'queued' | 'running' | 'completed' | 'failed';
   sourcePaths: string[];
   destination: AzureStorageConfig;
@@ -29,6 +30,8 @@ export interface CopyJob {
   error?: string;
   logs?: string[];
   callbackToken?: string;
+  notebookItemId?: string;
+  notebookName?: string;
 }
 
 export interface PRAZoneConfig {

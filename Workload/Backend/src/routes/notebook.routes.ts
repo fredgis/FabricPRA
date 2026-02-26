@@ -1,9 +1,18 @@
 import { Router, Request, Response } from 'express';
 import { CosmosDbService } from '../services/cosmos.service';
-import { NotebookWithSchedules } from '../types';
+import { FabricApiService, FabricApiError } from '../services/fabric-api.service';
+import { NotebookWithSchedules, RecurrenceConfig } from '../types';
+import { logger } from '../services/logger';
 
 const router = Router();
 const cosmosService = new CosmosDbService();
+
+let fabricApiService: FabricApiService | null = null;
+try {
+  fabricApiService = new FabricApiService();
+} catch {
+  logger.warn('FabricApiService not configured — notebook schedule routes will return 503');
+}
 
 /**
  * GET /api/notebooks?workspaceId=xxx
@@ -53,6 +62,74 @@ router.get('/', async (req: Request, res: Response) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to list notebooks';
     return res.status(500).json({ error: message });
+  }
+});
+
+// POST /api/notebooks/:workspaceId/:notebookId/schedules — Create a Fabric schedule on a notebook
+router.post('/:workspaceId/:notebookId/schedules', async (req: Request, res: Response) => {
+  if (!fabricApiService) {
+    return res.status(503).json({ error: 'Fabric API not configured' });
+  }
+
+  const { workspaceId, notebookId } = req.params;
+  const { recurrence, enabled } = req.body as { recurrence: RecurrenceConfig; enabled?: boolean };
+
+  if (!recurrence) {
+    return res.status(400).json({ error: 'recurrence is required' });
+  }
+
+  try {
+    const fabricScheduleId = await fabricApiService.createSchedule(
+      workspaceId,
+      notebookId,
+      recurrence,
+      enabled ?? true,
+    );
+    res.status(201).json({ id: fabricScheduleId });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to create schedule';
+    res.status(500).json({ error: message });
+  }
+});
+
+// PATCH /api/notebooks/:workspaceId/:notebookId/schedules/:scheduleId — Update a Fabric schedule
+router.patch('/:workspaceId/:notebookId/schedules/:scheduleId', async (req: Request, res: Response) => {
+  if (!fabricApiService) {
+    return res.status(503).json({ error: 'Fabric API not configured' });
+  }
+
+  const { workspaceId, notebookId, scheduleId } = req.params;
+  const { recurrence, enabled } = req.body as { recurrence?: Partial<RecurrenceConfig>; enabled?: boolean };
+
+  try {
+    await fabricApiService.updateSchedule(workspaceId, notebookId, scheduleId, recurrence, enabled);
+    res.json({ id: scheduleId, updated: true });
+  } catch (error) {
+    if (error instanceof FabricApiError && error.statusCode === 404) {
+      return res.status(404).json({ error: 'Fabric schedule not found' });
+    }
+    const message = error instanceof Error ? error.message : 'Failed to update schedule';
+    res.status(500).json({ error: message });
+  }
+});
+
+// DELETE /api/notebooks/:workspaceId/:notebookId/schedules/:scheduleId — Delete a Fabric schedule
+router.delete('/:workspaceId/:notebookId/schedules/:scheduleId', async (req: Request, res: Response) => {
+  if (!fabricApiService) {
+    return res.status(503).json({ error: 'Fabric API not configured' });
+  }
+
+  const { workspaceId, notebookId, scheduleId } = req.params;
+
+  try {
+    await fabricApiService.deleteSchedule(workspaceId, notebookId, scheduleId);
+    res.status(204).send();
+  } catch (error) {
+    if (error instanceof FabricApiError && error.statusCode === 404) {
+      return res.status(204).send(); // Already gone — idempotent
+    }
+    const message = error instanceof Error ? error.message : 'Failed to delete schedule';
+    res.status(500).json({ error: message });
   }
 });
 

@@ -150,9 +150,4 @@ export const apiService = {
   ): Promise<void> {
     await api.delete(`/notebooks/${workspaceId}/${notebookId}/schedules/${scheduleId}`);
   },
-
-  async triggerNotebook(workspaceId: string, notebookId: string): Promise<{ jobInstanceId: string }> {
-    const response = await api.post(`/notebooks/${workspaceId}/${notebookId}/run`);
-    return response.data;
-  },
 };

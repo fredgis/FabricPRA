@@ -2,11 +2,16 @@ import { OneLakeDirectory } from '../types';
 import { logger } from './logger';
 
 /**
- * Mock OneLake service for MVP
- * In production, this would connect to actual OneLake APIs
+ * OneLake directory listing service.
+ * Returns mock data in development; throws in production to prevent accidental use.
  */
 export class OneLakeService {
   async getDirectories(path: string = '/'): Promise<OneLakeDirectory[]> {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('OneLakeService: mock service not available in production. Use the frontend OneLakeClient instead.');
+    }
+
+    logger.warn('OneLakeService: returning mock data (development mode)');
     logger.info(`Fetching OneLake directories for path: ${path}`);
 
     // Mock data for MVP - "Hello PRA"
