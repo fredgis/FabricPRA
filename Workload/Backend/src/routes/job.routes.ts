@@ -5,11 +5,12 @@ import { AzureStorageConfig } from '../types';
 const router = Router();
 const jobService = new JobService();
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', async (req: Request, res: Response) => {
   try {
-    const { sourcePaths, destination } = req.body as {
+    const { sourcePaths, destination, workspaceId } = req.body as {
       sourcePaths: string[];
       destination: AzureStorageConfig;
+      workspaceId?: string;
     };
 
     if (!sourcePaths || !Array.isArray(sourcePaths) || sourcePaths.length === 0) {
@@ -20,7 +21,7 @@ router.post('/', (req: Request, res: Response) => {
       return res.status(400).json({ error: 'destination configuration is required' });
     }
 
-    const job = jobService.createJob(sourcePaths, destination);
+    const job = await jobService.createJob(sourcePaths, destination, workspaceId);
     res.status(201).json(job);
   } catch (error) {
     console.error('Error creating job:', error);
@@ -28,9 +29,10 @@ router.post('/', (req: Request, res: Response) => {
   }
 });
 
-router.get('/', (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
   try {
-    const jobs = jobService.getJobs();
+    const workspaceId = req.query.workspaceId as string | undefined;
+    const jobs = await jobService.getJobs(workspaceId);
     res.json(jobs);
   } catch (error) {
     console.error('Error fetching jobs:', error);
@@ -38,9 +40,9 @@ router.get('/', (_req: Request, res: Response) => {
   }
 });
 
-router.get('/:id', (req: Request, res: Response) => {
+router.get('/:id', async (req: Request, res: Response) => {
   try {
-    const job = jobService.getJob(req.params.id);
+    const job = await jobService.getJob(req.params.id);
     if (!job) {
       return res.status(404).json({ error: 'Job not found' });
     }
@@ -48,6 +50,24 @@ router.get('/:id', (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error fetching job:', error);
     res.status(500).json({ error: 'Failed to fetch job' });
+  }
+});
+
+router.patch('/:id', async (req: Request, res: Response) => {
+  try {
+    const { notebookItemId, notebookName } = req.body;
+    const job = await jobService.getJob(req.params.id);
+    if (!job) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+    if (notebookItemId !== undefined) job.notebookItemId = notebookItemId;
+    if (notebookName !== undefined) job.notebookName = notebookName;
+    job.updatedAt = new Date().toISOString();
+    const updated = await jobService.updateJob(job);
+    res.json(updated);
+  } catch (error) {
+    console.error('Error updating job:', error);
+    res.status(500).json({ error: 'Failed to update job' });
   }
 });
 

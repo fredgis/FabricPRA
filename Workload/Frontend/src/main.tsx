@@ -10,7 +10,7 @@ if (url.pathname?.startsWith(redirectUriPath)) {
   window.close();
 }
 
-console.log('🚀 Starting PRA Zone Manager bootstrap...');
+console.log('🚀 Starting Backup for PRA Zone Manager bootstrap...');
 
 bootstrap({
   initializeWorker: (params) => {

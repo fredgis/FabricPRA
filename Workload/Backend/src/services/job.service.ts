@@ -1,19 +1,24 @@
 import { v4 as uuidv4 } from 'uuid';
 import { CopyJob, AzureStorageConfig } from '../types';
 import { StorageService } from './storage.service';
+import { CosmosDbService } from './cosmos.service';
 import { logger } from './logger';
 
+const DEFAULT_WORKSPACE_ID = process.env.DEFAULT_WORKSPACE_ID || 'default';
+
 export class JobService {
-  private jobs: Map<string, CopyJob> = new Map();
   private storageService: StorageService;
+  private cosmosService: CosmosDbService;
 
   constructor() {
     this.storageService = new StorageService();
+    this.cosmosService = new CosmosDbService();
   }
 
-  createJob(sourcePaths: string[], destination: AzureStorageConfig): CopyJob {
+  async createJob(sourcePaths: string[], destination: AzureStorageConfig, workspaceId?: string): Promise<CopyJob> {
     const job: CopyJob = {
       id: uuidv4(),
+      workspaceId: workspaceId || DEFAULT_WORKSPACE_ID,
       status: 'queued',
       sourcePaths,
       destination,
@@ -26,29 +31,32 @@ export class JobService {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       logs: [],
+      callbackToken: uuidv4(),
     };
 
-    this.jobs.set(job.id, job);
-    logger.info(`Created job ${job.id} for ${sourcePaths.length} path(s)`);
+    const created = await this.cosmosService.createJob(job);
+    logger.info(`Created job ${created.id} for ${sourcePaths.length} path(s)`);
 
     // Start execution asynchronously
-    this.executeJob(job.id);
+    this.executeJob(created.id, created.workspaceId);
 
-    return job;
+    return created;
   }
 
-  getJobs(): CopyJob[] {
-    return Array.from(this.jobs.values()).sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
+  async getJobs(workspaceId?: string): Promise<CopyJob[]> {
+    return this.cosmosService.listJobs(workspaceId);
   }
 
-  getJob(id: string): CopyJob | undefined {
-    return this.jobs.get(id);
+  async getJob(id: string): Promise<CopyJob | null> {
+    return this.cosmosService.getJobById(id);
+  }
+
+  async updateJob(job: CopyJob): Promise<CopyJob> {
+    return this.cosmosService.updateJob(job);
   }
 
   async retryJob(id: string): Promise<CopyJob> {
-    const job = this.jobs.get(id);
+    const job = await this.cosmosService.getJobById(id);
     if (!job) {
       throw new Error(`Job ${id} not found`);
     }
@@ -65,16 +73,16 @@ export class JobService {
     job.error = undefined;
     job.logs.push(`[${new Date().toISOString()}] Job retried`);
 
-    this.jobs.set(id, job);
+    const updated = await this.cosmosService.updateJob(job);
 
     // Restart execution
-    this.executeJob(id);
+    this.executeJob(updated.id, updated.workspaceId);
 
-    return job;
+    return updated;
   }
 
-  private async executeJob(jobId: string): Promise<void> {
-    const job = this.jobs.get(jobId);
+  private async executeJob(jobId: string, workspaceId: string): Promise<void> {
+    let job = await this.cosmosService.getJob(jobId, workspaceId);
     if (!job) {
       logger.error(`Job ${jobId} not found for execution`);
       return;
@@ -84,20 +92,20 @@ export class JobService {
       job.status = 'running';
       job.updatedAt = new Date().toISOString();
       job.logs.push(`[${new Date().toISOString()}] Job execution started`);
-      this.jobs.set(jobId, job);
+      job = await this.cosmosService.updateJob(job);
 
       logger.info(`Executing job ${jobId}`);
 
       await this.storageService.copyFiles(
         job.destination,
         job.sourcePaths,
-        (fileIndex, bytesUploaded) => {
-          const currentJob = this.jobs.get(jobId);
+        async (fileIndex, bytesUploaded) => {
+          const currentJob = await this.cosmosService.getJob(jobId, workspaceId);
           if (currentJob) {
             currentJob.progress.copiedFiles = fileIndex + 1;
             currentJob.progress.copiedBytes += bytesUploaded;
             currentJob.updatedAt = new Date().toISOString();
-            this.jobs.set(jobId, currentJob);
+            await this.cosmosService.updateJob(currentJob);
           }
         }
       );
@@ -107,17 +115,20 @@ export class JobService {
       job.progress.copiedFiles = job.progress.totalFiles;
       job.updatedAt = new Date().toISOString();
       job.logs.push(`[${new Date().toISOString()}] Job completed successfully`);
-      this.jobs.set(jobId, job);
+      await this.cosmosService.updateJob(job);
 
       logger.info(`Job ${jobId} completed successfully`);
     } catch (error) {
       logger.error(`Job ${jobId} failed:`, error);
 
-      job.status = 'failed';
-      job.error = error instanceof Error ? error.message : 'Unknown error';
-      job.updatedAt = new Date().toISOString();
-      job.logs.push(`[${new Date().toISOString()}] Job failed: ${job.error}`);
-      this.jobs.set(jobId, job);
+      const failedJob = await this.cosmosService.getJob(jobId, workspaceId);
+      if (failedJob) {
+        failedJob.status = 'failed';
+        failedJob.error = error instanceof Error ? error.message : 'Unknown error';
+        failedJob.updatedAt = new Date().toISOString();
+        failedJob.logs.push(`[${new Date().toISOString()}] Job failed: ${failedJob.error}`);
+        await this.cosmosService.updateJob(failedJob);
+      }
     }
   }
 }

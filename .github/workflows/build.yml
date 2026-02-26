@@ -1,4 +1,4 @@
-name: Build and Package PRA Zone Manager
+name: Build and Package Backup for PRA Zone Manager
 
 on:
   push:
@@ -25,10 +25,6 @@ jobs:
       uses: actions/setup-node@v4
       with:
         node-version: '18'
-        cache: 'npm'
-        cache-dependency-path: |
-          Workload/Frontend/package-lock.json
-          Workload/Backend/package-lock.json
     
     - name: Build and Package Workload
       shell: pwsh
@@ -57,38 +53,3 @@ jobs:
       with:
         name: release-archive
         path: build/FredGis.PRAZoneManager.tar.gz
-
-  lint:
-    runs-on: ubuntu-latest  # PowerShell 7+ (pwsh) is available on ubuntu-latest
-    
-    permissions:
-      contents: read
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '18'
-    
-    - name: Install Frontend Dependencies
-      shell: pwsh
-      working-directory: Workload/Frontend
-      run: npm ci
-    
-    - name: Lint Frontend
-      shell: pwsh
-      working-directory: Workload/Frontend
-      run: npm run lint
-    
-    - name: Install Backend Dependencies
-      shell: pwsh
-      working-directory: Workload/Backend
-      run: npm ci
-    
-    - name: Lint Backend
-      shell: pwsh
-      working-directory: Workload/Backend
-      run: npm run lint

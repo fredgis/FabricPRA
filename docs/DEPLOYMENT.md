@@ -1,6 +1,6 @@
 # Deployment Architecture
 
-This document outlines the deployment architecture for the PRA Zone Manager workload.
+This document outlines the deployment architecture for the Backup for PRA Zone Manager workload.
 
 ## Hosting Options
 

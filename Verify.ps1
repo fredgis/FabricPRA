@@ -3,7 +3,7 @@
 
 <#
 .SYNOPSIS
-    PRA Zone Manager - Verification Script
+    Backup for PRA Zone Manager - Verification Script
 
 .DESCRIPTION
     Verifies that the workload is correctly set up and ready to run.
@@ -16,7 +16,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Write-Host "🔍 PRA Zone Manager - Installation Verification" -ForegroundColor Cyan
+Write-Host "🔍 Backup for PRA Zone Manager - Installation Verification" -ForegroundColor Cyan
 Write-Host "================================================" -ForegroundColor Cyan
 Write-Host ""
 

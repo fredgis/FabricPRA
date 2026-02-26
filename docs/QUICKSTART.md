@@ -1,6 +1,6 @@
-# PRA Zone Manager - Quick Start Guide
+# Backup for PRA Zone Manager - Quick Start Guide
 
-This guide will help you get the PRA Zone Manager workload up and running quickly.
+This guide will help you get the Backup for PRA Zone Manager workload up and running quickly.
 
 ## Prerequisites Checklist
 
@@ -49,7 +49,7 @@ Frontend will start on `http://localhost:3000`
 ### 3. Test the Application (2 minutes)
 
 1. Open browser to `http://localhost:3000`
-2. You should see the PRA Zone Manager UI
+2. You should see the Backup for PRA Zone Manager UI
 3. Switch between "Configuration" and "Executions" tabs
 4. Try selecting OneLake directories (mock data)
 5. Configure a destination (any values for testing)

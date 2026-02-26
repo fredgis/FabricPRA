@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PRA Zone Manager - Dashboard</title>
+    <title>Backup for PRA Zone Manager - Dashboard</title>
     <style>
         :root {
             --fabric-blue: #0078d4;
@@ -792,7 +792,7 @@
     <header class="header">
         <h1>
             <span class="logo">🛡️</span>
-            PRA Zone Manager
+            Backup for PRA Zone Manager
         </h1>
         <p class="subtitle">Microsoft Fabric Workload for Zone-Based Disaster Recovery</p>
         <div class="badges">
@@ -815,8 +815,8 @@
     <!-- Overview Tab -->
     <div id="overview" class="tab-content active">
         <div class="card">
-            <h2>🎯 What is PRA Zone Manager?</h2>
-            <p>PRA Zone Manager is a <strong>Microsoft Fabric Workload</strong> that enables organizations to implement 
+            <h2>🎯 What is Backup for PRA Zone Manager?</h2>
+            <p>Backup for PRA Zone Manager is a <strong>Microsoft Fabric Workload</strong> that enables organizations to implement 
             disaster recovery strategies by backing up OneLake data to Azure Storage zones.</p>
             
             <div class="stats-grid">
@@ -945,7 +945,7 @@ az functionapp create \
                     <h4>Configure Microsoft Entra ID</h4>
                     <ul>
                         <li>Register Application in Azure Portal → Entra ID</li>
-                        <li>Name: <code>PRA Zone Manager</code></li>
+                        <li>Name: <code>Backup for PRA Zone Manager</code></li>
                         <li>Supported account types: <strong>Multitenant</strong></li>
                         <li>Add SPA platform with redirect URIs</li>
                         <li>Enable Access tokens & ID tokens</li>
@@ -1019,7 +1019,7 @@ nuget pack package.nuspec -OutputDirectory .
             
             <div class="explanation">
                 <h4>💡 Architecture Overview</h4>
-                <p>PRA Zone Manager is a <strong>Microsoft Fabric Workload</strong> that runs as an embedded application inside the Fabric portal. 
+                <p>Backup for PRA Zone Manager is a <strong>Microsoft Fabric Workload</strong> that runs as an embedded application inside the Fabric portal. 
                 The workload follows Microsoft's recommended architecture pattern with a frontend hosted on Azure Static Web Apps and an optional backend on Azure Functions.</p>
             </div>
 
@@ -1032,7 +1032,7 @@ nuget pack package.nuspec -OutputDirectory .
                 <h4>🏢 How Does Fabric Shell Work?</h4>
                 <p>The <strong>Fabric Shell</strong> (UI Shell) is the main container of the Microsoft Fabric portal. It loads our workload in a secure <strong>iframe</strong>:</p>
                 <ul>
-                    <li><strong>Loading</strong>: When the user opens PRA Zone Manager, Fabric loads our frontend from Azure Static Web Apps into an iframe</li>
+                    <li><strong>Loading</strong>: When the user opens Backup for PRA Zone Manager, Fabric loads our frontend from Azure Static Web Apps into an iframe</li>
                     <li><strong>Communication</strong>: The Workload SDK (<code>@ms-fabric/workload-client</code>) establishes a bidirectional communication channel between the iframe and the Shell</li>
                     <li><strong>Context</strong>: The Shell transmits user context (current workspace, tenant, permissions) to the workload</li>
                     <li><strong>Navigation</strong>: The workload can request the Shell to navigate to other Fabric pages</li>
@@ -1088,7 +1088,7 @@ nuget pack package.nuspec -OutputDirectory .
             <div class="explanation">
                 <h4>📋 Detailed Steps</h4>
                 <ol>
-                    <li><strong>Opening</strong>: User clicks on "PRA Zone Manager" in Fabric's Create menu</li>
+                    <li><strong>Opening</strong>: User clicks on "Backup for PRA Zone Manager" in Fabric's Create menu</li>
                     <li><strong>Iframe Loading</strong>: Fabric Shell loads the React frontend in a secure iframe</li>
                     <li><strong>SDK Initialization</strong>: The workload initializes the SDK and retrieves context (current workspace)</li>
                     <li><strong>List Workspaces</strong>: API call to display all accessible workspaces</li>
@@ -1400,7 +1400,7 @@ const storageToken = await workloadClient.auth
                     <a href="https://github.com/fredgis/FabricPRA" target="_blank">
                         🐙 GitHub Repository
                     </a>
-                    <p>Source code for PRA Zone Manager workload.</p>
+                    <p>Source code for Backup for PRA Zone Manager workload.</p>
                 </div>
                 
                 <div class="reference-card">

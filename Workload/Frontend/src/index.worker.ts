@@ -18,11 +18,11 @@ export async function initialize(params: InitParams) {
         const itemData = data as { item: { objectId: string; itemType: string } };
         console.log('✅ Item created successfully:', itemData.item);
         
-        // Navigate to the editor using the correct route format
-        await workloadClient.page.open({
+        // Navigate to the editor (fire-and-forget to avoid blocking the creation dialog)
+        workloadClient.page.open({
           workloadName: 'Org.PRAZoneManager',
           route: `/PRAZoneConfig-editor/${itemData.item.objectId}` as any,
-        });
+        }).catch((err) => console.error('Navigation error:', err));
         return { succeeded: true };
       }
 

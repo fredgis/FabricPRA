@@ -28,6 +28,7 @@ export interface CopyJob {
   updatedAt: string;
   error?: string;
   logs?: string[];
+  callbackToken?: string;
 }
 
 export interface PRAZoneConfig {
@@ -38,4 +39,73 @@ export interface PRAZoneConfig {
   copyOptions?: {
     incremental?: boolean;
   };
+}
+
+export interface Execution {
+  id: string;
+  jobId: string;
+  workspaceId?: string;
+  scheduleId?: string;
+  notebookId?: string;
+  notebookName?: string;
+  status: 'running' | 'completed' | 'failed';
+  startedAt: string;
+  completedAt?: string;
+  durationMs?: number;
+  summary?: Record<string, unknown>;
+  error?: string;
+  logs: string[];
+}
+
+export interface DashboardStats {
+  totalExecutions: number;
+  successCount: number;
+  failureCount: number;
+  runningCount: number;
+  successRate: number;
+  avgDurationMs: number;
+}
+
+export type RecurrenceType = 'once' | 'daily' | 'weekly' | 'cron';
+
+export interface FabricSchedule {
+  id: string;
+  enabled: boolean;
+  configuration?: Record<string, unknown>;
+  nextRunTime?: string;
+}
+
+export interface NotebookWithSchedules {
+  notebookId: string;
+  displayName: string;
+  fabricSchedules: FabricSchedule[];
+  linkedJob?: { id: string; status: string };
+}
+
+export interface RecurrenceConfig {
+  type: RecurrenceType;
+  cronExpression?: string;
+  interval?: number;
+  daysOfWeek?: string[];
+  timeHour?: number;
+  timeMinute?: number;
+  startDateTime?: string;
+  endDateTime?: string;
+  localTimeZoneId?: string;
+}
+
+export interface Schedule {
+  id: string;
+  jobId?: string;
+  workspaceId: string;
+  notebookId?: string;
+  description?: string;
+  cronExpression: string;
+  enabled: boolean;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  recurrence?: RecurrenceConfig;
+  fabricScheduleId?: string;
 }

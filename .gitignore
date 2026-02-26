@@ -56,3 +56,7 @@ logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+Workload/Frontend/frontend-dist.zip
+Workload/Frontend/.env.production
+.env.production
+*.zip
