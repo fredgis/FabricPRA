@@ -60,6 +60,8 @@ interface ScheduleFormProps {
   existingSchedule?: Schedule;
   onSaved?: (schedule: Schedule) => void;
   onCancel?: () => void;
+  /** Called after save to sync with Fabric API (create or update) */
+  onFabricSync?: (action: 'create' | 'update' | 'delete', schedule: Schedule) => Promise<void>;
 }
 
 /** Convert recurrence config to a 5-field cron expression */
@@ -137,6 +139,7 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
   existingSchedule,
   onSaved,
   onCancel,
+  onFabricSync,
 }) => {
   const styles = useStyles();
 
@@ -229,6 +232,15 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
         });
       }
       setSuccess(existingSchedule ? 'Schedule updated' : 'Schedule created');
+      // Sync with Fabric API
+      if (onFabricSync) {
+        try {
+          await onFabricSync(existingSchedule ? 'update' : 'create', saved);
+        } catch (fabricErr: any) {
+          console.error('Fabric sync failed:', fabricErr);
+          setError(`Saved locally but Fabric sync failed: ${fabricErr?.message || 'Unknown'}`);
+        }
+      }
       onSaved?.(saved);
     } catch (err: any) {
       setError(err?.response?.data?.error ?? err?.message ?? 'Failed to save schedule');
@@ -409,6 +421,8 @@ interface ScheduleListProps {
   /** Notebook item ID to assign the selected schedule to */
   newNotebookId?: string;
   onAssigned?: (schedule: Schedule) => void;
+  /** Called to sync delete operations with Fabric API */
+  onFabricSync?: (action: 'create' | 'update' | 'delete', schedule: Schedule) => Promise<void>;
 }
 
 const useListStyles = makeStyles({
@@ -457,7 +471,7 @@ const useListStyles = makeStyles({
   },
 });
 
-export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, onScheduleSelect, assignMode, newNotebookId, onAssigned }) => {
+export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, onScheduleSelect, assignMode, newNotebookId, onAssigned, onFabricSync }) => {
   const styles = useListStyles();
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [loading, setLoading] = useState(true);
@@ -485,7 +499,16 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
   const handleDelete = async (id: string) => {
     setDeletingId(id);
     try {
+      const schedule = schedules.find(s => s.id === id);
       await apiService.deleteSchedule(id);
+      // Also delete in Fabric
+      if (onFabricSync && schedule) {
+        try {
+          await onFabricSync('delete', schedule);
+        } catch (e) {
+          console.warn('Fabric schedule delete failed (non-blocking):', e);
+        }
+      }
       setSchedules(prev => prev.filter(s => s.id !== id));
     } catch (err: any) {
       setError(err?.response?.data?.error ?? err?.message ?? 'Failed to delete schedule');
@@ -619,9 +642,11 @@ interface SchedulePanelProps {
   onAssigned?: (schedule: Schedule) => void;
   /** Called when a new schedule is created (in default mode) */
   onSaved?: (schedule: Schedule) => void;
+  /** Called to sync CRUD operations with Fabric API */
+  onFabricSync?: (action: 'create' | 'update' | 'delete', schedule: Schedule) => Promise<void>;
 }
 
-export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules, mode = 'default', newNotebookId, onAssigned, onSaved }) => {
+export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules, mode = 'default', newNotebookId, onAssigned, onSaved, onFabricSync }) => {
   const [editingSchedule, setEditingSchedule] = useState<Schedule | undefined>(undefined);
   const [showForm, setShowForm] = useState(false);
   const [listKey, setListKey] = useState(0);
@@ -656,6 +681,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
             existingSchedule={editingSchedule}
             onSaved={handleSaved}
             onCancel={() => { setShowForm(false); setEditingSchedule(undefined); }}
+            onFabricSync={onFabricSync}
           />
         </Card>
       ) : (
@@ -681,6 +707,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
             onScheduleSelect={mode !== 'assign' ? handleScheduleSelect : undefined}
             assignMode={mode === 'assign'}
             newNotebookId={newNotebookId}
+            onFabricSync={onFabricSync}
             onAssigned={schedule => {
               setListKey(k => k + 1);
               onAssigned?.(schedule);

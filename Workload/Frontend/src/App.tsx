@@ -727,6 +727,62 @@ else:
     setShowNotebookPreview(false);
   };
 
+  // Centralized handler to sync schedule CRUD with Fabric Job Scheduler API
+  const handleFabricSync = async (action: 'create' | 'update' | 'delete', schedule: Schedule) => {
+    const wsId = getCurrentWorkspaceId();
+    // Find the notebook ID from the schedule's linked notebook or deployed notebook
+    const nbId = schedule.notebookId || deployedNotebookId;
+    
+    if (!workspaceClient || !wsId || !nbId) {
+      console.warn(`⚠️ Cannot sync Fabric schedule (${action}): missing`, { wsId, nbId });
+      return;
+    }
+
+    if (action === 'create') {
+      await workspaceClient.createItemSchedule(wsId, nbId, {
+        type: (schedule.recurrence?.type as 'daily' | 'weekly' | 'cron') ?? 'daily',
+        enabled: schedule.enabled,
+        timeHour: schedule.recurrence?.timeHour,
+        timeMinute: schedule.recurrence?.timeMinute,
+        daysOfWeek: schedule.recurrence?.daysOfWeek,
+        cronExpression: schedule.cronExpression,
+      });
+      console.log('✅ Fabric schedule created');
+    } else if (action === 'update') {
+      // For update, delete old + create new (Fabric uses PATCH but simpler this way)
+      if (schedule.fabricScheduleId) {
+        try {
+          const token = await workspaceClient['getAccessToken']();
+          const deleteUrl = `https://api.fabric.microsoft.com/v1/workspaces/${wsId}/items/${nbId}/jobs/RunNotebook/schedules/${schedule.fabricScheduleId}`;
+          await fetch(deleteUrl, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token.token}` } });
+        } catch (e) {
+          console.warn('Old Fabric schedule delete failed:', e);
+        }
+      }
+      await workspaceClient.createItemSchedule(wsId, nbId, {
+        type: (schedule.recurrence?.type as 'daily' | 'weekly' | 'cron') ?? 'daily',
+        enabled: schedule.enabled,
+        timeHour: schedule.recurrence?.timeHour,
+        timeMinute: schedule.recurrence?.timeMinute,
+        daysOfWeek: schedule.recurrence?.daysOfWeek,
+        cronExpression: schedule.cronExpression,
+      });
+      console.log('✅ Fabric schedule updated (delete + create)');
+    } else if (action === 'delete') {
+      if (schedule.fabricScheduleId) {
+        const token = await workspaceClient['getAccessToken']();
+        const deleteUrl = `https://api.fabric.microsoft.com/v1/workspaces/${wsId}/items/${nbId}/jobs/RunNotebook/schedules/${schedule.fabricScheduleId}`;
+        const resp = await fetch(deleteUrl, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token.token}` } });
+        if (!resp.ok && resp.status !== 404) {
+          throw new Error(`Fabric schedule delete failed: ${resp.status}`);
+        }
+        console.log('✅ Fabric schedule deleted');
+      } else {
+        console.warn('No fabricScheduleId — cannot delete from Fabric');
+      }
+    }
+  };
+
   return (
     <div className={styles.root}>
       <header className={styles.header}>
@@ -1066,6 +1122,7 @@ else:
               jobId={deployedJobId ?? undefined}
               workspaceId={getCurrentWorkspaceId() ?? undefined}
               showAllSchedules
+              onFabricSync={handleFabricSync}
             />
           </Card>
         )}
