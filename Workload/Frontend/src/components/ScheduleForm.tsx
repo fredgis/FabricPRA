@@ -529,39 +529,39 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
       {schedules.length === 0 ? (
         <div className={styles.empty}>
           <CalendarRegular style={{ fontSize: '32px', marginBottom: '8px', opacity: 0.3 }} />
-          <Text block size={200}>No schedules yet</Text>
-          <Text size={200}>Create a schedule to automate this notebook</Text>
+          <Text block size={300}>No schedules yet</Text>
+          <Text size={300}>Create a schedule to automate this notebook</Text>
         </div>
       ) : (
         schedules.map(schedule => (
           <div key={schedule.id} className={styles.item}>
             <div className={styles.itemLeft}>
-              <Text size={300} weight="semibold">
+              <Text size={400} weight="semibold">
                 <span
                   className={styles.statusDot}
                   style={{ backgroundColor: getStatusColor(schedule) }}
                 />
                 {schedule.description || `Schedule ${schedule.id.substring(0, 8)}`}
               </Text>
-              <Text size={200} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
+              <Text size={300} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
                 workspace: {schedule.workspaceId}
               </Text>
-              <Text size={200} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
+              <Text size={300} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
                 {schedule.cronExpression}
               </Text>
               {schedule.nextRunAt && (
-                <Text size={200} style={{ color: tokens.colorNeutralForeground2 }}>
+                <Text size={300} style={{ color: tokens.colorNeutralForeground2 }}>
                   Next: {new Date(schedule.nextRunAt).toLocaleString()}
                 </Text>
               )}
               {schedule.lastRunAt && (
-                <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>
+                <Text size={300} style={{ color: tokens.colorNeutralForeground3 }}>
                   Last: {new Date(schedule.lastRunAt).toLocaleString()}
                 </Text>
               )}
             </div>
             <div className={styles.itemRight}>
-              <Text size={200} style={{ color: schedule.enabled ? tokens.colorPaletteGreenForeground2 : tokens.colorNeutralForeground3 }}>
+              <Text size={300} style={{ color: schedule.enabled ? tokens.colorPaletteGreenForeground2 : tokens.colorNeutralForeground3 }}>
                 {schedule.enabled ? '● Active' : '○ Paused'}
               </Text>
               {assignMode ? (
@@ -615,17 +615,20 @@ interface SchedulePanelProps {
   /** Notebook item ID of the freshly deployed notebook (used in assign mode) */
   newNotebookId?: string;
   onAssigned?: (schedule: Schedule) => void;
+  /** Called when a new schedule is created (in default mode) */
+  onSaved?: (schedule: Schedule) => void;
 }
 
-export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules, mode = 'default', newNotebookId, onAssigned }) => {
+export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules, mode = 'default', newNotebookId, onAssigned, onSaved }) => {
   const [editingSchedule, setEditingSchedule] = useState<Schedule | undefined>(undefined);
   const [showForm, setShowForm] = useState(false);
   const [listKey, setListKey] = useState(0);
 
-  const handleSaved = (_schedule: Schedule) => {
+  const handleSaved = (schedule: Schedule) => {
     setShowForm(false);
     setEditingSchedule(undefined);
     setListKey(k => k + 1);
+    onSaved?.(schedule);
   };
 
   const handleScheduleSelect = (s: Schedule) => {

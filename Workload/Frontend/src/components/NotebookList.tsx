@@ -577,47 +577,15 @@ export const NotebookList: React.FC<NotebookListProps> = ({ workspaceId, workspa
     setLoading(true);
     setError(null);
     try {
-      // Fetch notebooks directly from Fabric API (user is authenticated)
-      let fabricNotebooks: NotebookWithSchedules[] = [];
-      if (workspaceClient) {
-        const items = await workspaceClient.getWorkspaceItems(workspaceId, 'Notebook');
-        fabricNotebooks = items.map(item => ({
-          notebookId: item.id,
-          displayName: item.displayName,
-          fabricSchedules: [],
-        }));
-      }
-
-      // Enrich with backend data (linked jobs, stored schedules) if available
-      try {
-        const { notebooks: backendNotebooks } = await apiService.getNotebooks(workspaceId);
-        const backendMap = new Map(backendNotebooks.map(n => [n.notebookId, n]));
-
-        for (const notebook of fabricNotebooks) {
-          const backendData = backendMap.get(notebook.notebookId);
-          if (backendData) {
-            notebook.linkedJob = backendData.linkedJob;
-            notebook.fabricSchedules = backendData.fabricSchedules;
-          }
-        }
-      } catch {
-        // Backend enrichment failed — still show notebooks from Fabric
-        console.warn('Could not enrich notebooks from backend');
-      }
-
-      setNotebooks(fabricNotebooks);
+      // List only PRA-deployed notebooks from backend (CosmosDB jobs with notebookItemId)
+      const { notebooks: data } = await apiService.getNotebooks(workspaceId);
+      setNotebooks(data);
     } catch (err: any) {
-      // If Fabric API fails, fall back to backend-only
-      try {
-        const { notebooks: backendNotebooks } = await apiService.getNotebooks(workspaceId);
-        setNotebooks(backendNotebooks);
-      } catch (backendErr: any) {
-        setError(err?.message ?? 'Failed to load notebooks');
-      }
+      setError(err?.response?.data?.error ?? err?.message ?? 'Failed to load notebooks');
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, workspaceClient]);
+  }, [workspaceId]);
 
   useEffect(() => {
     load();

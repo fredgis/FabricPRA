@@ -217,4 +217,61 @@ export class WorkspaceClient extends FabricClient {
     console.log(`Triggering RunNotebook for item ${notebookItemId} in workspace ${workspaceId}`);
     await this.post(endpoint, {});
   }
+
+  /**
+   * Create a schedule on a notebook item via Fabric REST API.
+   * Uses the user's delegated token (no Service Principal needed).
+   */
+  async createItemSchedule(
+    workspaceId: string,
+    notebookItemId: string,
+    config: {
+      type: 'daily' | 'weekly' | 'cron';
+      enabled?: boolean;
+      timeHour?: number;
+      timeMinute?: number;
+      daysOfWeek?: string[];
+      cronExpression?: string;
+    }
+  ): Promise<string> {
+    const startDateTime = new Date().toISOString().slice(0, 19);
+    let recurrencePattern: Record<string, unknown>;
+
+    if (config.type === 'daily') {
+      recurrencePattern = { type: 'Daily', interval: 1 };
+    } else if (config.type === 'weekly') {
+      recurrencePattern = {
+        type: 'Weekly',
+        interval: 1,
+        daysOfWeek: config.daysOfWeek ?? ['Monday'],
+      };
+    } else {
+      // cron → map to Daily as fallback (Fabric doesn't support raw cron)
+      recurrencePattern = { type: 'Daily', interval: 1 };
+    }
+
+    // Build time-based startDateTime if hour/minute provided
+    let scheduleStart = startDateTime;
+    if (config.timeHour !== undefined && config.timeMinute !== undefined) {
+      const now = new Date();
+      now.setHours(config.timeHour, config.timeMinute, 0, 0);
+      if (now <= new Date()) now.setDate(now.getDate() + 1);
+      scheduleStart = now.toISOString().slice(0, 19);
+    }
+
+    const payload = {
+      enabled: config.enabled ?? true,
+      configuration: {
+        startDateTime: scheduleStart,
+        localTimeZoneId: 'UTC',
+        recurrencePattern,
+      },
+    };
+
+    const endpoint = `/workspaces/${workspaceId}/items/${notebookItemId}/schedules`;
+    console.log(`Creating Fabric schedule for notebook ${notebookItemId}`, payload);
+    const result = await this.post<{ id: string }>(endpoint, payload);
+    console.log('Fabric schedule created:', result);
+    return (result as any).id ?? 'unknown';
+  }
 }

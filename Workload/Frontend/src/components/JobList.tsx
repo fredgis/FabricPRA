@@ -300,7 +300,7 @@ export const JobList: React.FC = () => {
                   </Text>
                 </TableCell>
                 <TableCell>
-                  <Text style={{ fontSize: tokens.fontSizeBase200, fontFamily: 'monospace' }}>
+                  <Text style={{ fontSize: tokens.fontSizeBase300, fontFamily: 'monospace' }}>
                     {exec.workspaceId ? exec.workspaceId.substring(0, 8) + '…' : '—'}
                   </Text>
                 </TableCell>

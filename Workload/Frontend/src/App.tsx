@@ -1079,6 +1079,34 @@ else:
                         jobId={deployedJobId}
                         workspaceId={getCurrentWorkspaceId() ?? 'default'}
                         notebookId={deployedNotebookId ?? undefined}
+                        onSaved={async (schedule) => {
+                          // Also create the schedule in Fabric directly (user token)
+                          const wsId = getCurrentWorkspaceId();
+                          const nbId = deployedNotebookId;
+                          console.log('Schedule saved, creating in Fabric:', { wsId, nbId, schedule: schedule.id });
+                          if (workspaceClient && nbId && wsId) {
+                            try {
+                              await workspaceClient.createItemSchedule(
+                                wsId,
+                                nbId,
+                                {
+                                  type: (schedule.recurrence?.type as 'daily' | 'weekly' | 'cron') ?? 'daily',
+                                  enabled: schedule.enabled,
+                                  daysOfWeek: schedule.recurrence?.daysOfWeek,
+                                  cronExpression: schedule.cronExpression,
+                                }
+                              );
+                              console.log('✅ Fabric schedule created successfully');
+                              setAssignSuccess(schedule);
+                            } catch (err: any) {
+                              console.error('❌ Failed to create Fabric schedule:', err);
+                              setAssignSuccess(schedule); // Backend schedule was still created
+                            }
+                          } else {
+                            console.warn('⚠️ Cannot create Fabric schedule: missing', { workspaceClient: !!workspaceClient, nbId, wsId });
+                            setAssignSuccess(schedule);
+                          }
+                        }}
                       />
                     )}
 
