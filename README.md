@@ -10,9 +10,10 @@ A Microsoft Fabric workload for zone-based disaster recovery (PRA) of OneLake da
 
 Backup for PRA Zone Manager enables organizations to implement disaster recovery strategies by:
 - Browsing OneLake workspaces, lakehouses, files and tables through an intuitive tree interface
-- Selecting data to backup with multi-selection support
+- Selecting data to backup with multi-selection support (Files and Delta Tables)
 - Generating PySpark notebooks for OneLake to Azure Storage copy operations
 - Deploying notebooks directly to Fabric workspaces
+- **Scheduling notebooks via the native Fabric Job Scheduler API** (create, update, delete)
 - Managing deployed notebooks and triggering on-demand execution
 - Tracking execution history with status monitoring and notebook names
 
@@ -376,7 +377,7 @@ graph TB
 
 | Component | Technology | Role |
 |-----------|------------|------|
-| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, on-demand execution, notebook listing (via Fabric API), scheduling, dashboard. Hosted on Azure Static Web App, loaded via iframe by Fabric. |
+| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, on-demand execution, notebook listing (via Fabric API), native Fabric schedule management (create/update/delete via Job Scheduler API), dashboard. Hosted on Azure Static Web App, loaded via iframe by Fabric. |
 | **Backend** | Node.js Express + TypeScript | API: jobs, schedules, executions, callbacks, dashboard stats, notebook enrichment, Fabric API scheduling |
 | **CosmosDB** | Azure CosmosDB NoSQL | Persistent storage: jobs, schedules, executions, audit log |
 | **OneLake** | Microsoft Fabric | Source data storage |
@@ -399,10 +400,10 @@ Frontend/
 │   │   ├── ExecutionFilters.tsx    # Filter bar (status, workspace, date range)
 │   │   ├── ExecutionDetail.tsx     # Slide-in drawer with logs and timeline
 │   │   ├── NotebookList.tsx        # Deployed notebooks (from Fabric API, enriched with backend data)
-│   │   └── ScheduleForm.tsx       # Schedule CRUD (form + list + panel)
+│   │   └── ScheduleForm.tsx       # Schedule CRUD (form + list + panel) synced with Fabric Job Scheduler API
 │   ├── clients/
 │   │   ├── FabricClient.ts   # Base Fabric API client
-│   │   ├── WorkspaceClient.ts # Workspace/Item operations
+│   │   ├── WorkspaceClient.ts # Workspace/Item operations + Fabric Job Scheduler (create/delete schedules)
 │   │   └── OneLakeClient.ts  # OneLake DFS API client
 │   ├── services/
 │   │   └── api.ts            # Backend API service (jobs, executions, schedules, stats)
@@ -479,6 +480,11 @@ sequenceDiagram
     Frontend->>FabricAPI: POST /items/{id}/jobs/RunNotebook/schedules
     FabricAPI-->>Frontend: 201 Created (Fabric-native schedule)
     
+    User->>Frontend: Edit/Delete Schedule (Schedules tab)
+    Frontend->>Backend: PATCH or DELETE /api/schedules/{id}
+    Frontend->>FabricAPI: DELETE + POST (update) or DELETE (remove)
+    FabricAPI-->>Frontend: Schedule synced
+    
     Note over FabricAPI,Notebook: Notebook runs (manual or scheduled)
     FabricAPI->>Notebook: Trigger notebook execution
     Notebook->>Backend: POST /api/callbacks/execution-start
@@ -524,7 +530,8 @@ The backend provides:
 1. **Job Management**: Create, track, and update copy jobs with per-workspace isolation
 2. **Notebook Enrichment**: Stores notebook metadata (ID, name) via `PATCH /api/jobs/:id`; enriches execution listings with notebook names. Frontend lists notebooks directly from Fabric API and uses backend data for linked jobs and schedules.
 3. **Notebook Callbacks**: Notebooks report execution status (start/end/error) to the backend via authenticated HTTP callbacks
-4. **Scheduling**: Create/update/delete notebook schedules via the [Fabric Job Scheduler API](https://learn.microsoft.com/en-us/rest/api/fabric/core/job-scheduler/create-item-schedule) (`POST /workspaces/{id}/items/{id}/jobs/RunNotebook/schedules`). The frontend creates native Fabric schedules using the user's token; the backend can also manage them via Service Principal.
+4. **Scheduling (Backend)**: Persists schedule metadata in CosmosDB. The backend can also manage Fabric schedules via Service Principal for automated workflows.
+5. **Scheduling (Frontend)**: All schedule CRUD operations (create, update, delete) are synced with the [Fabric Job Scheduler API](https://learn.microsoft.com/en-us/rest/api/fabric/core/job-scheduler/create-item-schedule) using the user's delegated token. Schedules created in the workload appear natively in Fabric's Run → Schedule menu. Endpoint: `POST /workspaces/{id}/items/{id}/jobs/RunNotebook/schedules`.
 5. **Execution Dashboard**: Real-time KPIs, paginated history enriched with notebook names, workspace-scoped filtering
 6. **Status Reconciliation**: Background polling (SyncService) reconciles execution statuses with the Fabric API as a safety net
 7. **Audit Log**: Tracks all operations per workspace
