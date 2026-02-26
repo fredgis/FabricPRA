@@ -130,11 +130,22 @@ az cosmosdb sql container create --account-name pra-zone-cosmos --resource-group
 
 > 💡 **Note**: The backend uses `DefaultAzureCredential` (Managed Identity) — no CosmosDB key needed.
 
-#### Storage Account Access for Fabric Notebooks
+#### Storage Account for Backup Destination
 
-The generated notebooks copy data from OneLake to Azure Storage. The Fabric workspace managed identity needs write access to the destination storage account:
+The generated notebooks use `abfss://` (ADLS Gen2) to copy data from OneLake to Azure Storage. **Hierarchical Namespace (HNS) must be enabled** on the storage account:
 
 ```powershell
+# Create Storage Account with HNS enabled (required for abfss://)
+az storage account create `
+  --name <storage-account-name> `
+  --resource-group pra-zone-manager-rg `
+  --location eastus `
+  --sku Standard_LRS `
+  --enable-hierarchical-namespace true
+
+# Create the backup container
+az storage container create --name backup-zone --account-name <storage-account-name> --auth-mode login
+
 # Assign Storage Blob Data Contributor to the Fabric workspace managed identity
 az role assignment create `
   --assignee <fabric-workspace-managed-identity-id> `
@@ -142,7 +153,9 @@ az role assignment create `
   --scope /subscriptions/<subscription-id>/resourceGroups/pra-zone-manager-rg/providers/Microsoft.Storage/storageAccounts/<storage-account-name>
 ```
 
+> ⚠️ **Important**: Without HNS, the `abfss://` protocol used by Fabric notebooks will fail with `UnknownHostException`.
 > You can find the Fabric workspace managed identity in the Fabric portal → Workspace Settings → Identity.
+> RBAC role propagation can take up to 10 minutes after assignment.
 
 ### Step 3: Configure Microsoft Entra ID Application
 
