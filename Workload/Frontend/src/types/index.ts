@@ -67,6 +67,20 @@ export interface DashboardStats {
 
 export type RecurrenceType = 'once' | 'daily' | 'weekly' | 'cron';
 
+export interface FabricSchedule {
+  id: string;
+  enabled: boolean;
+  configuration?: Record<string, unknown>;
+  nextRunTime?: string;
+}
+
+export interface NotebookWithSchedules {
+  notebookId: string;
+  displayName: string;
+  fabricSchedules: FabricSchedule[];
+  linkedJob?: { id: string; status: string };
+}
+
 export interface RecurrenceConfig {
   type: RecurrenceType;
   cronExpression?: string;
