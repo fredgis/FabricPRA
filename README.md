@@ -343,7 +343,7 @@ graph TB
     
     FabricUI -->|iframe| Frontend
     Frontend -->|Workload SDK| FabricUI
-    Frontend -->|Browse & Deploy| FabricAPI
+    Frontend -->|Browse, Deploy, List & Run| FabricAPI
     Frontend -->|DFS API| OneLake
     Frontend -->|Jobs, Schedules, Dashboard| Backend
     Frontend -.->|Token| EntraID
@@ -363,8 +363,8 @@ graph TB
 
 | Component | Technology | Role |
 |-----------|------------|------|
-| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, scheduling, dashboard. Hosted on Azure Static Web App, loaded via iframe by Fabric. |
-| **Backend** | Node.js Express + TypeScript | API: jobs, schedules, executions, callbacks, dashboard stats, Fabric API scheduling |
+| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, on-demand execution, notebook listing (via Fabric API), scheduling, dashboard. Hosted on Azure Static Web App, loaded via iframe by Fabric. |
+| **Backend** | Node.js Express + TypeScript | API: jobs, schedules, executions, callbacks, dashboard stats, notebook enrichment, Fabric API scheduling |
 | **CosmosDB** | Azure CosmosDB NoSQL | Persistent storage: jobs, schedules, executions, audit log |
 | **OneLake** | Microsoft Fabric | Source data storage |
 | **Azure Storage** | Blob/ADLS Gen2 | Backup destination |
@@ -385,7 +385,7 @@ Frontend/
 │   │   ├── KpiCards.tsx            # Dashboard KPIs (success rate, last backup, etc.)
 │   │   ├── ExecutionFilters.tsx    # Filter bar (status, workspace, date range)
 │   │   ├── ExecutionDetail.tsx     # Slide-in drawer with logs and timeline
-│   │   ├── NotebookList.tsx        # Deployed notebooks list (from CosmosDB)
+│   │   ├── NotebookList.tsx        # Deployed notebooks (from Fabric API, enriched with backend data)
 │   │   └── ScheduleForm.tsx       # Schedule CRUD (form + list + panel)
 │   ├── clients/
 │   │   ├── FabricClient.ts   # Base Fabric API client
@@ -452,7 +452,12 @@ sequenceDiagram
     Backend-->>Frontend: Job created (with callbackToken)
     Frontend->>Frontend: Generate notebook code (with callback URL + token)
     Frontend->>FabricAPI: POST /workspaces/{id}/items (deploy notebook)
-    FabricAPI-->>Frontend: Notebook created (202 Accepted)
+    FabricAPI-->>Frontend: Notebook created (202 → poll → ID)
+    Frontend->>Backend: PATCH /api/jobs/{id} (store notebookItemId + name)
+    
+    User->>Frontend: Execute (deploy + run immediately)
+    Frontend->>FabricAPI: POST /workspaces/{id}/items/{notebookId}/jobs/instances
+    FabricAPI-->>Frontend: 202 Accepted (run triggered)
     
     User->>Frontend: Create Schedule (optional)
     Frontend->>Backend: POST /api/schedules
@@ -467,9 +472,15 @@ sequenceDiagram
     Notebook->>Storage: Write to Azure Storage
     Notebook->>Backend: POST /api/callbacks/execution-end (or error)
     
+    User->>Frontend: View Notebooks tab
+    Frontend->>FabricAPI: GET /workspaces/{id}/items?type=Notebook
+    FabricAPI-->>Frontend: Notebook items
+    Frontend->>Backend: GET /api/notebooks (enrich with linked jobs)
+    Backend-->>Frontend: Linked jobs + schedules
+    
     User->>Frontend: View Executions tab
     Frontend->>Backend: GET /api/executions (polling every 30s)
-    Backend-->>Frontend: Execution list with statuses
+    Backend-->>Frontend: Execution list (enriched with notebook names)
     
     User->>Frontend: View Dashboard KPIs
     Frontend->>Backend: GET /api/dashboard/stats
@@ -497,7 +508,7 @@ const storageToken = await workloadClient.auth.acquireFrontendAccessToken({
 The backend provides:
 
 1. **Job Management**: Create, track, and update copy jobs with per-workspace isolation
-2. **Notebook Tracking**: Backend is source of truth for deployed notebooks — `GET /api/notebooks` reads from CosmosDB (no Fabric credentials needed for listing)
+2. **Notebook Enrichment**: Stores notebook metadata (ID, name) via `PATCH /api/jobs/:id`; enriches execution listings with notebook names. Frontend lists notebooks directly from Fabric API and uses backend data for linked jobs and schedules.
 3. **Notebook Callbacks**: Notebooks report execution status (start/end/error) to the backend via authenticated HTTP callbacks
 4. **Scheduling**: Create/update/delete notebook schedules via the Fabric REST API
 5. **Execution Dashboard**: Real-time KPIs, paginated history enriched with notebook names, workspace-scoped filtering
@@ -516,8 +527,6 @@ The backend provides:
 | `jest` + `supertest` | Backend testing |
 | `vite` | Frontend build tooling |
 | `TypeScript` | Type safety (frontend + backend) |
-
-
 
 ---
 
