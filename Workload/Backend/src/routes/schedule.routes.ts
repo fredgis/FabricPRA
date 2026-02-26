@@ -72,6 +72,22 @@ router.delete('/:id', async (req: Request, res: Response) => {
   }
 });
 
+// PATCH /api/schedules/:id/assign — Re-link an existing schedule to a new notebook
+router.patch('/:id/assign', async (req: Request, res: Response) => {
+  try {
+    const { notebookId, jobId } = req.body;
+    if (!notebookId) {
+      return res.status(400).json({ error: 'notebookId is required' });
+    }
+    const schedule = await scheduleService.assignSchedule(req.params.id, { notebookId, jobId });
+    res.json(schedule);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to assign schedule';
+    const status = message.includes('not found') ? 404 : 400;
+    res.status(status).json({ error: message });
+  }
+});
+
 // POST /api/schedules/:id/trigger — Trigger immediate execution
 router.post('/:id/trigger', async (req: Request, res: Response) => {
   try {
