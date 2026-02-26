@@ -65,6 +65,22 @@ export class WorkspaceClient extends FabricClient {
   }
 
   /**
+   * Check whether a Fabric item still exists (returns false on 404).
+   */
+  async checkItemExists(workspaceId: string, itemId: string): Promise<boolean> {
+    try {
+      const token = await this.getAccessToken();
+      const resp = await fetch(`${this.baseUrl}/workspaces/${workspaceId}/items/${itemId}`, {
+        method: 'GET',
+        headers: { 'Authorization': `Bearer ${token.token}` },
+      });
+      return resp.ok; // 200 → exists, 404 → not found
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Create a notebook in a workspace
    * The notebook content should be base64 encoded .ipynb format
    */

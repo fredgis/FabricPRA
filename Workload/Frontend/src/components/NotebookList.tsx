@@ -570,13 +570,37 @@ export const NotebookList: React.FC<NotebookListProps> = ({ workspaceId, workspa
     try {
       // List only PRA-deployed notebooks from backend (CosmosDB jobs with notebookItemId)
       const { notebooks: data } = await apiService.getNotebooks(workspaceId);
-      setNotebooks(data);
+
+      // Verify each notebook still exists in Fabric — remove stale ones
+      if (workspaceClient && data.length > 0) {
+        const verified: NotebookWithSchedules[] = [];
+        for (const nb of data) {
+          const exists = await workspaceClient.checkItemExists(workspaceId, nb.notebookId);
+          if (exists) {
+            verified.push(nb);
+          } else {
+            // Auto-cleanup: clear notebookItemId from backend job
+            console.log(`🗑️ Notebook ${nb.displayName} (${nb.notebookId}) no longer exists in Fabric — removing`);
+            if (nb.linkedJob?.id) {
+              try {
+                await apiService.updateJob(nb.linkedJob.id, { notebookItemId: null, notebookName: null });
+              } catch (e) {
+                console.warn('Failed to cleanup stale job:', e);
+              }
+            }
+            showToast(`Notebook "${nb.displayName}" was deleted from Fabric — removed from list`, 'info');
+          }
+        }
+        setNotebooks(verified);
+      } else {
+        setNotebooks(data);
+      }
     } catch (err: any) {
       setError(err?.response?.data?.error ?? err?.message ?? 'Failed to load notebooks');
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [workspaceId, workspaceClient, showToast]);
 
   useEffect(() => {
     load();

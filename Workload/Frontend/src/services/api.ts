@@ -38,7 +38,7 @@ export const apiService = {
     return response.data;
   },
 
-  async updateJob(id: string, data: { notebookItemId?: string; notebookName?: string }): Promise<CopyJob> {
+  async updateJob(id: string, data: { notebookItemId?: string | null; notebookName?: string | null }): Promise<CopyJob> {
     const response = await api.patch(`/jobs/${id}`, data);
     return response.data;
   },
