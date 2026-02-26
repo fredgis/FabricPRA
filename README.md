@@ -186,6 +186,22 @@ az role assignment create `
      - `Item.Execute.All`
    - Grant admin consent
 
+   ```powershell
+   # Add permissions via CLI (replace YOUR-APP-CLIENT-ID)
+   $APP_ID = "YOUR-APP-CLIENT-ID"
+   $PBI_API = "00000009-0000-0000-c000-000000000000"
+
+   # Get permission IDs from Power BI Service
+   $PERMS = az ad sp list --filter "displayName eq 'Power BI Service'" --query "[0].oauth2PermissionScopes" -o json | ConvertFrom-Json
+   $WS_READ = ($PERMS | Where-Object { $_.value -eq 'Workspace.Read.All' }).id
+   $ITEM_READ = ($PERMS | Where-Object { $_.value -eq 'Item.Read.All' }).id
+   $ITEM_RW = ($PERMS | Where-Object { $_.value -eq 'Item.ReadWrite.All' }).id
+   $ITEM_EXEC = ($PERMS | Where-Object { $_.value -eq 'Item.Execute.All' }).id
+
+   az ad app permission add --id $APP_ID --api $PBI_API --api-permissions "$WS_READ=Scope" "$ITEM_READ=Scope" "$ITEM_RW=Scope" "$ITEM_EXEC=Scope"
+   az ad app permission admin-consent --id $APP_ID
+   ```
+
 ### Step 4: Configure Custom Domain
 
 > ⚠️ **Required**: Fabric workloads require a verified custom domain for the frontend endpoint. Azure default URLs won't work.
