@@ -733,7 +733,7 @@ else:
                 {selectedCloudProvider === null ? (
                   <div className={styles.formSection}>
                     <Text size={200} style={{ textAlign: 'center', color: tokens.colorNeutralForeground3 }}>
-                      Sélectionnez votre cloud de destination
+                      Select your destination cloud
                     </Text>
                     <div className={styles.cloudProviderGrid}>
                       <div
@@ -764,7 +764,7 @@ else:
                         </svg>
                         <Text className={styles.cloudProviderLabel}>Azure</Text>
                       </div>
-                      <Tooltip content="Bientôt disponible" relationship="label">
+                      <Tooltip content="Coming soon" relationship="label">
                         <div className={styles.cloudProviderCardDisabled}>
                           <svg className={styles.cloudProviderLogo} viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
                             <path d="M57.64 26.15l-5.18 19.8h-9.1l-5.85-19.24a1.85 1.85 0 00-.2.86v30.15L48.17 80.2l-4.4-2.54L35.66 71V42.4l-11.74 32A8.11 8.11 0 0031 82.07l16.77 9.69a8.11 8.11 0 008.1 0l16.77-9.69a8.11 8.11 0 004.06-7v-.14z" fill="#f7b731"/>
@@ -775,7 +775,7 @@ else:
                           <Badge size="small" appearance="tint" color="informative" className={styles.cloudProviderBadge}>Soon</Badge>
                         </div>
                       </Tooltip>
-                      <Tooltip content="Bientôt disponible" relationship="label">
+                      <Tooltip content="Coming soon" relationship="label">
                         <div className={styles.cloudProviderCardDisabled}>
                           <svg className={styles.cloudProviderLogo} viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
                             <path d="M64.4 67.36a15.07 15.07 0 01-2.78.26H32.15A20.15 20.15 0 0132.5 28a20 20 0 011.92.1 16.44 16.44 0 0130.7 5.5A12.6 12.6 0 0176.95 46a12.44 12.44 0 01-3.74 8.88" fill="none" stroke="#f90" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
@@ -795,7 +795,7 @@ else:
                       className={styles.backButton}
                       onClick={() => setSelectedCloudProvider(null)}
                     >
-                      ← Changer de cloud
+                      ← Change cloud
                     </Button>
                     <Field label="Storage Account" size="small" required>
                       <Input
