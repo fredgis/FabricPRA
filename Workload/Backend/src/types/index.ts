@@ -51,6 +51,8 @@ export interface CopyJob {
   callbackToken?: string;
   /** Fabric notebook item ID linked to this job, stored during deployment. */
   notebookItemId?: string;
+  /** Display name of the notebook in Fabric. */
+  notebookName?: string;
 }
 
 export interface Schedule {

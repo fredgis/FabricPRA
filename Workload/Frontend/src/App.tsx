@@ -566,16 +566,22 @@ else:
       const result = await workspaceClient.createNotebook(workspaceId, notebookName, notebookCells);
       console.log('✅ Deploy result:', result);
       
-      // Handle async creation (202 Accepted)
-      if (result && (result as any).status === 'accepted') {
-        setDeploySuccess(`✅ Notebook "${notebookName}" creation started! Check workspace in a few seconds.`);
-      } else {
-        setDeploySuccess(`✅ Notebook "${notebookName}" deployed to workspace!`);
+      const notebookItemId = result?.id;
+      
+      // Store notebook info in backend
+      if (createdJobId && notebookItemId) {
+        try {
+          await apiService.updateJob(createdJobId, { notebookItemId, notebookName });
+        } catch (e) {
+          console.warn('Could not update job with notebook info:', e);
+        }
       }
+      
+      setDeploySuccess(`✅ Notebook "${notebookName}" deployed to workspace!`);
       setShowNotebookPreview(true);
       if (createdJobId) {
         setDeployedJobId(createdJobId);
-        setDeployedNotebookId(result?.id ?? null);
+        setDeployedNotebookId(notebookItemId ?? null);
         setScheduleDialogOption('new');
         setAssignSuccess(null);
         setShowScheduleDialog(true);
@@ -614,10 +620,12 @@ else:
 
     if (workspaceId && workspaceClient) {
       try {
-        // Create backend job to obtain jobId and callbackToken for the notebook
+        // Create backend job
+        let jobId: string | undefined;
         let callbackParams: { jobId: string; callbackToken: string; backendUrl: string } | undefined;
         try {
           const job = await apiService.createJob(selectedPaths, destination, workspaceId);
+          jobId = job.id;
           if (job.callbackToken) {
             callbackParams = {
               jobId: job.id,
@@ -626,27 +634,34 @@ else:
             };
           }
         } catch (jobErr) {
-          console.warn('Could not register backend job — notebook will run without callbacks:', jobErr);
+          console.warn('Could not register backend job:', jobErr);
         }
 
-        // Deploy notebook to workspace
+        // Deploy notebook
         const notebookCells = generateNotebookCells(callbackParams);
         const created = await workspaceClient.createNotebook(workspaceId, notebookName, notebookCells);
-        
-        // Get the notebook item ID (from direct response or from the created item)
         const notebookItemId = created?.id;
+
+        // Store notebook info in backend
+        if (jobId && notebookItemId) {
+          try {
+            await apiService.updateJob(jobId, { notebookItemId, notebookName });
+          } catch (e) {
+            console.warn('Could not update job with notebook info:', e);
+          }
+        }
+
+        // Trigger execution
         if (notebookItemId) {
-          // Wait briefly for notebook provisioning, then trigger execution
-          await new Promise(resolve => setTimeout(resolve, 2000));
           try {
             await workspaceClient.runNotebook(workspaceId, notebookItemId);
-            setDeploySuccess(`Notebook ${notebookName} deployed and running!`);
+            setDeploySuccess(`✅ Notebook "${notebookName}" deployed and running!`);
           } catch (runErr: any) {
             console.warn('Notebook deployed but execution trigger failed:', runErr);
-            setDeploySuccess(`Notebook ${notebookName} deployed. Run it manually from Fabric.`);
+            setDeploySuccess(`✅ Notebook "${notebookName}" deployed. Run it manually from Fabric.`);
           }
         } else {
-          setDeploySuccess(`Notebook ${notebookName} deployed (async). Run it manually from Fabric.`);
+          setDeploySuccess(`✅ Notebook "${notebookName}" deployed. Run it manually from Fabric.`);
         }
       } catch (err: any) {
         console.error('Deploy+Execute failed:', err);

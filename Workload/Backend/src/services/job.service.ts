@@ -51,6 +51,10 @@ export class JobService {
     return this.cosmosService.getJobById(id);
   }
 
+  async updateJob(job: CopyJob): Promise<CopyJob> {
+    return this.cosmosService.updateJob(job);
+  }
+
   async retryJob(id: string): Promise<CopyJob> {
     const job = await this.cosmosService.getJobById(id);
     if (!job) {

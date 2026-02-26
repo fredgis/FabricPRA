@@ -53,6 +53,24 @@ router.get('/:id', async (req: Request, res: Response) => {
   }
 });
 
+router.patch('/:id', async (req: Request, res: Response) => {
+  try {
+    const { notebookItemId, notebookName } = req.body;
+    const job = await jobService.getJob(req.params.id);
+    if (!job) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+    if (notebookItemId !== undefined) job.notebookItemId = notebookItemId;
+    if (notebookName !== undefined) job.notebookName = notebookName;
+    job.updatedAt = new Date().toISOString();
+    const updated = await jobService.updateJob(job);
+    res.json(updated);
+  } catch (error) {
+    console.error('Error updating job:', error);
+    res.status(500).json({ error: 'Failed to update job' });
+  }
+});
+
 router.post('/:id/retry', async (req: Request, res: Response) => {
   try {
     const job = await jobService.retryJob(req.params.id);
