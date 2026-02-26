@@ -210,7 +210,7 @@ az webapp config appsettings set --name pra-zone-backend --resource-group pra-zo
 
 # Build and deploy backend
 npm run build
-Compress-Archive -Path .\dist\*, .\package.json, .\package-lock.json, .\node_modules\ -DestinationPath backend.zip
+Compress-Archive -Path .\dist, .\package.json, .\package-lock.json, .\node_modules -DestinationPath backend.zip -Force
 az webapp deploy --name pra-zone-backend --resource-group pra-zone-manager-rg --src-path backend.zip --type zip
 ```
 
