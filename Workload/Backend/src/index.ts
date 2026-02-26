@@ -7,6 +7,7 @@ import scheduleRoutes from './routes/schedule.routes';
 import callbackRoutes from './routes/callback.routes';
 import executionRoutes from './routes/execution.routes';
 import dashboardRoutes from './routes/dashboard.routes';
+import notebookRoutes from './routes/notebook.routes';
 import { logger } from './services/logger';
 import { SyncService } from './services/sync.service';
 
@@ -37,6 +38,7 @@ app.use('/api/schedules', scheduleRoutes);
 app.use('/api/callbacks', callbackRoutes);
 app.use('/api/executions', executionRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/notebooks', notebookRoutes);
 
 // Error handling
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
