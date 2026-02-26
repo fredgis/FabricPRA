@@ -94,43 +94,17 @@ az cosmosdb create `
   --kind GlobalDocumentDB `
   --locations regionName=westeurope failoverPriority=0
 
-# Get CosmosDB endpoint and key
+# Get CosmosDB endpoint
 az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query documentEndpoint -o tsv
-az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query primaryMasterKey -o tsv
-```
 
-> 💡 **Note**: The database `pra-workload` and containers (`jobs`, `schedules`, `executions`, `audit-log`) are created automatically on first startup via `createIfNotExists`.
-
-#### CosmosDB Authentication
-
-**Option A — Key-based authentication (quick setup):**
-
-By default, new CosmosDB accounts may have local (key-based) auth disabled. To enable it:
-
-```powershell
-az resource update `
-  --ids $(az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query id -o tsv) `
-  --set properties.disableLocalAuth=false
-
-# Then retrieve the key
-az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query primaryMasterKey -o tsv
-```
-
-Set `COSMOS_KEY` in the backend App Service settings (see Step 6).
-
-**Option B — Managed Identity (recommended for production):**
-
-```powershell
-# Enable managed identity on the App Service
+# Enable Managed Identity on the backend App Service
 az webapp identity assign --name pra-zone-backend --resource-group pra-zone-manager-rg
 
-# Get the principal ID
+# Get the principal ID and CosmosDB account ID
 $PRINCIPAL_ID = az webapp identity show --name pra-zone-backend --resource-group pra-zone-manager-rg --query principalId -o tsv
-
-# Get the CosmosDB account ID
 $COSMOS_ID = az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query id -o tsv
 
-# Assign CosmosDB Data Contributor role
+# Assign CosmosDB Data Contributor role to the App Service
 az cosmosdb sql role assignment create `
   --account-name pra-zone-cosmos `
   --resource-group pra-zone-manager-rg `
@@ -139,7 +113,7 @@ az cosmosdb sql role assignment create `
   --scope $COSMOS_ID
 ```
 
-With Managed Identity, omit `COSMOS_KEY` from App Service settings — the backend uses `DefaultAzureCredential` automatically.
+> 💡 **Note**: The database `pra-workload` and containers (`jobs`, `schedules`, `executions`, `audit-log`) are created automatically on first startup via `createIfNotExists`. The backend uses `DefaultAzureCredential` (Managed Identity) — no CosmosDB key needed.
 
 ### Step 3: Configure Microsoft Entra ID Application
 
@@ -218,7 +192,6 @@ Edit `Workload/Manifest/WorkloadManifest.xml`:
 | `NODE_ENV` | ✅ | `production` |
 | `PORT` | ✅ | `8080` (App Service default) |
 | `COSMOS_ENDPOINT` | ✅ | CosmosDB account endpoint |
-| `COSMOS_KEY` | ❌ | Account key (omit if using Managed Identity) |
 | `COSMOS_DATABASE_NAME` | ❌ | Database name (default: `pra-workload`) |
 | `CORS_ORIGIN` | ✅ | Frontend custom domain URL |
 | `CALLBACK_AUTH_TOKEN` | ❌ | Global auth token for notebook callbacks |
@@ -238,7 +211,6 @@ az webapp config appsettings set --name pra-zone-backend --resource-group pra-zo
   NODE_ENV=production `
   PORT=8080 `
   COSMOS_ENDPOINT="https://pra-zone-cosmos.documents.azure.com:443/" `
-  COSMOS_KEY="<your-cosmos-key>" `
   CORS_ORIGIN="https://pra.yourdomain.com" `
   CALLBACK_AUTH_TOKEN="<generate-a-strong-token>"
 
