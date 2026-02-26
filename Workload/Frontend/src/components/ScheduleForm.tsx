@@ -497,18 +497,39 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
   }, [workspaceId, jobId]);
 
   const handleDelete = async (id: string) => {
+    const schedule = schedules.find(s => s.id === id);
+    if (!schedule) return;
+
+    // Warn user if a notebook is linked to this schedule
+    if (schedule.notebookId) {
+      const confirmed = window.confirm(
+        `This schedule is linked to notebook ${schedule.notebookId.substring(0, 8)}…\n\n` +
+        'Deleting it will also remove the Fabric schedule attached to that notebook.\n\n' +
+        'Continue?'
+      );
+      if (!confirmed) return;
+    }
+
     setDeletingId(id);
+    setError(null);
     try {
-      const schedule = schedules.find(s => s.id === id);
-      await apiService.deleteSchedule(id);
-      // Also delete in Fabric
-      if (onFabricSync && schedule) {
+      // 1) Delete from Fabric FIRST (we still have fabricScheduleId)
+      if (onFabricSync && schedule.fabricScheduleId) {
         try {
           await onFabricSync('delete', schedule);
-        } catch (e) {
-          console.warn('Fabric schedule delete failed (non-blocking):', e);
+          console.log('✅ Fabric schedule deleted');
+        } catch (e: any) {
+          // If Fabric returns 404, schedule already gone — continue
+          if (!e?.message?.includes('404')) {
+            setError(`Fabric schedule delete failed: ${e?.message || 'Unknown'}`);
+            setDeletingId(null);
+            return; // Don't remove from backend if Fabric delete truly failed
+          }
+          console.warn('Fabric schedule already removed (404)');
         }
       }
+      // 2) Delete from backend (CosmosDB)
+      await apiService.deleteSchedule(id);
       setSchedules(prev => prev.filter(s => s.id !== id));
     } catch (err: any) {
       setError(err?.response?.data?.error ?? err?.message ?? 'Failed to delete schedule');
@@ -574,6 +595,11 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
               <Text size={300} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
                 {schedule.cronExpression}
               </Text>
+              {schedule.notebookId && (
+                <Text size={300} style={{ color: tokens.colorNeutralForeground2 }}>
+                  📓 Notebook: {schedule.notebookId.substring(0, 8)}…
+                </Text>
+              )}
               {schedule.nextRunAt && (
                 <Text size={300} style={{ color: tokens.colorNeutralForeground2 }}>
                   Next: {new Date(schedule.nextRunAt).toLocaleString()}
