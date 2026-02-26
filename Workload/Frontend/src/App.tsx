@@ -212,6 +212,55 @@ const useStyles = makeStyles({
     overflowY: 'auto',
     padding: tokens.spacingVerticalXS,
   },
+  cloudProviderGrid: {
+    display: 'flex',
+    gap: tokens.spacingHorizontalM,
+    justifyContent: 'center',
+    padding: tokens.spacingVerticalM,
+  },
+  cloudProviderCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: tokens.spacingVerticalXS,
+    padding: tokens.spacingVerticalM,
+    borderRadius: tokens.borderRadiusMedium,
+    border: `2px solid ${tokens.colorNeutralStroke1}`,
+    cursor: 'pointer',
+    width: '100px',
+    transition: 'all 0.2s ease',
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  cloudProviderCardDisabled: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: tokens.spacingVerticalXS,
+    padding: tokens.spacingVerticalM,
+    borderRadius: tokens.borderRadiusMedium,
+    border: `2px solid ${tokens.colorNeutralStroke1}`,
+    cursor: 'not-allowed',
+    width: '100px',
+    opacity: 0.45,
+    backgroundColor: tokens.colorNeutralBackground3,
+  },
+  cloudProviderLogo: {
+    width: '48px',
+    height: '48px',
+    objectFit: 'contain',
+  },
+  cloudProviderLabel: {
+    fontSize: tokens.fontSizeBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    textAlign: 'center',
+  },
+  cloudProviderBadge: {
+    fontSize: '10px',
+  },
+  backButton: {
+    alignSelf: 'flex-start',
+    marginBottom: tokens.spacingVerticalXS,
+  },
 });
 
 type TabValue = 'configure' | 'executions' | 'schedules';
@@ -231,11 +280,12 @@ function App() {
   const [selectedTab, setSelectedTab] = useState<TabValue>('configure');
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [destination, setDestination] = useState<AzureStorageConfig>({
-    accountName: 'prazonebackup',
+    accountName: 'prazonebackups2',
     containerName: 'backup-zone',
     path: 'pra/',
     useManagedIdentity: true,
   });
+  const [selectedCloudProvider, setSelectedCloudProvider] = useState<string | null>(null);
   const [showNotebookPreview, setShowNotebookPreview] = useState(false);
   const [isDeploying, setIsDeploying] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
@@ -680,41 +730,108 @@ else:
                     </Text>
                   }
                 />
-                <div className={styles.formSection}>
-                  <Field label="Storage Account" size="small" required>
-                    <Input
+                {selectedCloudProvider === null ? (
+                  <div className={styles.formSection}>
+                    <Text size={200} style={{ textAlign: 'center', color: tokens.colorNeutralForeground3 }}>
+                      Sélectionnez votre cloud de destination
+                    </Text>
+                    <div className={styles.cloudProviderGrid}>
+                      <div
+                        className={styles.cloudProviderCard}
+                        onClick={() => setSelectedCloudProvider('azure')}
+                      >
+                        <svg className={styles.cloudProviderLogo} viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+                          <defs>
+                            <linearGradient id="azure-grad" x1="58.97" y1="7.41" x2="26.82" y2="89.02" gradientUnits="userSpaceOnUse">
+                              <stop offset="0" stopColor="#114a8b"/>
+                              <stop offset="1" stopColor="#0669bc"/>
+                            </linearGradient>
+                            <linearGradient id="azure-grad2" x1="56.26" y1="44.1" x2="49.93" y2="46.28" gradientUnits="userSpaceOnUse">
+                              <stop offset="0" stopOpacity=".3"/>
+                              <stop offset=".07" stopOpacity=".2"/>
+                              <stop offset=".32" stopOpacity=".1"/>
+                              <stop offset=".62" stopOpacity=".05"/>
+                              <stop offset="1" stopOpacity="0"/>
+                            </linearGradient>
+                            <linearGradient id="azure-grad3" x1="50.04" y1="9.98" x2="77.58" y2="85.67" gradientUnits="userSpaceOnUse">
+                              <stop offset="0" stopColor="#3ccbf4"/>
+                              <stop offset="1" stopColor="#2892df"/>
+                            </linearGradient>
+                          </defs>
+                          <path d="M33.34 8.3h22.73L32.8 83.19a4.73 4.73 0 01-4.47 3.15H12.28a4.73 4.73 0 01-4.47-6.3L29.07 11.46A4.73 4.73 0 0133.34 8.3z" fill="url(#azure-grad)"/>
+                          <path d="M67.34 59.34H34.19a2.14 2.14 0 00-1.46 3.7l21.3 19.88a4.73 4.73 0 003.23 1.27h18.6z" fill="url(#azure-grad2)"/>
+                          <path d="M33.34 8.3a4.69 4.69 0 00-4.42 3.26L7.86 79.94a4.73 4.73 0 004.42 6.4h16.37a4.87 4.87 0 004.12-3.15L39.72 64l15.53 14.5a4.77 4.77 0 003.1 1.15h18.55L64.07 46.47 41.37 8.3z" fill="url(#azure-grad3)"/>
+                        </svg>
+                        <Text className={styles.cloudProviderLabel}>Azure</Text>
+                      </div>
+                      <Tooltip content="Bientôt disponible" relationship="label">
+                        <div className={styles.cloudProviderCardDisabled}>
+                          <svg className={styles.cloudProviderLogo} viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M57.64 26.15l-5.18 19.8h-9.1l-5.85-19.24a1.85 1.85 0 00-.2.86v30.15L48.17 80.2l-4.4-2.54L35.66 71V42.4l-11.74 32A8.11 8.11 0 0031 82.07l16.77 9.69a8.11 8.11 0 008.1 0l16.77-9.69a8.11 8.11 0 004.06-7v-.14z" fill="#f7b731"/>
+                            <path d="M57.64 26.15L48.17 4.24a8.11 8.11 0 00-14.25 0l-10 22.77L35.66 71l8.1 4.68 4.41 2.54L76.7 57.73V56.8z" fill="#ea4335"/>
+                            <path d="M76.7 57.73l-19.06-31.58a8.11 8.11 0 00-6.14-3.34L48.17 80.2l28.53-16.47a8.11 8.11 0 004.06-7z" fill="#4285f4"/>
+                          </svg>
+                          <Text className={styles.cloudProviderLabel}>GCP</Text>
+                          <Badge size="small" appearance="tint" color="informative" className={styles.cloudProviderBadge}>Soon</Badge>
+                        </div>
+                      </Tooltip>
+                      <Tooltip content="Bientôt disponible" relationship="label">
+                        <div className={styles.cloudProviderCardDisabled}>
+                          <svg className={styles.cloudProviderLogo} viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M64.4 67.36a15.07 15.07 0 01-2.78.26H32.15A20.15 20.15 0 0132.5 28a20 20 0 011.92.1 16.44 16.44 0 0130.7 5.5A12.6 12.6 0 0176.95 46a12.44 12.44 0 01-3.74 8.88" fill="none" stroke="#f90" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+                            <path d="M47.5 56v20M40 69l7.5 7 7.5-7" fill="none" stroke="#f90" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
+                          </svg>
+                          <Text className={styles.cloudProviderLabel}>AWS</Text>
+                          <Badge size="small" appearance="tint" color="informative" className={styles.cloudProviderBadge}>Soon</Badge>
+                        </div>
+                      </Tooltip>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={styles.formSection}>
+                    <Button
                       size="small"
-                      value={destination.accountName}
-                      onChange={(_, data) => setDestination(prev => ({ ...prev, accountName: data.value }))}
-                      placeholder="mystorageaccount"
-                    />
-                  </Field>
-                  
-                  <Field label="Container" size="small" required>
-                    <Input
-                      size="small"
-                      value={destination.containerName}
-                      onChange={(_, data) => setDestination(prev => ({ ...prev, containerName: data.value }))}
-                      placeholder="backup-container"
-                    />
-                  </Field>
-                  
-                  <Field label="Path" size="small">
-                    <Input
-                      size="small"
-                      value={destination.path}
-                      onChange={(_, data) => setDestination(prev => ({ ...prev, path: data.value }))}
-                      placeholder="pra-backups/"
-                    />
-                  </Field>
-                  
-                  <Field label="Managed Identity" size="small">
-                    <Switch
-                      checked={destination.useManagedIdentity}
-                      onChange={(_, data) => setDestination(prev => ({ ...prev, useManagedIdentity: data.checked }))}
-                    />
-                  </Field>
-                </div>
+                      appearance="subtle"
+                      className={styles.backButton}
+                      onClick={() => setSelectedCloudProvider(null)}
+                    >
+                      ← Changer de cloud
+                    </Button>
+                    <Field label="Storage Account" size="small" required>
+                      <Input
+                        size="small"
+                        value={destination.accountName}
+                        onChange={(_, data) => setDestination(prev => ({ ...prev, accountName: data.value }))}
+                        placeholder="mystorageaccount"
+                      />
+                    </Field>
+                    
+                    <Field label="Container" size="small" required>
+                      <Input
+                        size="small"
+                        value={destination.containerName}
+                        onChange={(_, data) => setDestination(prev => ({ ...prev, containerName: data.value }))}
+                        placeholder="backup-container"
+                      />
+                    </Field>
+                    
+                    <Field label="Path" size="small">
+                      <Input
+                        size="small"
+                        value={destination.path}
+                        onChange={(_, data) => setDestination(prev => ({ ...prev, path: data.value }))}
+                        placeholder="pra-backups/"
+                      />
+                    </Field>
+                    
+                    <Field label="Managed Identity" size="small">
+                      <Switch
+                        checked={destination.useManagedIdentity}
+                        onChange={(_, data) => setDestination(prev => ({ ...prev, useManagedIdentity: data.checked }))}
+                      />
+                    </Field>
+                  </div>
+                )}
               </Card>
 
               {/* Actions */}
