@@ -69,6 +69,12 @@ npm run build
 # Create resource group
 az group create --name pra-zone-manager-rg --location westeurope
 
+# Create Static Web App for Frontend (served via iframe in Fabric)
+az staticwebapp create `
+  --name pra-zone-frontend `
+  --resource-group pra-zone-manager-rg `
+  --location westeurope
+
 # Create App Service for Backend (Node.js Express)
 az appservice plan create `
   --name pra-zone-backend-plan `
@@ -186,8 +192,9 @@ az role assignment create `
    - Go to entra.microsoft.com → Identity → Settings → Domain names → Add custom domain
    - Add TXT record to your DNS
 
-2. **Configure domain on your hosting (e.g. Azure App Service, CDN, or reverse proxy)**
-   - Point `pra.yourdomain.com` → your frontend hosting endpoint
+2. **Configure on Static Web App**
+   - Azure Portal → Static Web App → Custom domains → Add
+   - Add CNAME record: `pra.yourdomain.com` → `<app>.azurestaticapps.net`
    - This URL is referenced in the `WorkloadManifest.xml` as the `Frontend` endpoint
 
 ### Step 5: Update Workload Manifest
@@ -262,9 +269,9 @@ Compress-Archive -Path .\dist, .\package.json, .\package-lock.json, .\node_modul
 az webapp deploy --name pra-zone-backend --resource-group pra-zone-manager-rg --src-path backend.zip --type zip
 ```
 
-### Step 7: Build and Package Frontend (NuGet)
+### Step 7: Deploy Frontend to Static Web App
 
-The frontend is embedded in a NuGet package and uploaded to the Fabric admin portal. There is no separate web app deployment.
+The frontend is hosted on an Azure Static Web App. Fabric loads it via an iframe (the URL is configured in `WorkloadManifest.xml`).
 
 ```powershell
 # Build frontend with backend URL
@@ -272,14 +279,23 @@ cd Workload/Frontend
 echo "VITE_API_URL=https://pra-zone-backend.azurewebsites.net/api" > .env.production
 npm run build
 
-# Copy build output into the NuGet package directory
-Copy-Item -Path .\dist\* -Destination ..\..\build\package\Frontend\ -Recurse -Force
+# Create zip and upload to Azure Cloud Shell (click Upload icon in Cloud Shell toolbar)
+Compress-Archive -Path .\dist\* -DestinationPath frontend-dist.zip -Force
+
+# Then in Cloud Shell (PowerShell):
+cd ~
+rm -rf frontend-dist
+unzip frontend-dist.zip -d frontend-dist
+$TOKEN = az staticwebapp secrets list --name pra-zone-frontend --resource-group pra-zone-manager-rg --query "properties.apiKey" -o tsv
+npx @azure/static-web-apps-cli deploy ./frontend-dist --deployment-token $TOKEN --env production
 ```
 
-### Step 8: Build and Upload Workload Package
+### Step 8: Build and Upload Workload Package (NuGet)
+
+The NuGet package contains the workload manifest, item definitions, and assets. It tells Fabric where to load the frontend iframe from.
 
 ```powershell
-# Build NuGet package (frontend must be copied to build/package/Frontend/ first — see Step 7)
+# Build NuGet package (nuget.exe is included in the repo root)
 cd build/package
 ..\..\nuget.exe pack FredGis.PRAZoneManager.nuspec -OutputDirectory ..
 
@@ -289,7 +305,7 @@ cd build/package
 ```
 
 > 💡 **Version**: Increment the `<version>` in `FredGis.PRAZoneManager.nuspec` before each upload (e.g., `1.0.1` → `1.0.2`).
-> 💡 **Updates**: To redeploy only the frontend, repeat Steps 7 and 8 (rebuild, copy to package, repack, re-upload).
+> 💡 **Frontend updates**: To redeploy the frontend only, repeat Step 7. The NuGet only needs re-upload if the manifest or item definitions change.
 
 ### Step 9: Enable Workload in Fabric
 
@@ -314,7 +330,7 @@ graph TB
     end
     
     subgraph "PRA Zone Manager Workload"
-        Frontend[React Frontend<br/>Fabric NuGet Package<br/>Fluent UI v9]
+        Frontend[React Frontend<br/>Azure Static Web App<br/>Fluent UI v9]
         Backend[Node.js Express Backend<br/>Azure App Service]
     end
     
@@ -346,7 +362,7 @@ graph TB
 
 | Component | Technology | Role |
 |-----------|------------|------|
-| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, scheduling, dashboard. Packaged as NuGet and served by Fabric. |
+| **Frontend** | React + Fluent UI v9 + TypeScript | UI, OneLake browsing, notebook generation, deployment, scheduling, dashboard. Hosted on Azure Static Web App, loaded via iframe by Fabric. |
 | **Backend** | Node.js Express + TypeScript | API: jobs, schedules, executions, callbacks, dashboard stats, Fabric API scheduling |
 | **CosmosDB** | Azure CosmosDB NoSQL | Persistent storage: jobs, schedules, executions, audit log |
 | **OneLake** | Microsoft Fabric | Source data storage |
