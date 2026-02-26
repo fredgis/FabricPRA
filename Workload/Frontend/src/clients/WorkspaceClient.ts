@@ -68,20 +68,32 @@ export class WorkspaceClient extends FabricClient {
    * Create a notebook in a workspace
    * The notebook content should be base64 encoded .ipynb format
    */
-  async createNotebook(workspaceId: string, displayName: string, notebookContent: string): Promise<CreateItemResponse> {
-    // Convert Python code to notebook format - source must be array of lines
-    const sourceLines = notebookContent.split('\n').map(line => line + '\n');
-    
+  async createNotebook(workspaceId: string, displayName: string, notebookContent: string | { title: string; code: string }[]): Promise<CreateItemResponse> {
+    // Build cells array
+    let cells: any[];
+    if (typeof notebookContent === 'string') {
+      // Legacy: single string → single cell
+      const sourceLines = notebookContent.split('\n').map(line => line + '\n');
+      cells = [{
+        cell_type: 'code',
+        source: sourceLines,
+        metadata: {},
+        outputs: [],
+        execution_count: null
+      }];
+    } else {
+      // Multi-cell: array of { title, code }
+      cells = notebookContent.map((cell) => ({
+        cell_type: 'code',
+        source: cell.code.split('\n').map(line => line + '\n'),
+        metadata: { name: cell.title },
+        outputs: [],
+        execution_count: null
+      }));
+    }
+
     const notebook = {
-      cells: [
-        {
-          cell_type: 'code',
-          source: sourceLines,
-          metadata: {},
-          outputs: [],
-          execution_count: null
-        }
-      ],
+      cells,
       metadata: {
         kernelspec: {
           display_name: 'Python 3',

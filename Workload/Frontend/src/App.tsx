@@ -272,16 +272,22 @@ function App() {
   };
 
   // Generate notebook code for the backup job
-  const generateNotebookCode = (callbackParams?: {
+  const generateNotebookCells = (callbackParams?: {
     jobId: string;
     callbackToken: string;
     backendUrl: string;
-  }) => {
+  }): { title: string; code: string }[] => {
     const pathsList = selectedPaths.map(p => `    "${p}"`).join(',\n');
     const jobId = callbackParams?.jobId || '';
     const callbackToken = callbackParams?.callbackToken || '';
     const backendUrl = callbackParams?.backendUrl || '';
-    return `# PRA Zone Manager - Backup Job
+
+    const cells: { title: string; code: string }[] = [];
+
+    // Cell 1: Imports & Configuration
+    cells.push({
+      title: 'Imports & Configuration',
+      code: `# PRA Zone Manager - Backup Job
 # Auto-generated notebook for OneLake to Azure Storage copy
 
 import requests
@@ -305,8 +311,15 @@ JOB_ID = "${jobId}"
 CALLBACK_TOKEN = "${callbackToken}"
 BACKEND_URL = "${backendUrl}"
 
+print("✅ Configuration loaded")
+print(f"📂 Source paths: {len(SOURCE_PATHS)}")
+print(f"☁️ Destination: {DESTINATION['account_name']}/{DESTINATION['container_name']}")`,
+    });
 
-def _send_callback(endpoint, payload):
+    // Cell 2: Callback helper
+    cells.push({
+      title: 'Callback Helper',
+      code: `def _send_callback(endpoint, payload):
     """Send a status callback to the backend. Failures are logged but never block execution."""
     if not BACKEND_URL or not CALLBACK_TOKEN:
         return None
@@ -327,8 +340,13 @@ def _send_callback(endpoint, payload):
         print(f"⚠️ Callback '{endpoint}' failed (non-blocking): {_cb_err}")
         return None
 
+print("✅ Callback helper ready")`,
+    });
 
-# ── execution-start ───────────────────────────────────────────────────────────
+    // Cell 3: Start execution
+    cells.push({
+      title: 'Start Execution',
+      code: `# ── execution-start ───────────────────────────────────────────────────────────
 _execution_id = None
 _start_time = datetime.now()
 _start_result = _send_callback("execution-start", {
@@ -339,41 +357,69 @@ _start_result = _send_callback("execution-start", {
 if _start_result:
     _execution_id = _start_result.get("id")
 
-# Generate backup timestamp
 backup_timestamp = _start_time.strftime("%Y%m%d_%H%M%S")
 backup_folder = f"{DESTINATION['path']}{backup_timestamp}"
 
 print(f"🚀 Starting PRA backup job at {backup_timestamp}")
 print(f"📂 Source paths: {len(SOURCE_PATHS)}")
 print(f"☁️ Destination: {DESTINATION['account_name']}/{DESTINATION['container_name']}/{backup_folder}")
+print(f"🔑 Execution ID: {_execution_id}")`,
+    });
 
-try:
-    _files_count = 0
-    _total_size_bytes = 0
+    // Cell 4: Copy files
+    cells.push({
+      title: 'Copy Files from OneLake to Azure Storage',
+      code: `# ── Copy files ────────────────────────────────────────────────────────────────
+_files_count = 0
+_total_size_bytes = 0
+_errors = []
 
-    # Copy files from OneLake to Azure Storage
-    for source_path in SOURCE_PATHS:
-        print(f"📋 Processing: {source_path}")
+for source_path in SOURCE_PATHS:
+    print(f"📋 Processing: {source_path}")
 
-        parts = source_path.split('/')
-        workspace_id = parts[0] if len(parts) > 0 else None
-        item_id = parts[1] if len(parts) > 1 else None
-        relative_path = '/'.join(parts[2:]) if len(parts) > 2 else ''
+    parts = source_path.split('/')
+    workspace_id = parts[0] if len(parts) > 0 else None
+    item_id = parts[1] if len(parts) > 1 else None
+    relative_path = '/'.join(parts[2:]) if len(parts) > 2 else ''
 
-        onelake_path = f"abfss://{workspace_id}@onelake.dfs.fabric.microsoft.com/{item_id}/{relative_path}"
-        dest_path = f"abfss://{DESTINATION['container_name']}@{DESTINATION['account_name']}.dfs.core.windows.net/{backup_folder}/{item_id}/{relative_path}"
+    onelake_path = f"abfss://{workspace_id}@onelake.dfs.fabric.microsoft.com/{item_id}/{relative_path}"
+    dest_path = f"abfss://{DESTINATION['container_name']}@{DESTINATION['account_name']}.dfs.core.windows.net/{backup_folder}/{item_id}/{relative_path}"
 
-        try:
-            mssparkutils.fs.cp(onelake_path, dest_path, recurse=True)
-            _files_count += 1
-            print(f"  ✅ Copied to {dest_path}")
-        except Exception as e:
-            print(f"  ❌ Error: {e}")
+    try:
+        mssparkutils.fs.cp(onelake_path, dest_path, recurse=True)
+        _files_count += 1
+        print(f"  ✅ Copied to {dest_path}")
+    except Exception as e:
+        _errors.append(str(e))
+        print(f"  ❌ Error: {e}")
 
-    # ── execution-end ─────────────────────────────────────────────────────────
-    _end_time = datetime.now()
-    _duration_seconds = int((_end_time - _start_time).total_seconds())
-    print(f"\\n✅ Backup job completed!")
+print(f"\\n📊 Copied {_files_count}/{len(SOURCE_PATHS)} paths")
+if _errors:
+    print(f"⚠️ {len(_errors)} error(s) occurred")`,
+    });
+
+    // Cell 5: Report completion
+    cells.push({
+      title: 'Report Completion',
+      code: `# ── execution-end / execution-error ──────────────────────────────────────────
+_end_time = datetime.now()
+_duration_seconds = int((_end_time - _start_time).total_seconds())
+
+if _errors and _files_count == 0:
+    # All failed
+    print(f"\\n❌ Backup job failed after {_duration_seconds}s")
+    if _execution_id:
+        _send_callback("execution-error", {
+            "executionId": _execution_id,
+            "jobId": JOB_ID,
+            "status": "failed",
+            "timestamp": _end_time.isoformat(),
+            "error": f"{len(_errors)} copy operations failed: {_errors[0]}",
+        })
+else:
+    # At least partial success
+    print(f"\\n✅ Backup job completed in {_duration_seconds}s!")
+    print(f"📊 Files copied: {_files_count}")
     if _execution_id:
         _send_callback("execution-end", {
             "executionId": _execution_id,
@@ -385,21 +431,19 @@ try:
                 "totalSizeBytes": _total_size_bytes,
                 "durationSeconds": _duration_seconds,
             },
-        })
+        })`,
+    });
 
-except Exception as _job_err:
-    # ── execution-error ───────────────────────────────────────────────────────
-    print(f"\\n❌ Backup job failed: {_job_err}")
-    if _execution_id:
-        _send_callback("execution-error", {
-            "executionId": _execution_id,
-            "jobId": JOB_ID,
-            "status": "failed",
-            "timestamp": datetime.now().isoformat(),
-            "error": str(_job_err),
-        })
-    raise
-`;
+    return cells;
+  };
+
+  // Flat code for preview display
+  const generateNotebookCode = (callbackParams?: {
+    jobId: string;
+    callbackToken: string;
+    backendUrl: string;
+  }) => {
+    return generateNotebookCells(callbackParams).map(c => c.code).join('\n\n');
   };
 
   const handleGenerate = () => {
@@ -459,9 +503,9 @@ except Exception as _job_err:
         console.warn('Could not register backend job — notebook will run without callbacks:', jobErr);
       }
 
-      const notebookContent = generateNotebookCode(callbackParams);
+      const notebookCells = generateNotebookCells(callbackParams);
       console.log(`🚀 Deploying notebook ${notebookName} to workspace ${workspaceId}`);
-      const result = await workspaceClient.createNotebook(workspaceId, notebookName, notebookContent);
+      const result = await workspaceClient.createNotebook(workspaceId, notebookName, notebookCells);
       console.log('✅ Deploy result:', result);
       
       // Handle async creation (202 Accepted)
@@ -525,8 +569,8 @@ except Exception as _job_err:
           console.warn('Could not register backend job — notebook will run without callbacks:', jobErr);
         }
 
-        const notebookContent = generateNotebookCode(callbackParams);
-        await workspaceClient.createNotebook(workspaceId, notebookName, notebookContent);
+        const notebookCells = generateNotebookCells(callbackParams);
+        await workspaceClient.createNotebook(workspaceId, notebookName, notebookCells);
       } catch (err: any) {
         console.error('Deploy failed:', err);
         // Continue even if deploy fails
@@ -759,19 +803,26 @@ except Exception as _job_err:
                       </Button>
                     </div>
                     <div className={styles.notebookPreview}>
-                      <Highlight theme={themes.vsLight} code={generateNotebookCode()} language="python">
-                        {({ style, tokens: codeTokens, getLineProps, getTokenProps }) => (
-                          <pre style={{ ...style, margin: 0, background: 'transparent', fontSize: '11px', lineHeight: '1.5' }}>
-                            {codeTokens.map((line, i) => (
-                              <div key={i} {...getLineProps({ line })}>
-                                {line.map((token, key) => (
-                                  <span key={key} {...getTokenProps({ token })} />
+                      {generateNotebookCells().map((cell, cellIdx) => (
+                        <div key={cellIdx} style={{ marginBottom: '16px', border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: '4px' }}>
+                          <div style={{ padding: '4px 8px', backgroundColor: tokens.colorNeutralBackground4, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, fontSize: '11px', color: tokens.colorNeutralForeground3 }}>
+                            Cell {cellIdx + 1}: {cell.title}
+                          </div>
+                          <Highlight theme={themes.vsLight} code={cell.code} language="python">
+                            {({ style, tokens: codeTokens, getLineProps, getTokenProps }) => (
+                              <pre style={{ ...style, margin: 0, padding: '8px', background: 'transparent', fontSize: '11px', lineHeight: '1.5' }}>
+                                {codeTokens.map((line, i) => (
+                                  <div key={i} {...getLineProps({ line })}>
+                                    {line.map((token, key) => (
+                                      <span key={key} {...getTokenProps({ token })} />
+                                    ))}
+                                  </div>
                                 ))}
-                              </div>
-                            ))}
-                          </pre>
-                        )}
-                      </Highlight>
+                              </pre>
+                            )}
+                          </Highlight>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ) : (
