@@ -29,7 +29,7 @@ export interface CreateItemResponse {
  */
 export class WorkspaceClient extends FabricClient {
   constructor(workloadClient: WorkloadClientAPI) {
-    super(workloadClient, 'https://api.fabric.microsoft.com/Workspace.Read.All https://api.fabric.microsoft.com/Item.ReadWrite.All https://api.fabric.microsoft.com/Notebook.ReadWrite.All');
+    super(workloadClient, 'https://api.fabric.microsoft.com/Workspace.Read.All https://api.fabric.microsoft.com/Item.ReadWrite.All https://api.fabric.microsoft.com/Notebook.ReadWrite.All https://api.fabric.microsoft.com/Item.Execute.All');
   }
 
   /**

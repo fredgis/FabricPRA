@@ -183,6 +183,7 @@ az role assignment create `
      - `Workspace.Read.All`
      - `Item.Read.All`
      - `Item.ReadWrite.All`
+     - `Item.Execute.All`
    - Grant admin consent
 
 ### Step 4: Configure Custom Domain

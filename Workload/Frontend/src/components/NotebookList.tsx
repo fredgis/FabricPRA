@@ -479,7 +479,7 @@ const NotebookRow: React.FC<NotebookRowProps> = ({ notebook, workspaceId, worksp
         >
           {scheduleCount} schedule{scheduleCount !== 1 ? 's' : ''}
         </Badge>
-        {notebook.linkedJob && (
+        {notebook.linkedJob && notebook.linkedJob.status !== 'pending' && notebook.linkedJob.status !== 'created' && (
           <Badge
             appearance="tint"
             color={notebook.linkedJob.status === 'completed' ? 'success' : notebook.linkedJob.status === 'failed' ? 'danger' : 'informative'}
