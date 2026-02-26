@@ -129,15 +129,44 @@ export class WorkspaceClient extends FabricClient {
     };
 
     console.log(`Creating notebook ${displayName} in workspace ${workspaceId}`);
-    console.log('Payload:', JSON.stringify(payload, null, 2));
     
     const result = await this.post<CreateItemResponse>(`/workspaces/${workspaceId}/items`, payload);
     console.log('Create result:', result);
     
-    // If we got a location URL, poll for completion
-    if ((result as any).location) {
-      console.log('Operation location:', (result as any).location);
-      // Could poll this URL to check status
+    // If we got a 202 Accepted, poll the Location URL until the item is ready
+    if ((result as any).status === 'accepted' && (result as any).location) {
+      const locationUrl = (result as any).location as string;
+      console.log('Operation location:', locationUrl);
+      // Poll for up to 30 seconds
+      for (let i = 0; i < 15; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        try {
+          const token = await this.getAccessToken();
+          const pollResponse = await fetch(locationUrl, {
+            method: 'GET',
+            headers: { 'Authorization': `Bearer ${token.token}` }
+          });
+          if (pollResponse.status === 200) {
+            const item = await pollResponse.json();
+            console.log('Notebook created:', item);
+            return item as CreateItemResponse;
+          }
+          if (pollResponse.status === 202) {
+            console.log('Still creating notebook, waiting...');
+            continue;
+          }
+        } catch (pollErr) {
+          console.warn('Poll error:', pollErr);
+        }
+      }
+      // Fallback: try to find the notebook by name
+      try {
+        const items = await this.getWorkspaceItems(workspaceId, 'Notebook');
+        const found = items.find(i => i.displayName === displayName);
+        if (found) {
+          return found as unknown as CreateItemResponse;
+        }
+      } catch { /* ignore */ }
     }
     
     return result;

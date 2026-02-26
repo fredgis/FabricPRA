@@ -817,14 +817,21 @@ else:
                   </div>
                 ) : (
                   <div className={styles.formSection}>
-                    <Button
-                      size="small"
-                      appearance="subtle"
-                      className={styles.backButton}
-                      onClick={() => setSelectedCloudProvider(null)}
-                    >
-                      ← Change cloud
-                    </Button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS }}>
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        className={styles.backButton}
+                        onClick={() => setSelectedCloudProvider(null)}
+                      >
+                        ← Change cloud
+                      </Button>
+                      <svg style={{ width: '20px', height: '20px' }} viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M33.34 8.3h22.73L32.8 83.19a4.73 4.73 0 01-4.47 3.15H12.28a4.73 4.73 0 01-4.47-6.3L29.07 11.46A4.73 4.73 0 0133.34 8.3z" fill="#0669bc"/>
+                        <path d="M33.34 8.3a4.69 4.69 0 00-4.42 3.26L7.86 79.94a4.73 4.73 0 004.42 6.4h16.37a4.87 4.87 0 004.12-3.15L39.72 64l15.53 14.5a4.77 4.77 0 003.1 1.15h18.55L64.07 46.47 41.37 8.3z" fill="#3ccbf4"/>
+                      </svg>
+                      <Text size={200} weight="semibold" style={{ color: tokens.colorBrandForeground1 }}>Azure Storage</Text>
+                    </div>
                     <Field label="Storage Account" size="small" required>
                       <Input
                         size="small"
@@ -933,7 +940,7 @@ else:
                   }
                 />
                 {showNotebookPreview && selectedPaths.length > 0 ? (
-                  <div style={{ padding: tokens.spacingVerticalXS }}>
+                  <div style={{ padding: tokens.spacingVerticalXS, display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', minHeight: 0 }}>
                     <div className={styles.previewHeader}>
                       <Text size={100} style={{ color: tokens.colorNeutralForeground3 }}>
                         PRA_backup.py
