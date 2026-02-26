@@ -458,6 +458,8 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
   const [error, setError] = useState<string | null>(null);
 
   const loadSchedules = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const data = await apiService.getSchedules(workspaceId);
       setSchedules(jobId ? data.filter(s => s.jobId === jobId) : data);
@@ -508,38 +510,38 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
         <div className={styles.empty}>
           <CalendarRegular style={{ fontSize: '32px', marginBottom: '8px', opacity: 0.3 }} />
           <Text block size={200}>No schedules yet</Text>
-          <Text size={100}>Create a schedule to automate this notebook</Text>
+          <Text size={200}>Create a schedule to automate this notebook</Text>
         </div>
       ) : (
         schedules.map(schedule => (
           <div key={schedule.id} className={styles.item}>
             <div className={styles.itemLeft}>
-              <Text size={200} weight="semibold">
+              <Text size={300} weight="semibold">
                 <span
                   className={styles.statusDot}
                   style={{ backgroundColor: getStatusColor(schedule) }}
                 />
                 {schedule.description || `Schedule ${schedule.id.substring(0, 8)}`}
               </Text>
-              <Text size={100} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
+              <Text size={200} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
                 workspace: {schedule.workspaceId}
               </Text>
-              <Text size={100} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
+              <Text size={200} style={{ color: tokens.colorNeutralForeground3, fontFamily: 'monospace' }}>
                 {schedule.cronExpression}
               </Text>
               {schedule.nextRunAt && (
-                <Text size={100} style={{ color: tokens.colorNeutralForeground2 }}>
+                <Text size={200} style={{ color: tokens.colorNeutralForeground2 }}>
                   Next: {new Date(schedule.nextRunAt).toLocaleString()}
                 </Text>
               )}
               {schedule.lastRunAt && (
-                <Text size={100} style={{ color: tokens.colorNeutralForeground3 }}>
+                <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>
                   Last: {new Date(schedule.lastRunAt).toLocaleString()}
                 </Text>
               )}
             </div>
             <div className={styles.itemRight}>
-              <Text size={100} style={{ color: schedule.enabled ? tokens.colorPaletteGreenForeground2 : tokens.colorNeutralForeground3 }}>
+              <Text size={200} style={{ color: schedule.enabled ? tokens.colorPaletteGreenForeground2 : tokens.colorNeutralForeground3 }}>
                 {schedule.enabled ? '● Active' : '○ Paused'}
               </Text>
               <Button

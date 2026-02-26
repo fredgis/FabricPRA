@@ -294,14 +294,14 @@ export const JobList: React.FC = () => {
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  <Text style={{ fontSize: tokens.fontSizeBase200 }}>
+                  <Text style={{ fontSize: tokens.fontSizeBase300 }}>
                     {exec.workspaceId ?? '—'}
                   </Text>
                 </TableCell>
                 <TableCell>{new Date(exec.startedAt).toLocaleString()}</TableCell>
                 <TableCell>{formatDuration(exec.durationMs)}</TableCell>
                 <TableCell>
-                  <Text style={{ fontFamily: 'monospace', fontSize: tokens.fontSizeBase200 }}>
+                  <Text style={{ fontFamily: 'monospace', fontSize: tokens.fontSizeBase300 }}>
                     {exec.jobId.substring(0, 8)}
                   </Text>
                 </TableCell>
