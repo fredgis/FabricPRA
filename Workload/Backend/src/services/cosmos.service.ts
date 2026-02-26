@@ -1,4 +1,4 @@
-import { CosmosClient, Database, Container, CosmosClientOptions } from '@azure/cosmos';
+import { CosmosClient, Database, Container } from '@azure/cosmos';
 import { DefaultAzureCredential } from '@azure/identity';
 import { CopyJob, Schedule, Execution, AuditEntry } from '../types';
 import { logger } from './logger';
@@ -24,18 +24,9 @@ export class CosmosDbService {
       throw new Error('COSMOS_ENDPOINT environment variable is required');
     }
 
-    const key = process.env.COSMOS_KEY;
-    let options: CosmosClientOptions;
-
-    if (key) {
-      options = { endpoint, key };
-    } else {
-      // Use Managed Identity when no key is provided
-      const credential = new DefaultAzureCredential();
-      options = { endpoint, aadCredentials: credential };
-    }
-
-    this.client = new CosmosClient(options);
+    // Always use Managed Identity (DefaultAzureCredential)
+    const credential = new DefaultAzureCredential();
+    this.client = new CosmosClient({ endpoint, aadCredentials: credential });
   }
 
   private async initialize(): Promise<void> {

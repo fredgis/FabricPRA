@@ -104,16 +104,19 @@ az webapp identity assign --name pra-zone-backend --resource-group pra-zone-mana
 $PRINCIPAL_ID = az webapp identity show --name pra-zone-backend --resource-group pra-zone-manager-rg --query principalId -o tsv
 $COSMOS_ID = az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query id -o tsv
 
-# Assign CosmosDB Data Contributor role to the App Service
+# Assign CosmosDB Data Contributor role (data read/write)
 az cosmosdb sql role assignment create `
   --account-name pra-zone-cosmos `
   --resource-group pra-zone-manager-rg `
   --role-definition-name "Cosmos DB Built-in Data Contributor" `
   --principal-id $PRINCIPAL_ID `
   --scope $COSMOS_ID
+
+# Assign ARM Contributor role (required for createIfNotExists on database/containers)
+az role assignment create --assignee $PRINCIPAL_ID --role "Contributor" --scope $COSMOS_ID
 ```
 
-> 💡 **Note**: The database `pra-workload` and containers (`jobs`, `schedules`, `executions`, `audit-log`) are created automatically on first startup via `createIfNotExists`. The backend uses `DefaultAzureCredential` (Managed Identity) — no CosmosDB key needed.
+> 💡 **Note**: The database `pra-workload` and containers (`jobs`, `schedules`, `executions`, `audit-log`) are created automatically on first startup via `createIfNotExists`. The backend uses `DefaultAzureCredential` (Managed Identity) — no CosmosDB key needed. The ARM Contributor role can be removed after the first successful startup once containers are created.
 
 ### Step 3: Configure Microsoft Entra ID Application
 
