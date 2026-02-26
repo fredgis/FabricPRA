@@ -234,41 +234,49 @@ export class WorkspaceClient extends FabricClient {
       cronExpression?: string;
     }
   ): Promise<string> {
-    const startDateTime = new Date().toISOString().slice(0, 19);
-    let recurrencePattern: Record<string, unknown>;
+    const now = new Date();
+    const startDateTime = now.toISOString().slice(0, 19);
+    
+    // Build time string (HH:mm)
+    const hour = config.timeHour ?? now.getHours();
+    const minute = config.timeMinute ?? 0;
+    const timeStr = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+    let configuration: Record<string, unknown>;
 
     if (config.type === 'daily') {
-      recurrencePattern = { type: 'Daily', interval: 1 };
+      configuration = {
+        type: 'Daily',
+        startDateTime,
+        localTimeZoneId: 'UTC',
+        times: [timeStr],
+      };
     } else if (config.type === 'weekly') {
-      recurrencePattern = {
+      const days = config.daysOfWeek ?? ['Monday'];
+      configuration = {
         type: 'Weekly',
-        interval: 1,
-        daysOfWeek: config.daysOfWeek ?? ['Monday'],
+        startDateTime,
+        localTimeZoneId: 'UTC',
+        times: [timeStr],
+        daysOfWeek: days,
       };
     } else {
-      // cron → map to Daily as fallback (Fabric doesn't support raw cron)
-      recurrencePattern = { type: 'Daily', interval: 1 };
-    }
-
-    // Build time-based startDateTime if hour/minute provided
-    let scheduleStart = startDateTime;
-    if (config.timeHour !== undefined && config.timeMinute !== undefined) {
-      const now = new Date();
-      now.setHours(config.timeHour, config.timeMinute, 0, 0);
-      if (now <= new Date()) now.setDate(now.getDate() + 1);
-      scheduleStart = now.toISOString().slice(0, 19);
+      // cron → use Cron type with interval in minutes (default 1440 = daily)
+      const interval = 1440; // daily fallback
+      configuration = {
+        type: 'Cron',
+        startDateTime,
+        localTimeZoneId: 'UTC',
+        interval,
+      };
     }
 
     const payload = {
       enabled: config.enabled ?? true,
-      configuration: {
-        startDateTime: scheduleStart,
-        localTimeZoneId: 'UTC',
-        recurrencePattern,
-      },
+      configuration,
     };
 
-    const endpoint = `/workspaces/${workspaceId}/items/${notebookItemId}/schedules`;
+    const endpoint = `/workspaces/${workspaceId}/items/${notebookItemId}/jobs/RunNotebook/schedules`;
     console.log(`Creating Fabric schedule for notebook ${notebookItemId}`, payload);
     const result = await this.post<{ id: string }>(endpoint, payload);
     console.log('Fabric schedule created:', result);

@@ -5,19 +5,6 @@ import { logger } from './logger';
 const FABRIC_API_BASE_URL = process.env.FABRIC_API_BASE_URL || 'https://api.fabric.microsoft.com/v1';
 const FABRIC_SCOPE = 'https://api.fabric.microsoft.com/.default';
 
-// ── Days of week mapping ─────────────────────────────────────────────────────
-
-const DOW_MAP: Record<string, string> = {
-  '0': 'Sunday',
-  '1': 'Monday',
-  '2': 'Tuesday',
-  '3': 'Wednesday',
-  '4': 'Thursday',
-  '5': 'Friday',
-  '6': 'Saturday',
-  '7': 'Sunday',
-};
-
 // ── Error class ──────────────────────────────────────────────────────────────
 
 export class FabricApiError extends Error {
@@ -31,19 +18,34 @@ export class FabricApiError extends Error {
 }
 
 // ── Fabric schedule payload types ────────────────────────────────────────────
+// See https://learn.microsoft.com/en-us/rest/api/fabric/core/job-scheduler/create-item-schedule
 
-interface FabricRecurrencePattern {
-  type: 'Daily' | 'Weekly';
-  interval: number;
-  daysOfWeek?: string[];
-}
-
-interface FabricScheduleConfiguration {
+interface FabricDailyConfig {
+  type: 'Daily';
   startDateTime: string;
   endDateTime?: string;
   localTimeZoneId: string;
-  recurrencePattern: FabricRecurrencePattern;
+  times: string[]; // ["10:00", "14:30"]
 }
+
+interface FabricWeeklyConfig {
+  type: 'Weekly';
+  startDateTime: string;
+  endDateTime?: string;
+  localTimeZoneId: string;
+  times: string[];
+  daysOfWeek: string[]; // ["Monday", "Wednesday"]
+}
+
+interface FabricCronConfig {
+  type: 'Cron';
+  startDateTime: string;
+  endDateTime?: string;
+  localTimeZoneId: string;
+  interval: number; // minutes (1–5270400)
+}
+
+type FabricScheduleConfiguration = FabricDailyConfig | FabricWeeklyConfig | FabricCronConfig;
 
 interface FabricSchedulePayload {
   configuration: FabricScheduleConfiguration;
@@ -159,75 +161,64 @@ export class FabricApiService {
     const startDateTime = recurrence.startDateTime ?? new Date().toISOString().slice(0, 19);
     const endDateTime = recurrence.endDateTime;
 
-    let pattern: FabricRecurrencePattern;
+    // Extract time from startDateTime or cron, default to "09:00"
+    const timeStr = this.extractTimeStr(recurrence);
+
+    let configuration: FabricScheduleConfiguration;
 
     if (recurrence.type === 'daily') {
-      pattern = {
+      configuration = {
         type: 'Daily',
-        interval: recurrence.interval ?? 1,
+        startDateTime,
+        localTimeZoneId,
+        times: [timeStr],
       };
+      if (endDateTime) configuration.endDateTime = endDateTime;
     } else if (recurrence.type === 'weekly') {
-      pattern = {
+      configuration = {
         type: 'Weekly',
-        interval: recurrence.interval ?? 1,
+        startDateTime,
+        localTimeZoneId,
+        times: [timeStr],
         daysOfWeek: recurrence.daysOfWeek ?? ['Monday'],
       };
+      if (endDateTime) configuration.endDateTime = endDateTime;
     } else {
-      // 'cron' — parse the expression and map to the closest Fabric type
-      pattern = this.parseCronToFabricPattern(recurrence.cronExpression ?? '0 9 * * *');
-    }
-
-    const configuration: FabricScheduleConfiguration = {
-      startDateTime,
-      localTimeZoneId,
-      recurrencePattern: pattern,
-    };
-    if (endDateTime) {
-      configuration.endDateTime = endDateTime;
+      // 'cron' — use Cron type with interval in minutes
+      const interval = recurrence.interval ?? 1440; // default daily
+      configuration = {
+        type: 'Cron',
+        startDateTime,
+        localTimeZoneId,
+        interval,
+      };
+      if (endDateTime) configuration.endDateTime = endDateTime;
     }
 
     return { configuration, enabled };
   }
 
   /**
-   * Parses a standard 5-field cron expression and returns the closest Fabric
-   * recurrence pattern.
-   *
-   * Supported patterns:
-   *   `MIN HOUR * * *`          → Daily (at that hour:min)
-   *   `MIN HOUR * * DOW`        → Weekly (on that day)
-   *   `MIN HOUR * * DOW1,DOW2`  → Weekly (on multiple days)
-   *
-   * All other patterns default to Daily with interval 1.
+   * Extracts a time string ("HH:mm") from recurrence config or cron expression.
    */
-  parseCronToFabricPattern(cronExpression: string): FabricRecurrencePattern {
-    const parts = cronExpression.trim().split(/\s+/);
-    if (parts.length !== 5) {
-      logger.warn(`Unsupported cron expression "${cronExpression}", defaulting to Daily`);
-      return { type: 'Daily', interval: 1 };
+  private extractTimeStr(recurrence: RecurrenceConfig): string {
+    // If startDateTime contains a time part, use it
+    if (recurrence.startDateTime && recurrence.startDateTime.includes('T')) {
+      const timePart = recurrence.startDateTime.split('T')[1];
+      if (timePart) return timePart.slice(0, 5);
     }
-
-    const [, , dayOfMonth, month, dayOfWeek] = parts;
-
-    const isEveryDay = dayOfMonth === '*' && month === '*';
-    const isSpecificDow = dayOfWeek !== '*' && dayOfWeek !== '?';
-
-    if (isEveryDay && isSpecificDow) {
-      // Weekly schedule
-      const days = dayOfWeek
-        .split(',')
-        .map((d) => DOW_MAP[d.trim()])
-        .filter(Boolean);
-
-      return {
-        type: 'Weekly',
-        interval: 1,
-        daysOfWeek: days.length > 0 ? days : ['Monday'],
-      };
+    // Try to parse from cron expression
+    if (recurrence.cronExpression) {
+      const parts = recurrence.cronExpression.trim().split(/\s+/);
+      if (parts.length >= 2) {
+        const min = parseInt(parts[0], 10);
+        const hour = parseInt(parts[1], 10);
+        if (!isNaN(min) && !isNaN(hour)) {
+          return `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+        }
+      }
     }
-
-    // Default: Daily
-    return { type: 'Daily', interval: 1 };
+    return '09:00';
   }
 
   // ── Fabric API methods ────────────────────────────────────────────────────
@@ -243,8 +234,7 @@ export class FabricApiService {
     enabled = true,
   ): Promise<string> {
     const payload = this.mapRecurrenceToFabric(recurrence, enabled);
-    const path = `/workspaces/${workspaceId}/items/${itemId}/schedules`;
-    logger.info(`Creating Fabric schedule for item ${itemId} in workspace ${workspaceId}`);
+    const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules`;
 
     const result = await this.request<FabricCreateScheduleResponse>('POST', path, payload);
     logger.info(`Fabric schedule created: ${result.id}`);
@@ -261,7 +251,7 @@ export class FabricApiService {
     recurrence?: Partial<RecurrenceConfig>,
     enabled?: boolean,
   ): Promise<void> {
-    const path = `/workspaces/${workspaceId}/items/${itemId}/schedules/${fabricScheduleId}`;
+    const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules/${fabricScheduleId}`;
     const payload: Partial<FabricSchedulePayload> = {};
 
     if (recurrence && Object.keys(recurrence).length > 0) {
@@ -288,8 +278,7 @@ export class FabricApiService {
     itemId: string,
     fabricScheduleId: string,
   ): Promise<void> {
-    const path = `/workspaces/${workspaceId}/items/${itemId}/schedules/${fabricScheduleId}`;
-    logger.info(`Deleting Fabric schedule ${fabricScheduleId} for item ${itemId}`);
+    const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules/${fabricScheduleId}`;
     await this.request<void>('DELETE', path);
     logger.info(`Fabric schedule ${fabricScheduleId} deleted`);
   }
@@ -335,8 +324,7 @@ export class FabricApiService {
    * Lists the Fabric schedules associated with a specific item.
    */
   async listItemSchedules(workspaceId: string, itemId: string): Promise<FabricSchedule[]> {
-    const path = `/workspaces/${workspaceId}/items/${itemId}/schedules`;
-    logger.info(`Listing schedules for item ${itemId} in workspace ${workspaceId}`);
+    const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules`;
     const result = await this.request<{ value: FabricSchedule[] }>('GET', path);
     return result.value ?? [];
   }
