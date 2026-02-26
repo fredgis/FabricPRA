@@ -428,11 +428,27 @@ print(f"🔑 Execution ID: {_execution_id}")`,
     cells.push({
       title: 'Copy Files from OneLake to Azure Storage',
       code: `# ── Copy files ────────────────────────────────────────────────────────────────
+# Internal Lakehouse paths that cannot be copied (metadata, system files)
+_SKIP_PATTERNS = ["System/", "_delta_log/", ".parquet.crc", "_SUCCESS"]
+
+def _should_skip(path):
+    """Returns True if the path is an internal/system path that should not be copied."""
+    for pattern in _SKIP_PATTERNS:
+        if pattern in path:
+            return True
+    return False
+
 _files_count = 0
+_skipped_count = 0
 _total_size_bytes = 0
 _errors = []
 
 for source_path in SOURCE_PATHS:
+    if _should_skip(source_path):
+        print(f"⏭️ Skipping internal path: {source_path}")
+        _skipped_count += 1
+        continue
+
     print(f"📋 Processing: {source_path}")
 
     parts = source_path.split('/')
@@ -448,10 +464,16 @@ for source_path in SOURCE_PATHS:
         _files_count += 1
         print(f"  ✅ Copied to {dest_path}")
     except Exception as e:
-        _errors.append(str(e))
-        print(f"  ❌ Error: {e}")
+        error_msg = str(e)
+        # Skip errors on system/metadata files that appear during recursive copy
+        if "System/metadata" in error_msg or "virtualization" in error_msg:
+            print(f"  ⏭️ Skipped system file (non-blocking): {error_msg[:120]}")
+            _skipped_count += 1
+        else:
+            _errors.append(error_msg)
+            print(f"  ❌ Error: {e}")
 
-print(f"\\n📊 Copied {_files_count}/{len(SOURCE_PATHS)} paths")
+print(f"\\n📊 Copied {_files_count}/{len(SOURCE_PATHS)} paths ({_skipped_count} skipped)")
 if _errors:
     print(f"⚠️ {len(_errors)} error(s) occurred")`,
     });
@@ -472,12 +494,12 @@ if _errors and _files_count == 0:
             "jobId": JOB_ID,
             "status": "failed",
             "timestamp": _end_time.isoformat(),
-            "error": f"{len(_errors)} copy operations failed: {_errors[0]}",
+            "error": f"{len(_errors)} copy operations failed: {_errors[0][:200]}",
         })
 else:
     # At least partial success
     print(f"\\n✅ Backup job completed in {_duration_seconds}s!")
-    print(f"📊 Files copied: {_files_count}")
+    print(f"📊 Files copied: {_files_count}, skipped: {_skipped_count}, errors: {len(_errors)}")
     if _execution_id:
         _send_callback("execution-end", {
             "executionId": _execution_id,
