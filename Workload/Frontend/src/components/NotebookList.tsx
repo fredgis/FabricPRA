@@ -29,6 +29,7 @@ import {
 } from '@fluentui/react-icons';
 import { NotebookWithSchedules, FabricSchedule, RecurrenceConfig, RecurrenceType } from '../types';
 import { apiService } from '../services/api';
+import { WorkspaceClient } from '../clients/WorkspaceClient';
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
@@ -390,11 +391,12 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
 interface NotebookRowProps {
   notebook: NotebookWithSchedules;
   workspaceId: string;
+  workspaceClient?: WorkspaceClient;
   onRefresh: () => void;
   onToast: (msg: string, intent: 'success' | 'error') => void;
 }
 
-const NotebookRow: React.FC<NotebookRowProps> = ({ notebook, workspaceId, onRefresh, onToast }) => {
+const NotebookRow: React.FC<NotebookRowProps> = ({ notebook, workspaceId, workspaceClient, onRefresh, onToast }) => {
   const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -406,12 +408,16 @@ const NotebookRow: React.FC<NotebookRowProps> = ({ notebook, workspaceId, onRefr
   const scheduleCount = notebook.fabricSchedules.length;
 
   const handleRunNow = async () => {
+    if (!workspaceClient) {
+      onToast('Workload client not available', 'error');
+      return;
+    }
     setRunning(true);
     try {
-      await apiService.triggerNotebook(workspaceId, notebook.notebookId);
+      await workspaceClient.runNotebook(workspaceId, notebook.notebookId);
       onToast(`Run triggered for "${notebook.displayName}"`, 'success');
     } catch (err: any) {
-      onToast(err?.response?.data?.error ?? err?.message ?? 'Failed to trigger run', 'error');
+      onToast(err?.message ?? 'Failed to trigger run', 'error');
     } finally {
       setRunning(false);
     }
@@ -551,9 +557,10 @@ const NotebookRow: React.FC<NotebookRowProps> = ({ notebook, workspaceId, onRefr
 
 interface NotebookListProps {
   workspaceId?: string;
+  workspaceClient?: WorkspaceClient;
 }
 
-export const NotebookList: React.FC<NotebookListProps> = ({ workspaceId }) => {
+export const NotebookList: React.FC<NotebookListProps> = ({ workspaceId, workspaceClient }) => {
   const styles = useStyles();
   const [notebooks, setNotebooks] = useState<NotebookWithSchedules[]>([]);
   const [loading, setLoading] = useState(false);
@@ -570,14 +577,47 @@ export const NotebookList: React.FC<NotebookListProps> = ({ workspaceId }) => {
     setLoading(true);
     setError(null);
     try {
-      const { notebooks: data } = await apiService.getNotebooks(workspaceId);
-      setNotebooks(data);
+      // Fetch notebooks directly from Fabric API (user is authenticated)
+      let fabricNotebooks: NotebookWithSchedules[] = [];
+      if (workspaceClient) {
+        const items = await workspaceClient.getWorkspaceItems(workspaceId, 'Notebook');
+        fabricNotebooks = items.map(item => ({
+          notebookId: item.id,
+          displayName: item.displayName,
+          fabricSchedules: [],
+        }));
+      }
+
+      // Enrich with backend data (linked jobs, stored schedules) if available
+      try {
+        const { notebooks: backendNotebooks } = await apiService.getNotebooks(workspaceId);
+        const backendMap = new Map(backendNotebooks.map(n => [n.notebookId, n]));
+
+        for (const notebook of fabricNotebooks) {
+          const backendData = backendMap.get(notebook.notebookId);
+          if (backendData) {
+            notebook.linkedJob = backendData.linkedJob;
+            notebook.fabricSchedules = backendData.fabricSchedules;
+          }
+        }
+      } catch {
+        // Backend enrichment failed — still show notebooks from Fabric
+        console.warn('Could not enrich notebooks from backend');
+      }
+
+      setNotebooks(fabricNotebooks);
     } catch (err: any) {
-      setError(err?.response?.data?.error ?? err?.message ?? 'Failed to load notebooks');
+      // If Fabric API fails, fall back to backend-only
+      try {
+        const { notebooks: backendNotebooks } = await apiService.getNotebooks(workspaceId);
+        setNotebooks(backendNotebooks);
+      } catch (backendErr: any) {
+        setError(err?.message ?? 'Failed to load notebooks');
+      }
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [workspaceId, workspaceClient]);
 
   useEffect(() => {
     load();
@@ -633,6 +673,7 @@ export const NotebookList: React.FC<NotebookListProps> = ({ workspaceId }) => {
             key={notebook.notebookId}
             notebook={notebook}
             workspaceId={workspaceId}
+            workspaceClient={workspaceClient}
             onRefresh={load}
             onToast={showToast}
           />

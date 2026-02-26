@@ -1040,7 +1040,7 @@ else:
                 </Text>
               }
             />
-            <NotebookList workspaceId={getCurrentWorkspaceId() ?? undefined} />
+            <NotebookList workspaceId={getCurrentWorkspaceId() ?? undefined} workspaceClient={workspaceClient ?? undefined} />
           </Card>
         )}
 
