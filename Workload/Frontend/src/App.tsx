@@ -567,11 +567,28 @@ else:
       console.log('✅ Deploy result:', result);
       
       const notebookItemId = result?.id;
+      console.log('📋 Notebook item ID resolved:', notebookItemId ?? 'NOT RESOLVED');
+      
+      // If ID not resolved from create, try name lookup
+      let resolvedNotebookId = notebookItemId;
+      if (!resolvedNotebookId && workspaceId) {
+        console.log('🔍 Attempting name lookup for notebook:', notebookName);
+        try {
+          const items = await workspaceClient.getWorkspaceItems(workspaceId, 'Notebook');
+          const found = items.find(i => i.displayName === notebookName);
+          if (found) {
+            resolvedNotebookId = found.id;
+            console.log('✅ Notebook ID found by name:', resolvedNotebookId);
+          }
+        } catch (e) {
+          console.warn('Name lookup failed:', e);
+        }
+      }
       
       // Store notebook info in backend
-      if (createdJobId && notebookItemId) {
+      if (createdJobId && resolvedNotebookId) {
         try {
-          await apiService.updateJob(createdJobId, { notebookItemId, notebookName });
+          await apiService.updateJob(createdJobId, { notebookItemId: resolvedNotebookId, notebookName });
         } catch (e) {
           console.warn('Could not update job with notebook info:', e);
         }
@@ -581,7 +598,7 @@ else:
       setShowNotebookPreview(true);
       if (createdJobId) {
         setDeployedJobId(createdJobId);
-        setDeployedNotebookId(notebookItemId ?? null);
+        setDeployedNotebookId(resolvedNotebookId ?? null);
         setScheduleDialogOption('new');
         setAssignSuccess(null);
         setShowScheduleDialog(true);
