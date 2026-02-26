@@ -262,12 +262,11 @@ export class WorkspaceClient extends FabricClient {
       };
     } else {
       // cron → use Cron type with interval in minutes (default 1440 = daily)
-      const interval = 1440; // daily fallback
       configuration = {
         type: 'Cron',
         startDateTime,
         localTimeZoneId: 'UTC',
-        interval,
+        interval: 1440,
       };
     }
 
@@ -276,10 +275,39 @@ export class WorkspaceClient extends FabricClient {
       configuration,
     };
 
-    const endpoint = `/workspaces/${workspaceId}/items/${notebookItemId}/jobs/RunNotebook/schedules`;
-    console.log(`Creating Fabric schedule for notebook ${notebookItemId}`, payload);
-    const result = await this.post<{ id: string }>(endpoint, payload);
-    console.log('Fabric schedule created:', result);
-    return (result as any).id ?? 'unknown';
+    // Direct fetch with full debug logging
+    const url = `${this.baseUrl}/workspaces/${workspaceId}/items/${notebookItemId}/jobs/RunNotebook/schedules`;
+    console.log(`🔵 [Schedule API] POST ${url}`);
+    console.log(`🔵 [Schedule API] Payload:`, JSON.stringify(payload, null, 2));
+
+    const token = await this.getAccessToken();
+    console.log(`🔵 [Schedule API] Token acquired (length=${token.token.length})`);
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const responseText = await response.text();
+    console.log(`🔵 [Schedule API] Response: ${response.status} ${response.statusText}`);
+    console.log(`🔵 [Schedule API] Body:`, responseText);
+
+    if (!response.ok) {
+      throw new Error(`Schedule API failed: ${response.status} ${response.statusText} — ${responseText}`);
+    }
+
+    let result: any;
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      result = { raw: responseText };
+    }
+
+    console.log('✅ [Schedule API] Fabric schedule created:', result);
+    return result?.id ?? 'unknown';
   }
 }
