@@ -60,8 +60,6 @@ interface ScheduleFormProps {
   existingSchedule?: Schedule;
   onSaved?: (schedule: Schedule) => void;
   onCancel?: () => void;
-  /** Called after save to sync with Fabric API (create or update) */
-  onFabricSync?: (action: 'create' | 'update' | 'delete', schedule: Schedule) => Promise<void>;
 }
 
 /** Convert recurrence config to a 5-field cron expression */
@@ -139,7 +137,6 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
   existingSchedule,
   onSaved,
   onCancel,
-  onFabricSync,
 }) => {
   const styles = useStyles();
 
@@ -232,15 +229,6 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
         });
       }
       setSuccess(existingSchedule ? 'Schedule updated' : 'Schedule created');
-      // Sync with Fabric API
-      if (onFabricSync) {
-        try {
-          await onFabricSync(existingSchedule ? 'update' : 'create', saved);
-        } catch (fabricErr: any) {
-          console.error('Fabric sync failed:', fabricErr);
-          setError(`Saved locally but Fabric sync failed: ${fabricErr?.message || 'Unknown'}`);
-        }
-      }
       onSaved?.(saved);
     } catch (err: any) {
       setError(err?.response?.data?.error ?? err?.message ?? 'Failed to save schedule');
@@ -513,22 +501,21 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
     setDeletingId(id);
     setError(null);
     try {
-      // 1) Delete from Fabric FIRST (we still have fabricScheduleId)
-      if (onFabricSync && schedule.fabricScheduleId) {
+      // If a Fabric schedule exists for this schedule, delete it from Fabric first
+      if (onFabricSync && schedule.notebookId && schedule.fabricScheduleId) {
         try {
           await onFabricSync('delete', schedule);
           console.log('✅ Fabric schedule deleted');
         } catch (e: any) {
-          // If Fabric returns 404, schedule already gone — continue
           if (!e?.message?.includes('404')) {
             setError(`Fabric schedule delete failed: ${e?.message || 'Unknown'}`);
             setDeletingId(null);
-            return; // Don't remove from backend if Fabric delete truly failed
+            return;
           }
           console.warn('Fabric schedule already removed (404)');
         }
       }
-      // 2) Delete from backend (CosmosDB)
+      // Delete from backend (CosmosDB)
       await apiService.deleteSchedule(id);
       setSchedules(prev => prev.filter(s => s.id !== id));
     } catch (err: any) {
@@ -707,7 +694,6 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
             existingSchedule={editingSchedule}
             onSaved={handleSaved}
             onCancel={() => { setShowForm(false); setEditingSchedule(undefined); }}
-            onFabricSync={onFabricSync}
           />
         </Card>
       ) : (
