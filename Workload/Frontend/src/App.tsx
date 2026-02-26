@@ -1099,28 +1099,54 @@ else:
                         onSaved={async (schedule) => {
                           // Also create the schedule in Fabric directly (user token)
                           const wsId = getCurrentWorkspaceId();
-                          const nbId = deployedNotebookId;
+                          let nbId = deployedNotebookId;
                           console.log('Schedule saved, creating in Fabric:', { wsId, nbId, schedule: schedule.id });
+                          
+                          // If notebook ID not resolved yet, try name lookup now
+                          if (!nbId && wsId && workspaceClient) {
+                            console.log('🔍 Notebook ID missing, attempting lookup...');
+                            try {
+                              const items = await workspaceClient.getWorkspaceItems(wsId, 'Notebook');
+                              // Find the most recently deployed notebook (PRA_ prefix)
+                              const praNotebooks = items.filter(i => i.displayName.startsWith('PRA_'));
+                              if (praNotebooks.length > 0) {
+                                nbId = praNotebooks[praNotebooks.length - 1].id;
+                                setDeployedNotebookId(nbId);
+                                console.log('✅ Notebook ID resolved via lookup:', nbId, praNotebooks[praNotebooks.length - 1].displayName);
+                              }
+                            } catch (e) {
+                              console.warn('Notebook lookup failed:', e);
+                            }
+                          }
+                          
                           if (workspaceClient && nbId && wsId) {
                             try {
-                              await workspaceClient.createItemSchedule(
+                              const fabricScheduleId = await workspaceClient.createItemSchedule(
                                 wsId,
                                 nbId,
                                 {
                                   type: (schedule.recurrence?.type as 'daily' | 'weekly' | 'cron') ?? 'daily',
                                   enabled: schedule.enabled,
+                                  timeHour: schedule.recurrence?.timeHour,
+                                  timeMinute: schedule.recurrence?.timeMinute,
                                   daysOfWeek: schedule.recurrence?.daysOfWeek,
                                   cronExpression: schedule.cronExpression,
                                 }
                               );
-                              console.log('✅ Fabric schedule created successfully');
+                              console.log('✅ Fabric schedule created successfully, ID:', fabricScheduleId);
                               setAssignSuccess(schedule);
                             } catch (err: any) {
-                              console.error('❌ Failed to create Fabric schedule:', err);
+                              console.error('❌ Failed to create Fabric schedule:', err?.message || err);
+                              setDeployError(`Schedule saved in backend but Fabric schedule failed: ${err?.message || 'Unknown error'}`);
                               setAssignSuccess(schedule); // Backend schedule was still created
                             }
                           } else {
-                            console.warn('⚠️ Cannot create Fabric schedule: missing', { workspaceClient: !!workspaceClient, nbId, wsId });
+                            const missing = [];
+                            if (!workspaceClient) missing.push('workspaceClient');
+                            if (!nbId) missing.push('notebookId');
+                            if (!wsId) missing.push('workspaceId');
+                            console.error('⚠️ Cannot create Fabric schedule — missing:', missing.join(', '));
+                            setDeployError(`Schedule saved but could not create Fabric schedule (missing: ${missing.join(', ')})`);
                             setAssignSuccess(schedule);
                           }
                         }}

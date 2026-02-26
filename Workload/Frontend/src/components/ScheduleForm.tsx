@@ -206,6 +206,8 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
         type: recurrenceType,
         daysOfWeek: recurrenceType === 'weekly' ? daysOfWeek : undefined,
         cronExpression: recurrenceType === 'cron' ? customCron : undefined,
+        timeHour: parseInt(timeHour, 10),
+        timeMinute: parseInt(timeMinute, 10),
       };
       let saved: Schedule;
       if (existingSchedule) {

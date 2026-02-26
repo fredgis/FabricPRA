@@ -87,6 +87,8 @@ export interface RecurrenceConfig {
   cronExpression?: string;
   interval?: number;
   daysOfWeek?: string[];
+  timeHour?: number;
+  timeMinute?: number;
   startDateTime?: string;
   endDateTime?: string;
   localTimeZoneId?: string;
