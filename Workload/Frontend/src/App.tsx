@@ -35,10 +35,12 @@ import {
   CopyRegular,
   CheckmarkRegular,
   CalendarRegular,
+  BookRegular,
 } from '@fluentui/react-icons';
 import { OneLakeTreeBrowser } from './components/OneLakeTreeBrowser';
 import { JobList } from './components/JobList';
 import { SchedulePanel } from './components/ScheduleForm';
+import { NotebookList } from './components/NotebookList';
 import { AzureStorageConfig } from './types';
 import { useWorkloadClient } from './context/WorkloadContext';
 import { WorkspaceClient } from './clients';
@@ -214,7 +216,7 @@ const useStyles = makeStyles({
   },
 });
 
-type TabValue = 'configure' | 'executions' | 'schedules';
+type TabValue = 'configure' | 'executions' | 'schedules' | 'notebooks';
 
 // Generate GUID
 const generateGuid = () => {
@@ -612,6 +614,7 @@ else:
           <Tab value="configure" icon={<SettingsRegular />}>Configuration</Tab>
           <Tab value="executions" icon={<PlayRegular />}>Executions</Tab>
           <Tab value="schedules" icon={<CalendarRegular />}>Schedules</Tab>
+          <Tab value="notebooks" icon={<BookRegular />}>Notebooks</Tab>
         </TabList>
 
         {selectedTab === 'configure' && (
@@ -857,6 +860,19 @@ else:
               workspaceId={getCurrentWorkspaceId() ?? undefined}
               showAllSchedules
             />
+          </Card>
+        )}
+
+        {selectedTab === 'notebooks' && (
+          <Card className={styles.card}>
+            <CardHeader
+              header={
+                <Text weight="semibold" style={{ color: tokens.colorBrandForeground1 }}>
+                  📓 Notebooks du workspace
+                </Text>
+              }
+            />
+            <NotebookList workspaceId={getCurrentWorkspaceId() ?? undefined} />
           </Card>
         )}
 

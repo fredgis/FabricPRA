@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { CopyJob, OneLakeDirectory, AzureStorageConfig, Execution, DashboardStats, Schedule, RecurrenceConfig } from '../types';
+import { CopyJob, OneLakeDirectory, AzureStorageConfig, Execution, DashboardStats, Schedule, RecurrenceConfig, NotebookWithSchedules } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://pra-zone-backend.azurewebsites.net/api';
 
@@ -105,6 +105,44 @@ export const apiService = {
 
   async triggerSchedule(id: string): Promise<Schedule> {
     const response = await api.post(`/schedules/${id}/trigger`);
+    return response.data;
+  },
+
+  // Notebook operations
+  async getNotebooks(workspaceId: string): Promise<{ notebooks: NotebookWithSchedules[] }> {
+    const response = await api.get('/notebooks', { params: { workspaceId } });
+    return response.data;
+  },
+
+  async createNotebookSchedule(
+    workspaceId: string,
+    notebookId: string,
+    data: { recurrence: RecurrenceConfig; enabled?: boolean },
+  ): Promise<{ id: string }> {
+    const response = await api.post(`/notebooks/${workspaceId}/${notebookId}/schedules`, data);
+    return response.data;
+  },
+
+  async updateNotebookSchedule(
+    workspaceId: string,
+    notebookId: string,
+    scheduleId: string,
+    data: { recurrence?: Partial<RecurrenceConfig>; enabled?: boolean },
+  ): Promise<{ id: string; updated: boolean }> {
+    const response = await api.patch(`/notebooks/${workspaceId}/${notebookId}/schedules/${scheduleId}`, data);
+    return response.data;
+  },
+
+  async deleteNotebookSchedule(
+    workspaceId: string,
+    notebookId: string,
+    scheduleId: string,
+  ): Promise<void> {
+    await api.delete(`/notebooks/${workspaceId}/${notebookId}/schedules/${scheduleId}`);
+  },
+
+  async triggerNotebook(workspaceId: string, notebookId: string): Promise<{ jobInstanceId: string }> {
+    const response = await api.post(`/notebooks/${workspaceId}/${notebookId}/run`);
     return response.data;
   },
 };
