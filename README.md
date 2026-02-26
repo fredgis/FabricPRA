@@ -1,5 +1,7 @@
 # Backup for PRA Zone Manager for Microsoft Fabric
 
+> **📘 Sample Project** — This repository is a reference sample designed to help you get familiar with end-to-end development of a **Microsoft Fabric Workload**. Unlike tutorials that rely on the local development gateway, this project demonstrates a **production-ready approach**: the frontend is hosted on Azure Static Web Apps, the backend on Azure App Service with CosmosDB, and the workload is packaged as a NuGet and uploaded to the Fabric Admin Portal — the same workflow you would follow for real-world industrialization.
+
 **Version 0.5.0** | Author: [@fredgis](https://github.com/fredgis)
 
 A Microsoft Fabric workload for zone-based disaster recovery (PRA) of OneLake data to Azure Storage.
