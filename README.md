@@ -1,6 +1,6 @@
 # Backup for PRA Zone Manager for Microsoft Fabric
 
-> **📘 Sample Project** — This repository is a reference sample designed to help you get familiar with end-to-end development of a **Microsoft Fabric Workload**. Unlike tutorials that rely on the local development gateway, this project demonstrates a **production-ready approach**: the frontend is hosted on Azure Static Web Apps, the backend on Azure App Service with CosmosDB, and the workload is packaged as a NuGet and uploaded to the Fabric Admin Portal — the same workflow you would follow for real-world industrialization.
+> **📘 Sample Project** — This repository is a reference sample built with the [Microsoft Fabric Extensibility Toolkit](https://learn.microsoft.com/en-us/fabric/extensibility-toolkit/extensibility-toolkit-overview) (the modern evolution of the Workload Development Kit). It is designed to help you get familiar with end-to-end development of a **Microsoft Fabric Workload** in a **production-ready approach** — without relying on the local development gateway. The frontend is hosted on Azure Static Web Apps, the backend on Azure App Service with CosmosDB, and the workload is packaged as a NuGet and uploaded to the Fabric Admin Portal, the same workflow you would follow for real-world industrialization.
 
 **Version 0.5.0** | Author: [@fredgis](https://github.com/fredgis)
 
