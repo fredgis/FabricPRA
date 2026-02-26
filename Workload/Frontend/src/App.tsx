@@ -854,7 +854,8 @@ else:
             />
             <SchedulePanel
               jobId={deployedJobId ?? undefined}
-              workspaceId={getCurrentWorkspaceId() ?? 'default'}
+              workspaceId={getCurrentWorkspaceId() ?? undefined}
+              showAllSchedules
             />
           </Card>
         )}

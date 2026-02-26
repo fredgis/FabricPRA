@@ -399,7 +399,7 @@ export const ScheduleForm: React.FC<ScheduleFormProps> = ({
 // ── ScheduleList ────────────────────────────────────────────────────────────
 
 interface ScheduleListProps {
-  workspaceId: string;
+  workspaceId?: string;
   jobId?: string;
   onScheduleSelect?: (schedule: Schedule) => void;
 }
@@ -572,11 +572,12 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
 
 interface SchedulePanelProps {
   jobId?: string;
-  workspaceId: string;
+  workspaceId?: string;
   notebookId?: string;
+  showAllSchedules?: boolean;
 }
 
-export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId }) => {
+export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId, notebookId, showAllSchedules }) => {
   const [editingSchedule, setEditingSchedule] = useState<Schedule | undefined>(undefined);
   const [showForm, setShowForm] = useState(false);
   const [listKey, setListKey] = useState(0);
@@ -599,8 +600,8 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
             }
           />
           <ScheduleForm
-            jobId={jobId}
-            workspaceId={workspaceId}
+            jobId={jobId!}
+            workspaceId={workspaceId ?? ''}
             notebookId={notebookId}
             existingSchedule={editingSchedule}
             onSaved={handleSaved}
@@ -609,22 +610,22 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
         </Card>
       ) : (
         <>
-          {jobId && (
-            <div style={{ padding: tokens.spacingVerticalS, display: 'flex', justifyContent: 'flex-end' }}>
-              <Button
-                appearance="primary"
-                size="small"
-                icon={<CalendarRegular />}
-                onClick={() => setShowForm(true)}
-              >
-                New Schedule
-              </Button>
-            </div>
-          )}
+          <div style={{ padding: tokens.spacingVerticalS, display: 'flex', justifyContent: 'flex-end' }}>
+            <Button
+              appearance="primary"
+              size="small"
+              icon={<CalendarRegular />}
+              onClick={() => setShowForm(true)}
+              disabled={!jobId}
+              title={!jobId ? 'Deploy a notebook first to create a schedule' : undefined}
+            >
+              New Schedule
+            </Button>
+          </div>
           <ScheduleList
             key={listKey}
-            workspaceId={workspaceId}
-            jobId={jobId}
+            workspaceId={showAllSchedules ? undefined : workspaceId}
+            jobId={showAllSchedules ? undefined : jobId}
             onScheduleSelect={s => { setEditingSchedule(s); setShowForm(false); }}
           />
         </>
