@@ -133,42 +133,79 @@ export class WorkspaceClient extends FabricClient {
     const result = await this.post<CreateItemResponse>(`/workspaces/${workspaceId}/items`, payload);
     console.log('Create result:', result);
     
-    // If we got a 202 Accepted, poll the Location URL until the item is ready
-    if ((result as any).status === 'accepted' && (result as any).location) {
-      const locationUrl = (result as any).location as string;
-      console.log('Operation location:', locationUrl);
-      // Poll for up to 30 seconds
-      for (let i = 0; i < 15; i++) {
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        try {
-          const token = await this.getAccessToken();
-          const pollResponse = await fetch(locationUrl, {
-            method: 'GET',
-            headers: { 'Authorization': `Bearer ${token.token}` }
-          });
-          if (pollResponse.status === 200) {
-            const item = await pollResponse.json();
-            console.log('Notebook created:', item);
-            return item as CreateItemResponse;
+    // If we got the item directly (201 Created), return it
+    if (result.id && result.displayName) {
+      return result;
+    }
+    
+    // 202 Accepted — try polling if Location header is available
+    if ((result as any).status === 'accepted') {
+      const locationUrl = (result as any).location as string | null;
+      
+      if (locationUrl) {
+        for (let i = 0; i < 15; i++) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          try {
+            const token = await this.getAccessToken();
+            const pollResponse = await fetch(locationUrl, {
+              method: 'GET',
+              headers: { 'Authorization': `Bearer ${token.token}` }
+            });
+            if (pollResponse.status === 200) {
+              const data = await pollResponse.json();
+              // Check if this is the item itself or an operation status
+              if (data.displayName && data.id) {
+                console.log('Notebook created (from poll):', data);
+                return data as CreateItemResponse;
+              }
+              // Operation completed — try /result endpoint for the actual item
+              try {
+                const resultResponse = await fetch(locationUrl + '/result', {
+                  method: 'GET',
+                  headers: { 'Authorization': `Bearer ${token.token}` }
+                });
+                if (resultResponse.ok) {
+                  const item = await resultResponse.json();
+                  if (item.id) {
+                    console.log('Notebook created (from /result):', item);
+                    return item as CreateItemResponse;
+                  }
+                }
+              } catch { /* fall through to name lookup */ }
+              break; // Operation done, fall through
+            }
+            if (pollResponse.status === 202) {
+              console.log('Still creating notebook, waiting...');
+              continue;
+            }
+            break; // Unexpected status, fall through
+          } catch (pollErr) {
+            console.warn('Poll error:', pollErr);
           }
-          if (pollResponse.status === 202) {
-            console.log('Still creating notebook, waiting...');
-            continue;
-          }
-        } catch (pollErr) {
-          console.warn('Poll error:', pollErr);
         }
+      } else {
+        // No Location header (CORS may not expose it) — wait before fallback
+        console.log('No Location header, waiting 5s before fallback lookup...');
+        await new Promise(resolve => setTimeout(resolve, 5000));
       }
-      // Fallback: try to find the notebook by name
+    }
+    
+    // Fallback: find the notebook by name in workspace items
+    console.log('Falling back to name lookup for notebook:', displayName);
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const items = await this.getWorkspaceItems(workspaceId, 'Notebook');
         const found = items.find(i => i.displayName === displayName);
         if (found) {
+          console.log('Notebook found by name:', found);
           return found as unknown as CreateItemResponse;
         }
       } catch { /* ignore */ }
+      // Wait before retrying
+      await new Promise(resolve => setTimeout(resolve, 3000));
     }
     
+    console.warn('Could not resolve notebook ID — returning raw result');
     return result;
   }
 
