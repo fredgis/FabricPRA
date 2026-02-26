@@ -303,7 +303,7 @@ DESTINATION = {
     "account_name": "${destination.accountName}",
     "container_name": "${destination.containerName}",
     "path": "${destination.path}",
-    "use_managed_identity": ${destination.useManagedIdentity}
+    "use_managed_identity": ${destination.useManagedIdentity ? 'True' : 'False'}
 }
 
 # Callback configuration
