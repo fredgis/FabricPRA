@@ -3,11 +3,11 @@
 
 <#
 .SYNOPSIS
-    Builds the PRA Zone Manager Workload.
+    Builds the Backup for PRA Zone Manager Workload.
 
 .DESCRIPTION
     Installs dependencies and builds both the frontend and backend components
-    of the PRA Zone Manager workload.
+    of the Backup for PRA Zone Manager workload.
 
 .EXAMPLE
     pwsh ./build/scripts/Build.ps1
@@ -16,7 +16,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Write-Host "🔨 Building PRA Zone Manager Workload..." -ForegroundColor Cyan
+Write-Host "🔨 Building Backup for PRA Zone Manager Workload..." -ForegroundColor Cyan
 
 # Build Frontend
 Write-Host "`n📦 Building Frontend..." -ForegroundColor Yellow

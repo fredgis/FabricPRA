@@ -1,7 +1,7 @@
 {
   "name": "pra-zone-manager-backend",
   "version": "1.0.0",
-  "description": "Backend service for PRA Zone Manager workload",
+  "description": "Backend service for Backup for PRA Zone Manager workload",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",

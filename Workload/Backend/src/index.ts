@@ -51,7 +51,7 @@ export { app };
 if (require.main === module) {
   const syncService = new SyncService();
   const server = app.listen(PORT, () => {
-    logger.info(`PRA Zone Manager Backend listening on port ${PORT}`);
+    logger.info(`Backup for PRA Zone Manager Backend listening on port ${PORT}`);
     logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
     syncService.start();
   });

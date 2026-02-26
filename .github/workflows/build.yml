@@ -1,4 +1,4 @@
-name: Build and Package PRA Zone Manager
+name: Build and Package Backup for PRA Zone Manager
 
 on:
   push:

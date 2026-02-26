@@ -1,6 +1,6 @@
-# PRA Zone Manager - Contributing Guide
+# Backup for PRA Zone Manager - Contributing Guide
 
-Thank you for your interest in contributing to PRA Zone Manager!
+Thank you for your interest in contributing to Backup for PRA Zone Manager!
 
 ## Development Setup
 

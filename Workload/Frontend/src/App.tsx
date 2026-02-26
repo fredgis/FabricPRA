@@ -345,7 +345,7 @@ function App() {
     // Cell 1: Imports & Configuration
     cells.push({
       title: 'Imports & Configuration',
-      code: `# PRA Zone Manager - Backup Job
+      code: `# Backup for PRA Zone Manager - Backup Job
 # Auto-generated notebook for OneLake to Azure Storage copy
 
 import requests
@@ -710,7 +710,7 @@ else:
       <header className={styles.header}>
         <div className={styles.titleArea}>
           <CloudArrowUpRegular style={{ fontSize: '28px', color: tokens.colorNeutralForegroundOnBrand }} />
-          <h1 className={styles.title}>PRA Zone Manager</h1>
+          <h1 className={styles.title}>Backup for PRA Zone Manager</h1>
           <Badge appearance="tint" color="informative" size="medium">v0.5.0</Badge>
         </div>
         <span className={styles.subtitle}>by @fredgis</span>

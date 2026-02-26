@@ -1,14 +1,14 @@
 {
-  "name": "PRA Zone Manager",
+  "name": "Backup for PRA Zone Manager",
   "publisher": "FredGis",
   "version": "1.0.0",
   "description": "Zone-based disaster recovery (PRA) manager for Microsoft Fabric OneLake",
-  "displayName": "PRA Zone Manager",
+  "displayName": "Backup for PRA Zone Manager",
   "shortDescription": "Manage disaster recovery zones for OneLake",
   "categories": ["Data Management", "Backup & Recovery"],
   "iconUrl": "assets/icon.png",
   "productDetail": {
-    "overview": "PRA Zone Manager enables zone-based disaster recovery for OneLake by copying selected directories to Azure Storage with monitoring and retry capabilities.",
+    "overview": "Backup for PRA Zone Manager enables zone-based disaster recovery for OneLake by copying selected directories to Azure Storage with monitoring and retry capabilities.",
     "capabilities": [
       "Select OneLake directories via tree browser",
       "Configure Azure Storage destinations",

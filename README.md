@@ -1,4 +1,4 @@
-# PRA Zone Manager for Microsoft Fabric
+# Backup for PRA Zone Manager for Microsoft Fabric
 
 **Version 0.5.0** | Author: [@fredgis](https://github.com/fredgis)
 
@@ -8,7 +8,7 @@ A Microsoft Fabric workload for zone-based disaster recovery (PRA) of OneLake da
 
 ## 🎯 Overview
 
-PRA Zone Manager enables organizations to implement disaster recovery strategies by:
+Backup for PRA Zone Manager enables organizations to implement disaster recovery strategies by:
 - Browsing OneLake workspaces, lakehouses, files and tables through an intuitive tree interface
 - Selecting data to backup with multi-selection support
 - Generating PySpark notebooks for OneLake to Azure Storage copy operations
@@ -162,7 +162,7 @@ az role assignment create `
 
 1. **Register Application**
    - Go to Azure Portal → Microsoft Entra ID → App registrations → New registration
-   - Name: `PRA Zone Manager`
+   - Name: `Backup for PRA Zone Manager`
    - Supported account types: **Multitenant**
    - Note the **Application (client) ID**
 
@@ -343,7 +343,7 @@ graph TB
         Notebook[PySpark Notebook<br/>Auto-generated]
     end
     
-    subgraph "PRA Zone Manager Workload"
+    subgraph "Backup for PRA Zone Manager Workload"
         Frontend[React Frontend<br/>Azure Static Web App<br/>Fluent UI v9]
         Backend[Node.js Express Backend<br/>Azure App Service]
     end
@@ -451,7 +451,7 @@ sequenceDiagram
     participant Notebook
     participant Storage
     
-    User->>Frontend: Open PRA Zone Manager
+    User->>Frontend: Open Backup for PRA Zone Manager
     Frontend->>FabricAPI: List Workspaces (with token)
     FabricAPI-->>Frontend: Workspaces list
     

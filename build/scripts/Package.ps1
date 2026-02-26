@@ -3,7 +3,7 @@
 
 <#
 .SYNOPSIS
-    Creates the Fabric Workload Package for PRA Zone Manager.
+    Creates the Fabric Workload Package for Backup for PRA Zone Manager.
 
 .DESCRIPTION
     Builds the workload, copies all necessary files to the package directory,
@@ -69,7 +69,7 @@ $NuspecContent = @"
     <id>FredGis.PRAZoneManager</id>
     <version>1.0.0</version>
     <authors>FredGis</authors>
-    <description>PRA Zone Manager for Microsoft Fabric - Zone-based disaster recovery for OneLake</description>
+    <description>Backup for PRA Zone Manager for Microsoft Fabric - Zone-based disaster recovery for OneLake</description>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
   </metadata>
 </package>

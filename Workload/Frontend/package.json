@@ -2,7 +2,7 @@
   "name": "pra-zone-manager-frontend",
   "version": "1.0.0",
   "private": true,
-  "description": "Frontend for PRA Zone Manager workload",
+  "description": "Frontend for Backup for PRA Zone Manager workload",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
