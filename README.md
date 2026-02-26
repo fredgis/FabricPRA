@@ -108,7 +108,9 @@ az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-r
 By default, new CosmosDB accounts may have local (key-based) auth disabled. To enable it:
 
 ```powershell
-az cosmosdb update --name pra-zone-cosmos --resource-group pra-zone-manager-rg --enable-local-auth true
+az resource update `
+  --ids $(az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query id -o tsv) `
+  --set properties.disableLocalAuth=false
 
 # Then retrieve the key
 az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query primaryMasterKey -o tsv
