@@ -580,6 +580,30 @@ The backend provides:
 
 ---
 
+## ⚠️ Production Hardening Checklist
+
+> This repository is a **sample/reference project**. The items below are the most important changes to address before running this workload in a production environment.
+
+| Priority | Area | Issue | What to do |
+|----------|------|-------|------------|
+| 🔴 Critical | **Authentication** | Backend API routes (`/api/jobs`, `/api/schedules`, `/api/executions`, etc.) have no authentication. Anyone who knows the URL can read/write data. | Add Azure AD / Easy Auth middleware on all routes. Validate the caller's token and check workspace-level authorization. |
+| 🔴 Critical | **CORS** | `cors()` is called with no origin restriction — all origins are allowed. | Restrict to the known Fabric frontend origin: `cors({ origin: process.env.CORS_ORIGIN })`. |
+| 🔴 Critical | **Secrets in notebooks** | The callback token and backend URL are embedded as plaintext in the generated notebook source code, visible to anyone with workspace access. | Use `mssparkutils.credentials.getSecret()` with Azure Key Vault, or generate short-lived tokens per execution. |
+| 🟠 High | **Singleton services** | Every route/service file creates its own `CosmosDbService` instance, resulting in multiple CosmosDB client connections and repeated `createIfNotExists` calls on cold start. | Instantiate `CosmosDbService` once at startup and inject it into all services. |
+| 🟠 High | **Race condition in job execution** | `job.service.ts` — the completion block writes a stale `job` object, overwriting progress updates made by the callback. | Re-read the job from CosmosDB immediately before writing the completion status (like the error handler already does). |
+| 🟠 High | **Rate limiting** | No rate limiter on any endpoint. The schedule trigger endpoint proxies directly to Fabric API. | Add `express-rate-limit` middleware, at minimum on write and trigger endpoints. |
+| 🟠 High | **Callback token security** | Tokens are UUIDs stored and compared in plaintext, with no expiration. | Hash tokens before storage, compare hashes, add a TTL. |
+| 🟡 Medium | **Cross-partition queries** | `getJobById`, `getScheduleById`, `getJobByCallbackToken` do not supply a partition key, causing fan-out queries across all CosmosDB partitions. | Require callers to pass the partition key, or maintain a secondary lookup structure. |
+| 🟡 Medium | **`fetchAll()` on large collections** | Most CosmosDB queries use `.fetchAll()` which loads the entire result set into memory. | Use pagination with continuation tokens or `OFFSET/LIMIT`. |
+| 🟡 Medium | **Type divergence** | Frontend `RecurrenceType` includes `'once'`, backend does not. Frontend `CopyJob` type is missing `workspaceId`, `notebookItemId`, and `notebookName` fields. | Unify types or use a shared schema package. |
+| 🟡 Medium | **Dead API client methods** | `apiService` has `createNotebookSchedule`, `updateNotebookSchedule`, `deleteNotebookSchedule`, `triggerNotebook` — these call backend endpoints that do not exist. | Remove dead code or implement the missing routes. |
+| 🟡 Medium | **Mock services in production path** | `OneLakeService` returns hardcoded mock data. `StorageService.copyFiles` writes mock content. Neither is gated by environment checks. | Guard with `NODE_ENV` or remove/replace with real implementations. |
+| 🟢 Low | **Reproducible builds** | `package-lock.json` is in `.gitignore`, so `npm ci` fails and dependency versions are not locked. | Track `package-lock.json` in git. |
+| 🟢 Low | **Linting** | No eslint config exists; the lint CI job was removed. | Add an `.eslintrc` and re-enable the lint step. |
+| 🟢 Low | **Debug logging in frontend** | `console.log` statements with token metadata and full API payloads are left in production code. | Remove or gate behind a `DEBUG` flag. |
+
+---
+
 ## 📝 License
 
 MIT License - See [LICENSE](LICENSE) file.
