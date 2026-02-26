@@ -169,11 +169,12 @@ const useStyles = makeStyles({
     padding: tokens.spacingVerticalS,
     borderRadius: tokens.borderRadiusMedium,
     whiteSpace: 'pre-wrap',
-    maxHeight: '100%',
     overflowY: 'auto',
+    overflowX: 'auto',
     lineHeight: '1.5',
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     flex: 1,
+    minHeight: 0,
   },
   executionHeader: {
     display: 'flex',
@@ -601,7 +602,6 @@ else:
     const notebookName = `PRA_${generateGuid().substring(0, 8)}`;
     const workspaceId = getCurrentWorkspaceId();
 
-    // First deploy the notebook
     if (workspaceId && workspaceClient) {
       try {
         // Create backend job to obtain jobId and callbackToken for the notebook
@@ -619,11 +619,28 @@ else:
           console.warn('Could not register backend job — notebook will run without callbacks:', jobErr);
         }
 
+        // Deploy notebook to workspace
         const notebookCells = generateNotebookCells(callbackParams);
-        await workspaceClient.createNotebook(workspaceId, notebookName, notebookCells);
+        const created = await workspaceClient.createNotebook(workspaceId, notebookName, notebookCells);
+        
+        // Get the notebook item ID (from direct response or from the created item)
+        const notebookItemId = created?.id;
+        if (notebookItemId) {
+          // Wait briefly for notebook provisioning, then trigger execution
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          try {
+            await workspaceClient.runNotebook(workspaceId, notebookItemId);
+            setDeploySuccess(`Notebook ${notebookName} deployed and running!`);
+          } catch (runErr: any) {
+            console.warn('Notebook deployed but execution trigger failed:', runErr);
+            setDeploySuccess(`Notebook ${notebookName} deployed. Run it manually from Fabric.`);
+          }
+        } else {
+          setDeploySuccess(`Notebook ${notebookName} deployed (async). Run it manually from Fabric.`);
+        }
       } catch (err: any) {
-        console.error('Deploy failed:', err);
-        // Continue even if deploy fails
+        console.error('Deploy+Execute failed:', err);
+        setDeployError(err.message || 'Failed to deploy and execute notebook');
       }
     }
 

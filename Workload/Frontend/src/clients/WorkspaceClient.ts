@@ -142,4 +142,13 @@ export class WorkspaceClient extends FabricClient {
     
     return result;
   }
+
+  /**
+   * Trigger an immediate run of a notebook via Fabric Jobs API
+   */
+  async runNotebook(workspaceId: string, notebookItemId: string): Promise<void> {
+    const endpoint = `/workspaces/${workspaceId}/items/${notebookItemId}/jobs/instances?jobType=RunNotebook`;
+    console.log(`Triggering RunNotebook for item ${notebookItemId} in workspace ${workspaceId}`);
+    await this.post(endpoint, {});
+  }
 }
