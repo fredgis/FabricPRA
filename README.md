@@ -69,12 +69,6 @@ npm run build
 # Create resource group
 az group create --name pra-zone-manager-rg --location westeurope
 
-# Create Static Web App for Frontend
-az staticwebapp create `
-  --name pra-zone-frontend `
-  --resource-group pra-zone-manager-rg `
-  --location westeurope
-
 # Create App Service for Backend (Node.js Express)
 az appservice plan create `
   --name pra-zone-backend-plan `
