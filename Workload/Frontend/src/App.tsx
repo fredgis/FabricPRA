@@ -802,7 +802,7 @@ except Exception as _job_err:
               }
             />
             <SchedulePanel
-              jobId={deployedJobId ?? 'default'}
+              jobId={deployedJobId ?? undefined}
               workspaceId={getCurrentWorkspaceId() ?? 'default'}
             />
           </Card>

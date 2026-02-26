@@ -569,7 +569,7 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({ workspaceId, jobId, 
 // Convenience wrapper combining list + form for use in a Tab panel
 
 interface SchedulePanelProps {
-  jobId: string;
+  jobId?: string;
   workspaceId: string;
   notebookId?: string;
 }
@@ -587,7 +587,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
 
   return (
     <div>
-      {showForm || editingSchedule ? (
+      {(showForm || editingSchedule) && jobId ? (
         <Card>
           <CardHeader
             header={
@@ -607,16 +607,18 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
         </Card>
       ) : (
         <>
-          <div style={{ padding: tokens.spacingVerticalS, display: 'flex', justifyContent: 'flex-end' }}>
-            <Button
-              appearance="primary"
-              size="small"
-              icon={<CalendarRegular />}
-              onClick={() => setShowForm(true)}
-            >
-              New Schedule
-            </Button>
-          </div>
+          {jobId && (
+            <div style={{ padding: tokens.spacingVerticalS, display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                appearance="primary"
+                size="small"
+                icon={<CalendarRegular />}
+                onClick={() => setShowForm(true)}
+              >
+                New Schedule
+              </Button>
+            </div>
+          )}
           <ScheduleList
             key={listKey}
             workspaceId={workspaceId}
