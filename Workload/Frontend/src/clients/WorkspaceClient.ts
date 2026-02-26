@@ -242,12 +242,18 @@ export class WorkspaceClient extends FabricClient {
     const minute = config.timeMinute ?? 0;
     const timeStr = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
+    // endDateTime is required by Fabric — default to 1 year from now
+    const endDate = new Date(now);
+    endDate.setFullYear(endDate.getFullYear() + 1);
+    const endDateTime = endDate.toISOString().slice(0, 19);
+
     let configuration: Record<string, unknown>;
 
     if (config.type === 'daily') {
       configuration = {
         type: 'Daily',
         startDateTime,
+        endDateTime,
         localTimeZoneId: 'UTC',
         times: [timeStr],
       };
@@ -256,6 +262,7 @@ export class WorkspaceClient extends FabricClient {
       configuration = {
         type: 'Weekly',
         startDateTime,
+        endDateTime,
         localTimeZoneId: 'UTC',
         times: [timeStr],
         daysOfWeek: days,
@@ -265,6 +272,7 @@ export class WorkspaceClient extends FabricClient {
       configuration = {
         type: 'Cron',
         startDateTime,
+        endDateTime,
         localTimeZoneId: 'UTC',
         interval: 1440,
       };
