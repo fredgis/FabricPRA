@@ -96,7 +96,7 @@ export interface RecurrenceConfig {
 
 export interface Schedule {
   id: string;
-  jobId: string;
+  jobId?: string;
   workspaceId: string;
   notebookId?: string;
   description?: string;

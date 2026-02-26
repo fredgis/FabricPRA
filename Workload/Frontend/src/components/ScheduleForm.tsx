@@ -54,7 +54,7 @@ const useStyles = makeStyles({
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 interface ScheduleFormProps {
-  jobId: string;
+  jobId?: string;
   workspaceId: string;
   notebookId?: string;
   existingSchedule?: Schedule;
@@ -665,7 +665,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
 
   return (
     <div>
-      {(showForm || editingSchedule) && jobId ? (
+      {(showForm || editingSchedule) ? (
         <Card>
           <CardHeader
             header={
@@ -675,7 +675,7 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
             }
           />
           <ScheduleForm
-            jobId={jobId!}
+            jobId={jobId}
             workspaceId={workspaceId ?? ''}
             notebookId={notebookId}
             existingSchedule={editingSchedule}
@@ -693,8 +693,6 @@ export const SchedulePanel: React.FC<SchedulePanelProps> = ({ jobId, workspaceId
                 size="small"
                 icon={<CalendarRegular />}
                 onClick={() => setShowForm(true)}
-                disabled={!jobId}
-                title={!jobId ? 'Deploy a notebook first to create a schedule' : undefined}
               >
                 New Schedule
               </Button>

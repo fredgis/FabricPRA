@@ -10,8 +10,8 @@ router.post('/', async (req: Request, res: Response) => {
     const { jobId, workspaceId, notebookId, description, cronExpression, enabled, recurrence } =
       req.body;
 
-    if (!jobId || !workspaceId || !cronExpression) {
-      return res.status(400).json({ error: 'jobId, workspaceId and cronExpression are required' });
+    if (!workspaceId || !cronExpression) {
+      return res.status(400).json({ error: 'workspaceId and cronExpression are required' });
     }
 
     const schedule = await scheduleService.createSchedule({

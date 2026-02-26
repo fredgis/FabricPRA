@@ -82,7 +82,7 @@ export const apiService = {
   },
 
   async createSchedule(data: {
-    jobId: string;
+    jobId?: string;
     workspaceId: string;
     notebookId?: string;
     description?: string;
