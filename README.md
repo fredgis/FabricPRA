@@ -101,6 +101,44 @@ az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-r
 
 > 💡 **Note**: The database `pra-workload` and containers (`jobs`, `schedules`, `executions`, `audit-log`) are created automatically on first startup via `createIfNotExists`.
 
+#### CosmosDB Authentication
+
+**Option A — Key-based authentication (quick setup):**
+
+By default, new CosmosDB accounts may have local (key-based) auth disabled. To enable it:
+
+```powershell
+az cosmosdb update --name pra-zone-cosmos --resource-group pra-zone-manager-rg --enable-local-auth true
+
+# Then retrieve the key
+az cosmosdb keys list --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query primaryMasterKey -o tsv
+```
+
+Set `COSMOS_KEY` in the backend App Service settings (see Step 6).
+
+**Option B — Managed Identity (recommended for production):**
+
+```powershell
+# Enable managed identity on the App Service
+az webapp identity assign --name pra-zone-backend --resource-group pra-zone-manager-rg
+
+# Get the principal ID
+$PRINCIPAL_ID = az webapp identity show --name pra-zone-backend --resource-group pra-zone-manager-rg --query principalId -o tsv
+
+# Get the CosmosDB account ID
+$COSMOS_ID = az cosmosdb show --name pra-zone-cosmos --resource-group pra-zone-manager-rg --query id -o tsv
+
+# Assign CosmosDB Data Contributor role
+az cosmosdb sql role assignment create `
+  --account-name pra-zone-cosmos `
+  --resource-group pra-zone-manager-rg `
+  --role-definition-name "Cosmos DB Built-in Data Contributor" `
+  --principal-id $PRINCIPAL_ID `
+  --scope $COSMOS_ID
+```
+
+With Managed Identity, omit `COSMOS_KEY` from App Service settings — the backend uses `DefaultAzureCredential` automatically.
+
 ### Step 3: Configure Microsoft Entra ID Application
 
 1. **Register Application**
@@ -213,8 +251,6 @@ npm run build
 Compress-Archive -Path .\dist, .\package.json, .\package-lock.json, .\node_modules -DestinationPath backend.zip -Force
 az webapp deploy --name pra-zone-backend --resource-group pra-zone-manager-rg --src-path backend.zip --type zip
 ```
-
-> 💡 **Managed Identity (recommended)**: Omit `COSMOS_KEY` and assign the CosmosDB Data Contributor role to the App Service managed identity instead.
 
 ### Step 7: Build and Deploy Frontend
 
