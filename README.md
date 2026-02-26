@@ -237,13 +237,10 @@ Edit `Workload/Manifest/WorkloadManifest.xml`:
 | `PORT` | ✅ | `8080` (App Service default) |
 | `COSMOS_ENDPOINT` | ✅ | CosmosDB account endpoint |
 | `COSMOS_DATABASE_NAME` | ❌ | Database name (default: `pra-workload`) |
-| `CORS_ORIGIN` | ✅ | Frontend custom domain URL |
 | `CALLBACK_AUTH_TOKEN` | ❌ | Global auth token for notebook callbacks |
-| `FABRIC_TENANT_ID` | ❌ | Azure AD tenant for Fabric API scheduling |
-| `FABRIC_CLIENT_ID` | ❌ | Service Principal client ID |
-| `FABRIC_CLIENT_SECRET` | ❌ | Service Principal client secret |
-| `SYNC_POLLING_ENABLED` | ❌ | Enable status reconciliation polling (default: `true`) |
-| `SYNC_POLLING_INTERVAL_MS` | ❌ | Polling interval in ms (default: `300000` = 5 min) |
+| `FABRIC_TENANT_ID` | ❌ | Azure AD tenant — only needed for backend-side scheduling via Service Principal |
+| `FABRIC_CLIENT_ID` | ❌ | Service Principal client ID — only needed for backend-side scheduling |
+| `FABRIC_CLIENT_SECRET` | ❌ | Service Principal client secret — only needed for backend-side scheduling |
 
 ```powershell
 # Install backend dependencies
@@ -255,7 +252,6 @@ az webapp config appsettings set --name pra-zone-backend --resource-group pra-zo
   NODE_ENV=production `
   PORT=8080 `
   COSMOS_ENDPOINT="https://pra-zone-cosmos.documents.azure.com:443/" `
-  CORS_ORIGIN="https://pra.yourdomain.com" `
   CALLBACK_AUTH_TOKEN="<generate-a-strong-token>"
 
 # Optional: Fabric REST API scheduling (requires a Service Principal)
