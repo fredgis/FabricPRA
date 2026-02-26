@@ -473,10 +473,11 @@ sequenceDiagram
     FabricAPI-->>Frontend: 202 Accepted (run triggered)
     
     User->>Frontend: Create Schedule (optional)
-    Frontend->>Backend: POST /api/schedules
-    Backend->>FabricAPI: Create Fabric schedule on notebook
+    Frontend->>Backend: POST /api/schedules (persist)
     Backend->>Backend: Store schedule in CosmosDB
-    Backend-->>Frontend: Schedule created
+    Backend-->>Frontend: Schedule saved
+    Frontend->>FabricAPI: POST /items/{id}/jobs/RunNotebook/schedules
+    FabricAPI-->>Frontend: 201 Created (Fabric-native schedule)
     
     Note over FabricAPI,Notebook: Notebook runs (manual or scheduled)
     FabricAPI->>Notebook: Trigger notebook execution
@@ -505,7 +506,7 @@ sequenceDiagram
 The workload uses the Fabric Workload SDK for authentication:
 
 ```typescript
-// Get token for Fabric API
+// Get token for Fabric API (includes Item.Execute.All, Item.ReadWrite.All)
 const token = await workloadClient.auth.acquireFrontendAccessToken({
   scopes: ['https://api.fabric.microsoft.com/.default']
 });
@@ -523,7 +524,7 @@ The backend provides:
 1. **Job Management**: Create, track, and update copy jobs with per-workspace isolation
 2. **Notebook Enrichment**: Stores notebook metadata (ID, name) via `PATCH /api/jobs/:id`; enriches execution listings with notebook names. Frontend lists notebooks directly from Fabric API and uses backend data for linked jobs and schedules.
 3. **Notebook Callbacks**: Notebooks report execution status (start/end/error) to the backend via authenticated HTTP callbacks
-4. **Scheduling**: Create/update/delete notebook schedules via the Fabric REST API
+4. **Scheduling**: Create/update/delete notebook schedules via the [Fabric Job Scheduler API](https://learn.microsoft.com/en-us/rest/api/fabric/core/job-scheduler/create-item-schedule) (`POST /workspaces/{id}/items/{id}/jobs/RunNotebook/schedules`). The frontend creates native Fabric schedules using the user's token; the backend can also manage them via Service Principal.
 5. **Execution Dashboard**: Real-time KPIs, paginated history enriched with notebook names, workspace-scoped filtering
 6. **Status Reconciliation**: Background polling (SyncService) reconciles execution statuses with the Fabric API as a safety net
 7. **Audit Log**: Tracks all operations per workspace
