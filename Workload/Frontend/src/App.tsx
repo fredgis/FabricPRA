@@ -302,6 +302,7 @@ function App() {
   const [deployedNotebookId, setDeployedNotebookId] = useState<string | null>(null);
   const [scheduleDialogOption, setScheduleDialogOption] = useState<'new' | 'existing'>('new');
   const [assignSuccess, setAssignSuccess] = useState<Schedule | null>(null);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
 
   // Get workloadClient and workspace info
   let workloadClient;
@@ -318,7 +319,7 @@ function App() {
 
   // Get current workspace ID from the workload context
   const getCurrentWorkspaceId = (): string | null => {
-    // Try to get from selected paths or use a default
+    // Try to get from selected paths
     if (selectedPaths.length > 0) {
       const firstPath = selectedPaths[0];
       const parts = firstPath.split('/');
@@ -326,8 +327,17 @@ function App() {
         return parts[0];
       }
     }
-    return null;
+    // Fallback to last known workspace
+    return activeWorkspaceId;
   };
+
+  // Keep activeWorkspaceId in sync whenever paths change
+  useEffect(() => {
+    if (selectedPaths.length > 0) {
+      const wsId = selectedPaths[0].split('/')[0];
+      if (wsId) setActiveWorkspaceId(wsId);
+    }
+  }, [selectedPaths]);
 
   // Generate notebook code for the backup job
   const generateNotebookCells = (callbackParams?: {

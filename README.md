@@ -21,20 +21,37 @@ Backup for PRA Zone Manager enables organizations to implement disaster recovery
 
 ### Screenshots
 
-#### OneLake Tree Browser & Main Interface
-![OneLake Tree Browser & Main Interface](images/IMG1.png)
+#### 1. Configuration — OneLake Browser, Selection & Notebook Preview
+Browse OneLake workspaces and lakehouses, select files and Delta Tables, configure Azure Storage destination, and preview the auto-generated PySpark notebook before deploying.
+![Configuration Tab](images/01-configuration-tab.png)
 
-#### Execution History
-![Execution History](images/IMG2.png)
+#### 2. Deploy & Schedule Dialog
+After deploying a notebook, create a new Fabric schedule or assign an existing one directly from the dialog.
+![Deploy & Schedule Dialog](images/02-deploy-schedule-dialog.png)
 
-#### Workload List
-![Workload List](images/IMG3.png)
+#### 3. Schedules Tab — Application-Level Schedules
+Manage standalone schedules (local CRUD) with description, cron expression, linked notebook indicator, and active/paused status.
+![Schedules Tab](images/03-schedules-tab.png)
 
-#### Item Creation
-![Item Creation](images/IMG4.png)
+#### 4. Notebooks Tab — Deployed Notebooks & Fabric Schedules
+View all deployed PRA notebooks with their Fabric-native schedules. Run notebooks on-demand, add/edit/toggle/delete schedules, and auto-cleanup stale entries.
+![Notebooks Tab](images/04-notebooks-tab.png)
 
-#### Workload Admin Page
-![Execution History](images/IMG5.png)
+#### 5. Execution Detail — Timeline & Logs
+Click any execution to open a detail drawer showing timeline (start → end), duration, job/workspace IDs, and callback logs from the notebook.
+![Execution Detail](images/05-execution-detail.png)
+
+#### 6. Azure Storage — Backed Up Data
+Delta Table data (Parquet files, metadata, delta log) successfully copied from OneLake to Azure Blob Storage via the auto-generated notebook.
+![Azure Storage Backup](images/06-azure-storage-backup.png)
+
+#### 7. Fabric Native Schedule
+The schedule created from the workload appears natively in Fabric's notebook Schedule panel — fully integrated with Fabric's Job Scheduler.
+![Fabric Native Schedule](images/07-fabric-native-schedule.png)
+
+#### 8. Executions Dashboard — KPIs & History
+Real-time dashboard with KPI cards (last backup, success rate, active executions), filterable execution history table with status badges, and enriched notebook names.
+![Executions Dashboard](images/08-executions-dashboard.png)
 
 ---
 
