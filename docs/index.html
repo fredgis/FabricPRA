@@ -821,8 +821,8 @@
             
             <div class="stats-grid">
                 <div class="stat-box">
-                    <div class="value">3</div>
-                    <div class="label">Column Layout</div>
+                    <div class="value">4</div>
+                    <div class="label">Tabs</div>
                 </div>
                 <div class="stat-box">
                     <div class="value">∞</div>
@@ -830,11 +830,11 @@
                 </div>
                 <div class="stat-box">
                     <div class="value">1-Click</div>
-                    <div class="label">Deploy</div>
+                    <div class="label">Deploy & Run</div>
                 </div>
                 <div class="stat-box">
-                    <div class="value">PySpark</div>
-                    <div class="label">Notebooks</div>
+                    <div class="value">Fabric</div>
+                    <div class="label">Native Schedules</div>
                 </div>
             </div>
 
@@ -846,11 +846,23 @@
                 </div>
                 <div class="card">
                     <h4>📝 Notebook Generation</h4>
-                    <p>Auto-generate PySpark notebooks for data copy operations</p>
+                    <p>Auto-generate PySpark notebooks for OneLake to Azure Storage copy operations</p>
                 </div>
                 <div class="card">
-                    <h4>🚀 One-Click Deploy</h4>
-                    <p>Deploy notebooks directly to Fabric workspaces via REST API</p>
+                    <h4>🚀 One-Click Deploy & Execute</h4>
+                    <p>Deploy notebooks and trigger on-demand execution directly from the UI</p>
+                </div>
+                <div class="card">
+                    <h4>📅 Fabric Schedule Integration</h4>
+                    <p>Create schedules and assign them to notebooks — synced with Fabric's native Job Scheduler API</p>
+                </div>
+                <div class="card">
+                    <h4>📊 Execution Dashboard</h4>
+                    <p>Real-time KPIs (success rate, last backup), filterable execution history with notebook names</p>
+                </div>
+                <div class="card">
+                    <h4>📓 Notebook Lifecycle</h4>
+                    <p>Manage deployed notebooks, view Fabric schedules, auto-cleanup stale entries</p>
                 </div>
             </div>
         </div>
@@ -859,24 +871,36 @@
             <h2>📸 Screenshots</h2>
             <div class="gallery">
                 <div class="gallery-item">
-                    <img src="images/IMG1.png" alt="OneLake Tree Browser & Main Interface" onclick="openLightbox(this)">
-                    <div class="caption">OneLake Tree Browser & Main Interface</div>
+                    <img src="../images/01-configuration-tab.png" alt="Configuration — OneLake Browser & Notebook Preview" onclick="openLightbox(this)">
+                    <div class="caption">Configuration — OneLake Browser, Selection & Notebook Preview</div>
                 </div>
                 <div class="gallery-item">
-                    <img src="images/IMG2.png" alt="Execution History" onclick="openLightbox(this)">
-                    <div class="caption">Execution History</div>
+                    <img src="../images/02-deploy-schedule-dialog.png" alt="Deploy & Schedule Dialog" onclick="openLightbox(this)">
+                    <div class="caption">Deploy & Schedule Dialog</div>
                 </div>
                 <div class="gallery-item">
-                    <img src="images/IMG3.png" alt="Workload List" onclick="openLightbox(this)">
-                    <div class="caption">Workload List</div>
+                    <img src="../images/03-schedules-tab.png" alt="Schedules Tab" onclick="openLightbox(this)">
+                    <div class="caption">Schedules Tab — Application-Level Schedules</div>
                 </div>
                 <div class="gallery-item">
-                    <img src="images/IMG4.png" alt="Item Creation" onclick="openLightbox(this)">
-                    <div class="caption">Item Creation</div>
+                    <img src="../images/04-notebooks-tab.png" alt="Notebooks Tab" onclick="openLightbox(this)">
+                    <div class="caption">Notebooks Tab — Deployed Notebooks & Fabric Schedules</div>
                 </div>
                 <div class="gallery-item">
-                    <img src="images/IMG5.png" alt="Workload Admin Page" onclick="openLightbox(this)">
-                    <div class="caption">Workload Admin Page</div>
+                    <img src="../images/05-execution-detail.png" alt="Execution Detail" onclick="openLightbox(this)">
+                    <div class="caption">Execution Detail — Timeline & Logs</div>
+                </div>
+                <div class="gallery-item">
+                    <img src="../images/06-azure-storage-backup.png" alt="Azure Storage Backup" onclick="openLightbox(this)">
+                    <div class="caption">Azure Storage — Backed Up Delta Table Data</div>
+                </div>
+                <div class="gallery-item">
+                    <img src="../images/07-fabric-native-schedule.png" alt="Fabric Native Schedule" onclick="openLightbox(this)">
+                    <div class="caption">Fabric Native Schedule — Integrated with Job Scheduler</div>
+                </div>
+                <div class="gallery-item">
+                    <img src="../images/08-executions-dashboard.png" alt="Executions Dashboard" onclick="openLightbox(this)">
+                    <div class="caption">Executions Dashboard — KPIs & History</div>
                 </div>
             </div>
         </div>
@@ -1133,18 +1157,18 @@ nuget pack package.nuspec -OutputDirectory .
         </div>
 
         <div class="card">
-            <h2>⚡ Backend - Future Role</h2>
-            
+            <h2>⚡ Backend — Node.js Express + CosmosDB</h2>
+
             <div class="explanation">
-                <h4>💡 Why an Azure Functions Backend?</h4>
-                <p>Currently, all API calls are made from the frontend. The backend is <strong>deployed but not used</strong>, 
-                reserved for future features that require:</p>
+                <h4>💡 Full Backend Architecture</h4>
+                <p>The backend runs on Azure App Service (Node.js Express) with CosmosDB for persistence. It provides:</p>
                 <ul>
-                    <li><strong>Long-running Operations</strong>: Large data copies with progress tracking</li>
-                    <li><strong>Scheduled Jobs</strong>: Automatic backups via Timer Triggers</li>
-                    <li><strong>Persistent History</strong>: Execution storage in Cosmos DB or SQL</li>
-                    <li><strong>Webhooks</strong>: Receiving Fabric events (change notifications)</li>
-                    <li><strong>Secrets</strong>: Azure Storage credentials for destination (service principal)</li>
+                    <li><strong>Job Management</strong>: Create, track, and update copy jobs with per-workspace isolation</li>
+                    <li><strong>Notebook Callbacks</strong>: Notebooks report execution status (start/end/error) via authenticated HTTP callbacks</li>
+                    <li><strong>Schedule Persistence</strong>: Application-level schedules stored in CosmosDB, synced with Fabric on notebook assignment</li>
+                    <li><strong>Execution Dashboard</strong>: Real-time KPIs, paginated history enriched with notebook names</li>
+                    <li><strong>Status Reconciliation</strong>: Background polling (SyncService) reconciles execution statuses with Fabric API</li>
+                    <li><strong>Audit Log</strong>: Tracks all operations per workspace</li>
                 </ul>
             </div>
         </div>
@@ -1154,16 +1178,24 @@ nuget pack package.nuspec -OutputDirectory .
                 <h2>📁 Frontend Structure</h2>
                 <pre><code>Frontend/
 ├── src/
-│   ├── main.tsx           # Fabric bootstrap
-│   ├── index.ui.tsx       # UI with WorkloadProvider
-│   ├── index.worker.ts    # Background worker
-│   ├── App.tsx            # Main component
+│   ├── main.tsx              # Fabric bootstrap
+│   ├── index.ui.tsx          # UI with WorkloadProvider
+│   ├── index.worker.ts       # Background worker
+│   ├── App.tsx               # Main (4 tabs)
 │   ├── components/
-│   │   └── OneLakeTreeBrowser.tsx
+│   │   ├── OneLakeTreeBrowser.tsx
+│   │   ├── JobList.tsx
+│   │   ├── KpiCards.tsx
+│   │   ├── ExecutionDetail.tsx
+│   │   ├── ExecutionFilters.tsx
+│   │   ├── NotebookList.tsx
+│   │   └── ScheduleForm.tsx
 │   ├── clients/
 │   │   ├── FabricClient.ts
 │   │   ├── WorkspaceClient.ts
 │   │   └── OneLakeClient.ts
+│   ├── services/
+│   │   └── api.ts
 │   └── context/
 │       └── WorkloadContext.tsx</code></pre>
             </div>
@@ -1192,15 +1224,10 @@ const storageToken = await workloadClient.auth
             <h2>📊 Component Responsibilities</h2>
             
             <div class="explanation">
-                <h4>💡 Why Frontend-Only API Calls?</h4>
-                <p>The current architecture calls Fabric and OneLake APIs directly from the frontend using tokens from the Workload SDK. 
-                This is simpler and faster for read operations. The backend is reserved for operations that require:</p>
-                <ul>
-                    <li>Long-running async processes (scheduled backups)</li>
-                    <li>Server-side secrets (service principal credentials)</li>
-                    <li>Persistent storage (execution history database)</li>
-                    <li>Webhook handling (Fabric event notifications)</li>
-                </ul>
+                <h4>💡 Hybrid Architecture</h4>
+                <p>The frontend calls Fabric and OneLake APIs directly using tokens from the Workload SDK for fast read operations.
+                The backend handles persistence (CosmosDB), notebook callbacks, execution tracking, and schedule management.
+                Fabric Job Scheduler API calls are made from the frontend using the user's delegated token when assigning schedules to notebooks.</p>
             </div>
 
             <table style="width: 100%; border-collapse: collapse;">
@@ -1215,12 +1242,17 @@ const storageToken = await workloadClient.auth
                     <tr>
                         <td style="padding: 12px; border-bottom: 1px solid var(--border);"><strong>Frontend</strong></td>
                         <td style="padding: 12px; border-bottom: 1px solid var(--border);">React + Fluent UI v9</td>
-                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">UI, OneLake browsing, notebook generation, deployment</td>
+                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">UI, OneLake browsing, notebook gen/deploy/execute, schedule management, Fabric API sync, dashboard</td>
                     </tr>
                     <tr>
                         <td style="padding: 12px; border-bottom: 1px solid var(--border);"><strong>Backend</strong></td>
-                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">Azure Functions + Node.js</td>
-                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">Reserved for: scheduled jobs, execution history</td>
+                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">Node.js Express + CosmosDB</td>
+                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">Jobs, schedules, executions, callbacks, dashboard stats, Fabric API scheduling</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 12px; border-bottom: 1px solid var(--border);"><strong>CosmosDB</strong></td>
+                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">Azure CosmosDB NoSQL</td>
+                        <td style="padding: 12px; border-bottom: 1px solid var(--border);">Persistent storage: jobs, schedules, executions, audit log</td>
                     </tr>
                     <tr>
                         <td style="padding: 12px; border-bottom: 1px solid var(--border);"><strong>OneLake</strong></td>
@@ -1270,40 +1302,40 @@ const storageToken = await workloadClient.auth
                 <div class="roadmap-item done">
                     <div class="status-icon">✓</div>
                     <div>
-                        <strong>3-Column UI Layout</strong>
-                        <p style="color: var(--text-secondary); font-size: 0.9rem;">Source Data | Configuration | Notebook Preview</p>
+                        <strong>4-Tab UI Layout</strong>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem;">Configuration | Schedules | Notebooks | Executions</p>
                     </div>
                 </div>
                 
-                <div class="roadmap-item progress">
-                    <div class="status-icon">⏳</div>
+                <div class="roadmap-item done">
+                    <div class="status-icon">✓</div>
                     <div>
                         <strong>Real Execution Tracking</strong>
                         <p style="color: var(--text-secondary); font-size: 0.9rem;">Track notebook execution status in real-time</p>
                     </div>
                 </div>
                 
-                <div class="roadmap-item planned">
-                    <div class="status-icon">📋</div>
+                <div class="roadmap-item done">
+                    <div class="status-icon">✓</div>
                     <div>
                         <strong>Azure Storage Configuration</strong>
                         <p style="color: var(--text-secondary); font-size: 0.9rem;">Configure real Azure Storage destinations</p>
                     </div>
                 </div>
                 
-                <div class="roadmap-item planned">
-                    <div class="status-icon">📋</div>
+                <div class="roadmap-item done">
+                    <div class="status-icon">✓</div>
                     <div>
                         <strong>Scheduled Backups</strong>
-                        <p style="color: var(--text-secondary); font-size: 0.9rem;">Backend-powered scheduled backup jobs</p>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem;">Fabric Job Scheduler integration</p>
                     </div>
                 </div>
                 
-                <div class="roadmap-item planned">
-                    <div class="status-icon">📋</div>
+                <div class="roadmap-item done">
+                    <div class="status-icon">✓</div>
                     <div>
                         <strong>Execution History Database</strong>
-                        <p style="color: var(--text-secondary); font-size: 0.9rem;">Persist job history in Cosmos DB or SQL</p>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem;">CosmosDB persistence</p>
                     </div>
                 </div>
                 
@@ -1333,8 +1365,8 @@ const storageToken = await workloadClient.auth
                     <p>Teams/Email alerts on backup success/failure</p>
                 </div>
                 <div class="card" style="border-left: 4px solid var(--success);">
-                    <h4>📊 Dashboard</h4>
-                    <p>Backup metrics, storage usage, trends</p>
+                    <h4>📊 Dashboard ✅</h4>
+                    <p>KPI cards, execution history, success rate metrics — implemented!</p>
                 </div>
                 <div class="card" style="border-left: 4px solid var(--warning);">
                     <h4>🔄 Restore</h4>
