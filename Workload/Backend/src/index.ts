@@ -1,6 +1,6 @@
+import './environment';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import onelakeRoutes from './routes/onelake.routes';
 import jobRoutes from './routes/job.routes';
 import scheduleRoutes from './routes/schedule.routes';
@@ -10,8 +10,6 @@ import dashboardRoutes from './routes/dashboard.routes';
 import notebookRoutes from './routes/notebook.routes';
 import { logger } from './services/logger';
 import { SyncService } from './services/sync.service';
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -42,6 +40,7 @@ app.use('/api/notebooks', notebookRoutes);
 
 // Error handling
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (res.headersSent) return _next(err);
   logger.error('Unhandled error:', err);
   res.status(500).json({ error: 'Internal server error' });
 });
@@ -50,7 +49,7 @@ export { app };
 
 if (require.main === module) {
   const syncService = new SyncService();
-  const server = app.listen(PORT, () => {
+  const server = app.listen(Number(PORT), '127.0.0.1', () => {
     logger.info(`Backup for PRA Zone Manager Backend listening on port ${PORT}`);
     logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
     syncService.start();

@@ -2,7 +2,6 @@
 node_modules/
 .pnp
 .pnp.js
-package-lock.json
 
 # Build outputs
 build/package/
@@ -10,6 +9,12 @@ build/nuget/
 build/check/
 build/test-extract/
 build/simple-package/
+build/out/
+*.local.json
+playwright-report/
+test-results/
+.playwright-cli/
+.azure/
 dist/
 out/
 *.nupkg

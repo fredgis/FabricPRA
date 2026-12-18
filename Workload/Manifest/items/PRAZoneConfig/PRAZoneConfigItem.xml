@@ -1,15 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ItemDefinition>
-  <ItemType>PRAZoneConfig</ItemType>
-  <DisplayName>PRA Zone Configuration</DisplayName>
-  <Description>Zone-based disaster recovery configuration for OneLake</Description>
-  <Icon>BoxMultiplySolid</Icon>
-  <Capabilities>
-    <Capability Name="GitIntegration" Enabled="true" />
-  </Capabilities>
-  <Schema>
-    <Property Name="oneLakeZones" Type="array" Required="true" />
-    <Property Name="destinationConfig" Type="object" Required="true" />
-    <Property Name="copyOptions" Type="object" Required="false" />
-  </Schema>
-</ItemDefinition>
+<ItemManifestConfiguration SchemaVersion="2.0.0">
+  <Item TypeName="Org.PRAZoneManager.PRAZoneConfig" Category="Data">
+    <Workload WorkloadName="Org.PRAZoneManager" />
+  </Item>
+</ItemManifestConfiguration>

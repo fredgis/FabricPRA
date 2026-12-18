@@ -1,180 +1,40 @@
-# Backup for PRA Zone Manager - Quick Start Guide
+# Your first backup
 
-This guide will help you get the Backup for PRA Zone Manager workload up and running quickly.
+Use the [interactive demo](https://pra.asmdb.cloud/demo) to practice, or [install the workload](DEPLOYMENT.md) to run real notebooks. The screenshots below use sample data. Start with a disposable file and a small Delta table in a test lakehouse.
 
-## Prerequisites Checklist
+## Configure a plan
 
-- [ ] Node.js 18 or higher installed
-- [ ] npm installed
-- [ ] Azure subscription (for deployment)
-- [ ] Microsoft Fabric workspace access
+Open your workspace, choose **New item > PRA recovery plan**, name the item and open **Configuration**. Expand a lakehouse. Select a file under `Files` and an entire table under `Tables`. A selected folder already includes its children. Selecting a directory under `_delta_log` is not supported.
 
-## Local Development in 5 Minutes
+Enter an ADLS Gen2 account **name**, a container and an optional relative folder. For `myaccount`, `backups` and `pra`, the base path is `abfss://backups@myaccount.dfs.core.windows.net/pra`. Do not enter a connection string, key or SAS. **Check access** reads paths and checks directory permissions from your browser. It performs no write and cannot certify the Spark network path.
 
-### 1. Clone and Install (2 minutes)
+![OneLake selection and PySpark preview](images/configuration.png)
 
-```bash
-# Clone repository
-git clone https://github.com/fredgis/FabricPRA.git
-cd FabricPRA
+Select **Save** to persist your plan. Inspect the generated cells or download the IPYNB. **Deploy** creates or links the matching notebook and offers scheduling options. Choose **Skip** for your first run. Neither saving nor deployment starts a transfer.
 
-# Install frontend dependencies
-cd Workload/Frontend
-npm install
+## Run once
 
-# Install backend dependencies
-cd ../Backend
-npm install
-cd ../..
-```
+Select **Execute** and confirm. Under **Executions**, find the job by its instance ID. An accepted request is not proof of completion. If a response is interrupted, check the notebook's job history in Fabric before clearing the pending request. Clearing the request does not cancel a job.
 
-### 2. Start Development Servers (1 minute)
+| Result | What to do |
+| --- | --- |
+| Verified | Review the source checks and receipt. Use **Test restore** to exercise the copy. |
+| Partial | Inspect each failing source. Use an earlier verified copy for recovery. |
+| Failed | Check the notebook's run details and access to both endpoints. |
+| Unverified | The job lacks matching evidence. Refresh and check for a missing or invalid exit value. |
 
-**Terminal 1 - Backend:**
-```bash
-cd Workload/Backend
-npm run dev
-```
+![A partial run with per-source checks](images/details.png)
 
-Backend will start on `http://localhost:5000`
+## Rehearse recovery
 
-**Terminal 2 - Frontend:**
-```bash
-cd Workload/Frontend
-npm run dev
-```
+Choose **Test restore** on a verified backup. Select a different workspace and a dedicated lakehouse. **Simulate** reads the manifest and checks paths, then lists the objects the notebook would create. **Continue** opens the confirmation screen. Cancel there to stop without creating a notebook.
 
-Frontend will start on `http://localhost:3000`
+![A read-only restore simulation](images/restore.png)
 
-### 3. Test the Application (2 minutes)
+**Run restore test** uses Spark in the target workspace. Check its receipt and inspect the new objects. Keep the evidence you need before removing test data. **Recovery objectives** compares the age of the last verified point and the duration of its last verified exercise with your configured targets. Export a text or JSON report.
 
-1. Open browser to `http://localhost:3000`
-2. You should see the Backup for PRA Zone Manager UI
-3. Switch between "Configuration" and "Executions" tabs
-4. Try selecting OneLake directories (mock data)
-5. Configure a destination (any values for testing)
-6. Click "Start Backup Job"
+## Schedule the next backup
 
-## What You'll See
+In **Schedules**, create a draft or pick a deployed backup notebook. Use UTC daily, weekly or interval times. Check the next occurrences, the end date and the identity that will own the trigger. Save and confirm the trigger in the notebook's Fabric scheduler. A draft is a preview only. A paused or expired trigger will not protect new data.
 
-### Configuration Tab
-- **OneLake Directory Tree**: Mock directory structure with workspaces and lakehouses
-- **Azure Storage Destination**: Form to configure storage account and container
-- **Start Backup Job**: Button to trigger a copy operation
-
-### Executions Tab
-- **Job List**: Table showing all backup jobs with status
-- **Real-time Updates**: Jobs update every 5 seconds
-- **Retry**: Retry button for failed jobs
-
-## API Endpoints Available
-
-All endpoints available at `http://localhost:5000/api`:
-
-- `GET /health` - Health check
-- `GET /onelake/directories?path=/` - List OneLake directories (mock)
-- `POST /jobs` - Create copy job
-- `GET /jobs` - List all jobs
-- `GET /jobs/:id` - Get job details
-- `POST /jobs/:id/retry` - Retry failed job
-
-## Test API with curl
-
-```bash
-# Health check
-curl http://localhost:5000/health
-
-# Get OneLake directories
-curl http://localhost:5000/api/onelake/directories
-
-# Create a job
-curl -X POST http://localhost:5000/api/jobs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sourcePaths": ["/workspace1/lakehouse1/Files/sample.csv"],
-    "destination": {
-      "accountName": "testaccount",
-      "containerName": "testcontainer",
-      "path": "backups",
-      "useManagedIdentity": true
-    }
-  }'
-
-# List jobs
-curl http://localhost:5000/api/jobs
-```
-
-## Next Steps
-
-1. **For Local Testing**: Current setup works with mock data - perfect for UI development
-2. **For Azure Deployment**: See [README.md](../README.md) deployment section
-3. **For Production**: Replace mock OneLake service with real API integration
-
-## Common Issues
-
-### Port Already in Use
-```bash
-# Kill process on port 5000 (backend)
-kill $(lsof -ti:5000)
-
-# Kill process on port 3000 (frontend)
-kill $(lsof -ti:3000)
-```
-
-### Dependencies Installation Failed
-```bash
-# Clear npm cache
-npm cache clean --force
-
-# Remove node_modules and reinstall
-rm -rf node_modules package-lock.json
-npm install
-```
-
-### Build Errors
-```bash
-# Ensure TypeScript is properly installed
-npm install -D typescript
-
-# Check Node version (must be 18+)
-node --version
-```
-
-## Development Tips
-
-1. **Hot Reload**: Both frontend and backend support hot reload
-2. **TypeScript**: All code is TypeScript - check types before running
-3. **Logs**: Backend logs appear in Terminal 1
-4. **React DevTools**: Install for better frontend debugging
-
-## Project Structure Reference
-
-```
-FabricPRA/
-├── Workload/
-│   ├── Frontend/          ← React UI (port 3000)
-│   │   └── src/
-│   │       ├── components/
-│   │       ├── services/
-│   │       └── App.tsx
-│   ├── Backend/           ← Express API (port 5000)
-│   │   └── src/
-│   │       ├── routes/
-│   │       ├── services/
-│   │       └── index.ts
-│   └── Manifest/          ← Workload definition
-└── build/
-    └── scripts/           ← Build scripts
-```
-
-## Ready to Deploy?
-
-See the main [README.md](../README.md) for:
-- Azure deployment instructions
-- Fabric workload packaging
-- Production configuration
-- Security setup
-
----
-
-**Need Help?** Check the [README.md](../README.md) or open an issue on GitHub.
+The **Notebooks** tab shows links recorded by this item. A read failure never deletes a link. If an operator edits a notebook outside FabricPRA, review its code before running it again.

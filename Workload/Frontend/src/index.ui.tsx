@@ -1,74 +1,43 @@
-import { createBrowserHistory } from 'history';
-import { createRoot } from 'react-dom/client';
-import { FluentProvider, webLightTheme } from '@fluentui/react-components';
-import { createWorkloadClient, InitParams } from '@ms-fabric/workload-client';
-import { WorkloadProvider } from './context/WorkloadContext';
-import App from './App';
+import { createWorkloadClient } from '@ms-fabric/workload-client';
+import { FabricGateway } from './clients/FabricGateway';
+import { renderEditor } from './App';
 
-export async function initialize(params: InitParams) {
-  console.log('🚀 UI initialization started with params:', params);
-
-  const workloadClient = createWorkloadClient();
-  console.log('✅ WorkloadClient created successfully');
-
-  const history = createBrowserHistory();
-  console.log('✅ Browser history created successfully');
-
-  // Handle navigation events from Fabric
-  workloadClient.navigation.onNavigate((route) => {
-    console.log('🧭 Navigation event:', route);
-    history.replace(route.targetUrl);
+export async function initialize(mount: HTMLElement) {
+  const client = createWorkloadClient();
+  let modified = false;
+  const editor = renderEditor(
+    mount,
+    () => FabricGateway.connect(client, new URL(location.href)),
+    (value) => {
+      modified = value;
+    }
+  );
+  client.navigation.onNavigate((route) => {
+    const next = new URL(route.targetUrl, location.origin);
+    if (next.origin !== location.origin) return;
+    history.replaceState(null, '', next.pathname + next.search);
+    editor.navigate();
   });
-
-  // Handle tab actions from Fabric
-  workloadClient.action.onAction(async function ({ action, data }) {
-    console.log(`🎯 UI Action received: ${action}`, data);
+  client.action.onAction(async ({ action }) => {
     switch (action) {
       case 'item.tab.onInit':
-        return { title: 'PRA Zone Configuration' };
+        return { title: 'FabricPRA' };
       case 'item.tab.canDeactivate':
         return { canDeactivate: true };
-      case 'item.tab.onDeactivate':
-        return {};
       case 'item.tab.canDestroy':
-        return { canDestroy: true };
-      case 'item.tab.onDestroy':
-        return {};
+        return { canDestroy: !modified };
       case 'item.tab.onDelete':
-        return {};
-      default:
-        console.warn('Unknown action received:', action);
-        return {};
+      case 'item.tab.onDestroy':
+        editor.close();
+        break;
     }
+    return {};
   });
-
-  const rootElement = document.getElementById('root');
-  if (!rootElement) {
-    console.error('❌ Root element not found!');
-    document.body.innerHTML = '<div style="padding: 20px; color: red;">❌ Error: Root element not found</div>';
-    return;
-  }
-
-  try {
-    const root = createRoot(rootElement);
-    console.log('✅ React root created successfully');
-
-    root.render(
-      <FluentProvider theme={webLightTheme}>
-        <WorkloadProvider workloadClient={workloadClient}>
-          <App />
-        </WorkloadProvider>
-      </FluentProvider>
-    );
-    console.log('✅ App component rendered successfully');
-  } catch (error: any) {
-    console.error('❌ Error during React rendering:', error);
-    rootElement.innerHTML = `
-      <div style="padding: 20px; color: red; font-family: monospace;">
-        <h2>❌ React Rendering Error</h2>
-        <p>Error: ${error.message}</p>
-        <pre>${error.stack}</pre>
-      </div>
-    `;
-  }
+  const theme = (value: { colorScheme: string; name: string }) =>
+    editor.theme((value.colorScheme || value.name).toLowerCase().includes('dark'));
+  client.theme.onChange(theme);
+  await client.theme
+    .get()
+    .then(theme)
+    .catch(() => undefined);
 }

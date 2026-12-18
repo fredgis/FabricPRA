@@ -53,9 +53,20 @@ jest.mock('../services/fabric-api.service', () => ({
 }));
 
 import { app } from '../index';
+import { JobService } from '../services/job.service';
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+it('persists a job without starting the development storage worker', async () => {
+  mockCosmosService.createJob.mockImplementationOnce(async job => job);
+  const job = await new JobService().createJob(['Files/sample'], {
+    accountName: 'sample', containerName: 'backup', path: 'pra', useManagedIdentity: true,
+  });
+  expect(job.status).toBe('queued');
+  expect(mockCosmosService.getJob).not.toHaveBeenCalled();
+  expect(mockCosmosService.updateJob).not.toHaveBeenCalled();
 });
 
 // ── Schedule routes ─────────────────────────────────────────────────────────

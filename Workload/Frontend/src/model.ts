@@ -1,0 +1,331 @@
+import type {
+  Context,
+  Deployment,
+  Destination,
+  Plan,
+  Receipt,
+  Run,
+  Selection,
+  Source,
+  Status,
+  Target,
+} from './types';
+
+export const workloadName = 'Org.PRAZoneManager';
+export const itemName = 'PRAZoneConfig';
+export const editorPath = '/PRAZoneConfig-editor';
+export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const sha = /^[a-f0-9]{64}$/;
+
+export function emptyPlan(context: Context): Plan {
+  return {
+    schema: 2,
+    revision: '',
+    workspaceId: context.workspace.id,
+    itemId: context.itemId,
+    destination: { account: '', container: '', prefix: 'pra' },
+    sources: [],
+    rules: [],
+    notebooks: [],
+    rpo: 60,
+    rto: 30,
+  };
+}
+
+export function validPath(path: string) {
+  return (
+    typeof path === 'string' &&
+    path.length <= 1000 &&
+    path.split('/').every((p) => !!p && p !== '.' && p !== '..' && !/[\\?#%\p{Cc}]/u.test(p))
+  );
+}
+
+export function normalize(d: Destination): Destination {
+  return {
+    account: d.account.trim(),
+    container: d.container.trim(),
+    prefix: d.prefix.trim().replace(/^\/+|\/+$/g, ''),
+  };
+}
+
+export function validateDestination(d: Destination) {
+  if (!/^[a-z0-9]{3,24}$/.test(d.account))
+    throw new Error('Use a storage account name with 3 to 24 lowercase letters or digits.');
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(d.container) || d.container.includes('--'))
+    throw new Error('Enter a valid ADLS Gen2 container name.');
+  if (d.prefix && !validPath(d.prefix))
+    throw new Error('Use a relative folder, without empty segments or traversal.');
+}
+
+export const keyOf = (src: Pick<Source, 'lake' | 'path'>) => `${src.lake.id}/${src.path}`;
+
+export function toggleSource(all: Source[], src: Source, selected: boolean) {
+  const key = keyOf(src);
+  const next = all.filter((s) => keyOf(s) !== key && !keyOf(s).startsWith(key + '/'));
+  if (!selected || next.some((s) => key.startsWith(keyOf(s) + '/'))) return next;
+  return [...next, src];
+}
+
+export function validateSelection(spec: Selection) {
+  validateDestination(spec.destination);
+  validateSources(spec.sources);
+}
+
+function validateSources(sources: Source[]) {
+  if (!sources.length || sources.length > 100) throw new Error('Choose between 1 and 100 OneLake sources.');
+  const keys: string[] = [];
+  for (const source of sources) {
+    const { path, lake, kind } = source;
+    const supported =
+      kind === 'delta'
+        ? /^Tables\/[^/]+(?:\/[^/]+)?$/.test(path)
+        : (kind === 'file' || kind === 'folder') &&
+          (path.startsWith('Files/') || (kind === 'folder' && path === 'Files'));
+    if (
+      !supported ||
+      !uuid.test(lake.id) ||
+      typeof lake.name !== 'string' ||
+      !validPath(path) ||
+      path.toLowerCase().split('/').includes('_delta_log')
+    )
+      throw new Error('Select files, folders or complete Delta tables, not internal paths.');
+    const key = keyOf(source);
+    if (keys.some((k) => k === key || k.startsWith(key + '/') || key.startsWith(k + '/')))
+      throw new Error('A parent and its descendants cannot both be selected.');
+    keys.push(key);
+  }
+}
+
+export function checkTarget(plan: Pick<Plan, 'workspaceId'>, target: Target) {
+  if (
+    !uuid.test(target.workspace.id) ||
+    !uuid.test(target.lake.id) ||
+    plan.workspaceId.toLowerCase() === target.workspace.id.toLowerCase() ||
+    typeof target.schema !== 'string' ||
+    (target.schema && !/^[\p{L}\p{N}_-]+$/u.test(target.schema))
+  ) {
+    throw new Error('Choose a lakehouse in a separate recovery workspace.');
+  }
+}
+
+export function validatePlan(plan: Plan, ctx: Context) {
+  if (plan.schema !== 2 || plan.itemId !== ctx.itemId || plan.workspaceId !== ctx.workspace.id)
+    throw new Error('This definition belongs to a different item or version. Rebind it before use.');
+  if (
+    typeof plan.revision !== 'string' ||
+    !Array.isArray(plan.sources) ||
+    !Array.isArray(plan.notebooks) ||
+    !Array.isArray(plan.rules) ||
+    !plan.destination ||
+    ![plan.rpo, plan.rto].every((n) => Number.isSafeInteger(n) && n > 0)
+  )
+    throw new Error('The saved plan is invalid.');
+  for (const book of plan.notebooks) {
+    if (
+      !uuid.test(book.id) ||
+      !sha.test(book.signature) ||
+      book.workspaceId !== (book.restore?.target.workspace.id ?? plan.workspaceId)
+    )
+      throw new Error('Invalid notebook link.');
+    if (book.restore) {
+      checkTarget(plan, book.restore.target);
+      if (
+        ![book.restore.point, book.restore.attempt].every((id) => uuid.test(id)) ||
+        !sha.test(book.restore.digest)
+      )
+        throw new Error('Invalid recovery link.');
+    }
+    validateSelection(book);
+  }
+  if (plan.sources.length) validateSources(plan.sources);
+  const { account, container, prefix } = plan.destination;
+  if (![account, container, prefix].every((p) => typeof p === 'string'))
+    throw new Error('Invalid destination.');
+  if (account || container) validateDestination(plan.destination);
+  if (
+    new Set(plan.notebooks.map((b) => b.id)).size !== plan.notebooks.length ||
+    new Set(plan.rules.map((s) => s.id)).size !== plan.rules.length
+  )
+    throw new Error('Duplicate plan links.');
+  if (
+    plan.pending &&
+    (!plan.notebooks.some((b) => b.id === plan.pending?.notebookId) ||
+      !Number.isFinite(Date.parse(plan.pending.requested)) ||
+      (plan.pending.instanceId && !uuid.test(plan.pending.instanceId)))
+  )
+    throw new Error('Invalid run reference.');
+  for (const rule of plan.rules) {
+    if (
+      !uuid.test(rule.id) ||
+      typeof rule.name !== 'string' ||
+      !Array.isArray(rule.days) ||
+      typeof rule.enabled !== 'boolean' ||
+      !!rule.remoteId !== !!rule.notebookId ||
+      (rule.remoteId && !uuid.test(rule.remoteId)) ||
+      (rule.notebookId && !plan.notebooks.some((b) => !b.restore && b.id === rule.notebookId))
+    )
+      throw new Error('Invalid schedule link.');
+  }
+}
+
+export async function digest(value: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function definitionKey(plan: Plan) {
+  return JSON.stringify([
+    plan.itemId,
+    plan.workspaceId,
+    plan.sources.map((s) => [keyOf(s), s.kind]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    normalize(plan.destination),
+  ]);
+}
+
+export async function deployment(plan: Plan, restore?: Deployment['restore']): Promise<Deployment> {
+  const selection = {
+    sources: [...plan.sources].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1)),
+    destination: normalize(plan.destination),
+  };
+  validateSelection(selection);
+  if (restore) checkTarget(plan, restore.target);
+  const signature = await digest(JSON.stringify(['0.2.0', definitionKey(plan), restore]));
+  return {
+    ...selection,
+    id: '',
+    name: `PRA_${restore ? 'Test_' : ''}${signature.slice(0, 16)}`,
+    signature,
+    workspaceId: restore?.target.workspace.id ?? plan.workspaceId,
+    restore,
+  };
+}
+
+export function manifestPath(d: Destination, itemId: string, point: string) {
+  if (!uuid.test(itemId) || !uuid.test(point)) throw new Error('Invalid recovery point.');
+  validateDestination(d);
+  return [d.prefix, 'fabricpra', itemId, point, 'manifest.json'].filter(Boolean).join('/');
+}
+
+export function recoveryPaths(sources: Source[], target: Target, attempt: string) {
+  if (!uuid.test(attempt)) throw new Error('Invalid test ID.');
+  const namespace = target.schema ? `${target.schema}/` : '';
+  return sources.map((s, i) =>
+    s.kind === 'delta'
+      ? `Tables/${namespace}pra_${attempt.replaceAll('-', '')}_${i}`
+      : `Files/PRA_tests/${attempt}/${i}/${s.path.split('/').pop()}`
+  );
+}
+
+export function receiptStatus(r: Receipt, book: Deployment, itemId: string): Status {
+  if (
+    !r ||
+    r.format !== 'fabricpra/2' ||
+    !uuid.test(r.point) ||
+    !sha.test(r.hash) ||
+    r.signature !== book.signature ||
+    r.plan !== itemId ||
+    !Number.isFinite(Date.parse(r.asOf)) ||
+    r.operation !== (book.restore ? 'test' : 'backup') ||
+    (book.restore && r.point !== book.restore.attempt) ||
+    !Array.isArray(r.checks) ||
+    r.checks.length !== book.sources.length ||
+    !r.checks.length
+  )
+    return 'unverified';
+  for (const [idx, c] of r.checks.entries()) {
+    if (
+      !c ||
+      c.source !== keyOf(book.sources[idx]) ||
+      typeof c.ok !== 'boolean' ||
+      ![c.files, c.verified, c.bytes].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      c.verified > c.files ||
+      (c.ok &&
+        (!c.files ||
+          c.files !== c.verified ||
+          !c.digest ||
+          !sha.test(c.digest) ||
+          (book.sources[idx].kind === 'delta' && (!Number.isSafeInteger(c.version) || c.version! < 0))))
+    )
+      return 'unverified';
+  }
+
+  if (r.checks.every((c) => c.ok)) return 'verified';
+  return r.checks.some((c) => c.verified > 0) ? 'partial' : 'failed';
+}
+
+/** Match Python's sort_keys=True, ensure_ascii=True encoding of the manifest. */
+export async function receiptHash(receipt: Omit<Receipt, 'hash'>) {
+  const canonical = JSON.stringify(receipt, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]])
+        )
+      : value
+  ).replace(/[^\x20-\x7e]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  return digest(canonical);
+}
+
+export const count = (r: Run, what: 'verified' | 'files' | 'bytes') =>
+  r.receipt?.checks.reduce((total, c) => total + c[what], 0);
+export function metrics(runs: Run[]) {
+  const copies = runs.filter((r) => !r.book.restore);
+  const finished = copies.filter((r) => ['verified', 'partial', 'failed'].includes(r.status));
+  const successes = finished
+    .filter((r) => r.status === 'verified' && r.receipt)
+    .sort((a, b) => Date.parse(b.receipt!.asOf) - Date.parse(a.receipt!.asOf));
+  return {
+    latest: successes[0],
+    finished: finished.length,
+    successful: successes.length,
+    rate: finished.length ? Math.round((1000 * successes.length) / finished.length) / 10 : null,
+    active: copies.filter((r) => r.status === 'running' || r.status === 'queued').length,
+  };
+}
+
+export const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : 'The operation could not be completed.';
+export const duration = (run: Run) =>
+  run.ended ? Math.max(0, Date.parse(run.ended) - Date.parse(run.started)) : undefined;
+export const utc = (v: string) => new Date(v).toISOString().slice(0, 16).replace('T', ' ');
+
+export function filterRuns(runs: Run[], q: string, status: string, start: string, end: string) {
+  const since = start ? Date.parse(`${start}T00:00:00Z`) : -Infinity;
+  const until = end ? Date.parse(`${end}T00:00:00Z`) + 86400000 : Infinity;
+  const search = q.trim().toLowerCase();
+  return runs.filter(
+    (r) =>
+      (!status || status === r.status) &&
+      Date.parse(r.started) >= since &&
+      Date.parse(r.started) < until &&
+      [r.book.name, r.book.id, r.id, ...r.book.sources.map((s) => `${s.lake.name}/${s.path}`)].some((v) =>
+        v.toLowerCase().includes(search)
+      )
+  );
+}
+
+export function objectives(plan: Plan, runs: Run[], now: number) {
+  const current = definitionKey(plan);
+  const copies = runs.filter(
+    (r) =>
+      !r.book.restore &&
+      definitionKey({ ...plan, sources: r.book.sources, destination: r.book.destination }) === current
+  );
+  const { latest } = metrics(copies);
+  const age = latest?.receipt ? now - Date.parse(latest.receipt.asOf) : undefined;
+  const exercise = latest?.receipt
+    ? runs
+        .filter(
+          (r) =>
+            r.status === 'verified' &&
+            r.receipt &&
+            r.book.restore?.point === latest.receipt?.point &&
+            r.book.restore?.digest === latest.receipt?.hash &&
+            r.ended
+        )
+        .sort((a, b) => Date.parse(b.ended!) - Date.parse(a.ended!))[0]
+    : undefined;
+  const elapsed = exercise ? duration(exercise) : undefined;
+  return { latest, exercise, age: age !== undefined && age >= 0 ? age : undefined, elapsed };
+}

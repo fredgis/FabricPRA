@@ -1,490 +1,224 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { Button, Input, ProgressBar } from '@fluentui/react-components';
 import {
-  Tree,
-  TreeItem,
-  TreeItemLayout,
-  Checkbox,
-  Spinner,
-  makeStyles,
-  tokens,
-  MessageBar,
-  MessageBarBody,
-  Text,
-  Button,
-  Tooltip,
-} from '@fluentui/react-components';
-import { 
-  FolderRegular, 
-  DocumentRegular, 
-  DatabaseRegular,
-  BuildingRegular,
-  TableRegular,
-  ArrowSync20Regular,
+  ChevronDownRegular,
+  ChevronRightRegular,
+  DatabaseColor,
+  DocumentColor,
+  FolderFilled,
   FolderOpenRegular,
+  OrganizationRegular,
+  SearchRegular,
+  TableColor,
 } from '@fluentui/react-icons';
-import { useWorkloadClient } from '../context/WorkloadContext';
-import { WorkspaceClient, OneLakeClient, Workspace, Item, OneLakePathInfo } from '../clients';
+import { type Node, type Source } from '../types';
+import { errorText, keyOf, toggleSource } from '../model';
+import { useEditor, useWords } from '../context/WorkloadContext';
 
-const useStyles = makeStyles({
-  container: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    flex: 1,
-    overflow: 'hidden',
-  },
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalS}`,
-    backgroundColor: tokens.colorBrandBackground2,
-    borderRadius: tokens.borderRadiusMedium,
-    flexShrink: 0,
-  },
-  headerTitle: {
-    color: tokens.colorBrandForeground1,
-    fontWeight: tokens.fontWeightSemibold,
-  },
-  treeContainer: {
-    padding: tokens.spacingVerticalS,
-    flex: 1,
-    overflowY: 'auto',
-    border: `1px solid ${tokens.colorNeutralStroke1}`,
-    borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: tokens.colorNeutralBackground1,
-    // Custom scrollbar
-    '&::-webkit-scrollbar': {
-      width: '8px',
-    },
-    '&::-webkit-scrollbar-track': {
-      background: 'transparent',
-    },
-    '&::-webkit-scrollbar-thumb': {
-      background: tokens.colorNeutralStroke1,
-      borderRadius: tokens.borderRadiusMedium,
-    },
-  },
-  loading: {
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: tokens.spacingVerticalXXL,
-    flex: 1,
-  },
-  error: {
-    marginBottom: tokens.spacingVerticalM,
-  },
-  workspaceItem: {
-    color: tokens.colorBrandForeground1,
-    fontWeight: tokens.fontWeightSemibold,
-  },
-  lakehouseItem: {
-    color: tokens.colorPalettePurpleForeground2,
-  },
-  folderItem: {
-    color: tokens.colorPaletteYellowForeground2,
-  },
-  tableItem: {
-    color: tokens.colorPaletteGreenForeground2,
-  },
-  fileItem: {
-    color: tokens.colorNeutralForeground2,
-  },
-  selectedItem: {
-    backgroundColor: tokens.colorBrandBackground2,
-    borderRadius: tokens.borderRadiusSmall,
-  },
-  loadingIndicator: {
-    marginLeft: tokens.spacingHorizontalXS,
-  },
-  emptyState: {
-    padding: tokens.spacingVerticalL,
-    textAlign: 'center',
-    color: tokens.colorNeutralForeground3,
-    fontStyle: 'italic',
-  },
-  treeItemContent: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalXS,
-  },
-});
-
-interface OneLakeTreeBrowserProps {
-  selectedPaths: string[];
-  onSelectionChange: (paths: string[]) => void;
+export function SourceIcon({ kind }: { kind: Node['kind'] }) {
+  const Icon = {
+    delta: TableColor,
+    schema: OrganizationRegular,
+    lake: DatabaseColor,
+    folder: FolderFilled,
+    file: DocumentColor,
+  }[kind];
+  return <Icon aria-hidden className={`source-icon ${kind}`} />;
 }
+export const nameOf = (node: Node) => node.path.split('/').at(-1) || node.lake.name;
+const expandable = (n: Node) => !['delta', 'file'].includes(n.kind);
 
-// Tree node structure
-interface TreeNode {
-  id: string;
-  name: string;
-  path: string;
-  fullPath: string; // For OneLake API calls
-  type: 'workspace' | 'lakehouse' | 'folder' | 'file' | 'table' | 'schema';
-  workspaceId?: string;
-  itemId?: string;
-  children?: TreeNode[];
-  isLoading?: boolean;
-  isLoaded?: boolean;
-}
-
-export const OneLakeTreeBrowser: React.FC<OneLakeTreeBrowserProps> = ({
-  selectedPaths,
-  onSelectionChange,
-}) => {
-  const styles = useStyles();
-  const [treeData, setTreeData] = useState<TreeNode[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
-
-  // Get workloadClient from context
-  let workloadClient;
-  try {
-    workloadClient = useWorkloadClient();
-  } catch {
-    workloadClient = null;
-  }
-
-  const workspaceClient = useMemo(
-    () => workloadClient ? new WorkspaceClient(workloadClient) : null,
-    [workloadClient]
-  );
-  
-  const oneLakeClient = useMemo(
-    () => workloadClient ? new OneLakeClient(workloadClient) : null,
-    [workloadClient]
-  );
-
-  // Load initial workspaces
+function Branch({ parent, query, depth = 0 }: { parent?: Node; query: string; depth?: number }) {
+  const { gateway, plan } = useEditor(),
+    t = useWords();
+  const [nodes, setNodes] = useState<Node[]>();
+  const [attempt, retry] = useState(0);
+  const [problem, setProblem] = useState('');
   useEffect(() => {
-    loadWorkspaces();
-  }, []);
-
-  const loadWorkspaces = async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      if (!workspaceClient) {
-        setTreeData([{
-          id: 'no-fabric',
-          name: '⚠️ Open this from Microsoft Fabric to browse OneLake',
-          path: '/',
-          fullPath: '/',
-          type: 'folder',
-        }]);
-        setLoading(false);
-        return;
-      }
-
-      console.log('🔄 Loading workspaces...');
-      const workspaces = await workspaceClient.getAllWorkspaces();
-      console.log(`✅ Loaded ${workspaces.length} workspaces`);
-
-      const workspaceNodes: TreeNode[] = await Promise.all(
-        workspaces.map(async (ws: Workspace) => {
-          let lakehouses: TreeNode[] = [];
-          try {
-            const items = await workspaceClient.getLakehouses(ws.id);
-            lakehouses = items.map((lh: Item) => ({
-              id: `${ws.id}/${lh.id}`,
-              name: lh.displayName,
-              path: `/${ws.displayName}/${lh.displayName}`,
-              fullPath: `${ws.id}/${lh.id}`,
-              type: 'lakehouse' as const,
-              workspaceId: ws.id,
-              itemId: lh.id,
-              isLoaded: false,
-              children: [
-                {
-                  id: `${ws.id}/${lh.id}/Files`,
-                  name: 'Files',
-                  path: `/${ws.displayName}/${lh.displayName}/Files`,
-                  fullPath: `${ws.id}/${lh.id}/Files`,
-                  type: 'folder' as const,
-                  workspaceId: ws.id,
-                  itemId: lh.id,
-                  isLoaded: false,
-                  children: [],
-                },
-                {
-                  id: `${ws.id}/${lh.id}/Tables`,
-                  name: 'Tables',
-                  path: `/${ws.displayName}/${lh.displayName}/Tables`,
-                  fullPath: `${ws.id}/${lh.id}/Tables`,
-                  type: 'folder' as const,
-                  workspaceId: ws.id,
-                  itemId: lh.id,
-                  isLoaded: false,
-                  children: [],
-                },
-              ],
-            }));
-          } catch (err) {
-            console.warn(`Failed to load lakehouses for ${ws.displayName}`);
-          }
-
-          return {
-            id: ws.id,
-            name: ws.displayName,
-            path: `/${ws.displayName}`,
-            fullPath: ws.id,
-            type: 'workspace' as const,
-            workspaceId: ws.id,
-            children: lakehouses,
-          };
-        })
-      );
-
-      setTreeData(workspaceNodes);
-    } catch (err: any) {
-      console.error('Failed to load workspaces:', err);
-      setError(`Failed to load: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Load folder contents recursively
-  const loadFolderContents = useCallback(async (node: TreeNode) => {
-    if (!oneLakeClient || !node.workspaceId || !node.itemId || node.isLoaded) {
-      console.log(`⏭️ Skipping load: loaded=${node.isLoaded}, hasClient=${!!oneLakeClient}`);
-      return;
-    }
-
-    // Determine the path relative to the item (fullPath format: workspaceId/itemId/path)
-    const fullPathParts = node.fullPath.split('/');
-    // Skip workspaceId (index 0) and itemId (index 1)
-    const relativePath = fullPathParts.length > 2 ? fullPathParts.slice(2).join('/') : '';
-    
-    console.log(`🔄 Loading contents for: ${node.name}`);
-    console.log(`   fullPath: ${node.fullPath}`);
-    console.log(`   relativePath: ${relativePath}`);
-
-    // Update loading state
-    setTreeData(prev => updateNodeInTree(prev, node.id, { isLoading: true }));
-
-    try {
-      const paths = await oneLakeClient.listPath(node.workspaceId, node.itemId, relativePath);
-      
-      const isTablesFolder = relativePath.startsWith('Tables');
-      
-      const children: TreeNode[] = paths.map((p: OneLakePathInfo) => {
-        const childPath = relativePath ? `${relativePath}/${p.name}` : p.name;
-        const isDirectory = p.isDirectory;
-        
-        // Determine type based on context
-        let nodeType: TreeNode['type'] = 'file';
-        if (isDirectory) {
-          if (isTablesFolder && !relativePath.includes('/')) {
-            nodeType = 'schema'; // First level under Tables = schema
-          } else if (isTablesFolder) {
-            nodeType = 'table'; // Deeper levels under Tables = tables
-          } else {
-            nodeType = 'folder';
-          }
-        } else {
-          nodeType = isTablesFolder ? 'table' : 'file';
-        }
-
-        return {
-          id: `${node.id}/${p.name}`,
-          name: p.name,
-          path: `${node.path}/${p.name}`,
-          fullPath: `${node.workspaceId}/${node.itemId}/${childPath}`,
-          type: nodeType,
-          workspaceId: node.workspaceId,
-          itemId: node.itemId,
-          isLoaded: false,
-          children: isDirectory ? [] : undefined,
-        };
+    let live = true;
+    setProblem('');
+    setNodes(undefined);
+    gateway
+      .children(parent)
+      .then((data) => {
+        if (live) setNodes(data);
+      })
+      .catch((e) => {
+        if (live) setProblem(errorText(e));
       });
-
-      setTreeData(prev => updateNodeInTree(prev, node.id, { 
-        children, 
-        isLoading: false, 
-        isLoaded: true 
-      }));
-      console.log(`✅ Loaded ${children.length} items in ${node.name}`);
-    } catch (err: any) {
-      console.error(`Failed to load ${node.name}:`, err);
-      setTreeData(prev => updateNodeInTree(prev, node.id, { 
-        isLoading: false, 
-        isLoaded: true,
-        children: []
-      }));
-    }
-  }, [oneLakeClient]);
-
-  // Helper to update a node in the tree
-  const updateNodeInTree = (nodes: TreeNode[], nodeId: string, updates: Partial<TreeNode>): TreeNode[] => {
-    return nodes.map(node => {
-      if (node.id === nodeId) {
-        return { ...node, ...updates };
-      }
-      if (node.children) {
-        return { ...node, children: updateNodeInTree(node.children, nodeId, updates) };
-      }
-      return node;
-    });
-  };
-
-  // Handle node expansion
-  const handleToggleExpand = useCallback((node: TreeNode) => {
-    setExpandedNodes(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(node.id)) {
-        newSet.delete(node.id);
-      } else {
-        newSet.add(node.id);
-        // Load contents if this is a folder-like node and not loaded
-        if (node.children !== undefined && !node.isLoaded && node.type !== 'workspace') {
-          loadFolderContents(node);
-        }
-      }
-      return newSet;
-    });
-  }, [loadFolderContents]);
-
-  // Handle selection toggle
-  const handleToggleSelection = useCallback((_path: string, fullPath: string, checked: boolean) => {
-    if (checked) {
-      onSelectionChange([...selectedPaths, fullPath]);
-    } else {
-      onSelectionChange(selectedPaths.filter(p => p !== fullPath));
-    }
-  }, [selectedPaths, onSelectionChange]);
-
-  // Get icon for node type with colors
-  const getIcon = (node: TreeNode) => {
-    switch (node.type) {
-      case 'workspace': 
-        return <BuildingRegular className={styles.workspaceItem} />;
-      case 'lakehouse': 
-        return <DatabaseRegular className={styles.lakehouseItem} />;
-      case 'schema':
-      case 'table': 
-        return <TableRegular className={styles.tableItem} />;
-      case 'folder': 
-        return expandedNodes.has(node.id) 
-          ? <FolderOpenRegular className={styles.folderItem} />
-          : <FolderRegular className={styles.folderItem} />;
-      default: 
-        return <DocumentRegular className={styles.fileItem} />;
-    }
-  };
-
-  // Get text style for node type
-  const getTextStyle = (node: TreeNode): string => {
-    switch (node.type) {
-      case 'workspace': return styles.workspaceItem;
-      case 'lakehouse': return styles.lakehouseItem;
-      case 'table':
-      case 'schema': return styles.tableItem;
-      default: return '';
-    }
-  };
-
-  // Render a tree node
-  const renderNode = (node: TreeNode): React.ReactNode => {
-    const isExpanded = expandedNodes.has(node.id);
-    const isSelected = selectedPaths.includes(node.fullPath);
-    const hasChildren = node.children !== undefined;
-    const canSelect = node.type !== 'workspace'; // Can't select workspaces
-
+    return () => {
+      live = false;
+    };
+  }, [gateway, parent, attempt]);
+  if (problem)
     return (
-      <TreeItem 
-        key={node.id}
-        itemType={hasChildren ? 'branch' : 'leaf'}
-        open={isExpanded}
-        onOpenChange={() => handleToggleExpand(node)}
-      >
-        <Tooltip content={node.fullPath} relationship="description" positioning="after">
-          <TreeItemLayout
-            className={isSelected ? styles.selectedItem : ''}
-            iconBefore={getIcon(node)}
-            aside={
-              canSelect ? (
-                <Checkbox
-                  checked={isSelected}
-                  onChange={(_, data) => handleToggleSelection(node.path, node.fullPath, data.checked === true)}
-                  onClick={(e) => e.stopPropagation()}
-                />
-              ) : undefined
-            }
-          >
-            <span className={`${styles.treeItemContent} ${getTextStyle(node)}`}>
-              {node.name}
-              {node.isLoading && (
-                <Spinner size="extra-tiny" className={styles.loadingIndicator} />
-              )}
-            </span>
-          </TreeItemLayout>
-        </Tooltip>
-        
-        {hasChildren && isExpanded && (
-          <Tree>
-            {node.children!.length > 0 ? (
-              node.children!.map(child => renderNode(child))
-            ) : (
-              !node.isLoading && node.isLoaded && (
-                <TreeItem key={`${node.id}-empty`} itemType="leaf">
-                  <TreeItemLayout>
-                    <span className={styles.emptyState}>Empty</span>
-                  </TreeItemLayout>
-                </TreeItem>
-              )
-            )}
-          </Tree>
-        )}
-      </TreeItem>
-    );
-  };
-
-  if (loading) {
-    return (
-      <div className={styles.loading}>
-        <Spinner label="Loading OneLake structure..." />
+      <div role="alert" className="branch-message">
+        {problem}{' '}
+        <Button size="small" onClick={() => retry(attempt + 1)}>
+          {t('Retry', 'Réessayer')}
+        </Button>
       </div>
     );
-  }
+  if (!nodes)
+    return (
+      <div className="branch-message" role="status">
+        {t('Reading OneLake...', 'Lecture de OneLake...')}
+        <ProgressBar />
+      </div>
+    );
+  if (!nodes.length)
+    return (
+      <p className="branch-message">
+        {parent
+          ? t('This folder is empty.', 'Dossier vide.')
+          : t(
+              'No lakehouse found. Add one to this workspace first.',
+              'Ajoutez un lakehouse à cet espace de travail.'
+            )}
+      </p>
+    );
+  const matches = nodes.filter(
+    (n) => !query || expandable(n) || `${n.lake.name}/${n.path}`.toLowerCase().includes(query)
+  );
+  return matches.length ? (
+    <ul>
+      {matches.map((n) => (
+        <Entry
+          key={keyOf(n)}
+          node={n}
+          depth={depth}
+          query={query}
+          initial={
+            expandable(n) &&
+            ((depth === 0 && n === nodes[0]) ||
+              plan.sources.some((s) => keyOf(s).startsWith(keyOf(n) + (n.path ? '/' : ''))))
+          }
+        />
+      ))}
+    </ul>
+  ) : (
+    <p className="branch-message">{t('No matching item.', 'Aucun résultat.')}</p>
+  );
+}
 
+function Entry({
+  node,
+  initial,
+  query,
+  depth,
+}: {
+  node: Node;
+  initial: boolean;
+  query: string;
+  depth: number;
+}) {
+  const t = useWords();
+  const { plan, writable, busy, update } = useEditor();
+  const [open, setOpen] = useState(initial);
+  const id = useId();
+  const key = keyOf(node);
+  const label = nameOf(node);
+  const group = expandable(node);
+  const implicit = plan.sources.some((s) => key.startsWith(keyOf(s) + '/'));
+  const selected = implicit || plan.sources.some((s) => keyOf(s) === key);
+  const subset =
+    !selected && node.kind === 'folder' && plan.sources.some((s) => keyOf(s).startsWith(key + '/'));
+  const selectable = node.kind !== 'schema' && node.kind !== 'lake';
+  const toggle = () => {
+    if (node.kind === 'lake' || node.kind === 'schema' || implicit || busy || !writable) return;
+    const src: Source = { kind: node.kind, lake: node.lake, path: node.path };
+    update({ sources: toggleSource(plan.sources, src, !selected) });
+  };
   return (
-    <div className={styles.container}>
-      <div className={styles.header}>
-        <Text className={styles.headerTitle}>📂 OneLake Explorer</Text>
-        <Button
-          icon={<ArrowSync20Regular />}
-          appearance="subtle"
-          size="small"
-          onClick={loadWorkspaces}
-          title="Refresh"
+    <li>
+      <div
+        className={`tree-row ${selected ? 'selected' : ''}`}
+        style={{ paddingInlineStart: Math.min(92, depth * 16) + 4 }}
+        title={`${node.lake.name}/${node.path}`}
+      >
+        {group ? (
+          <button
+            className="tree-expander"
+            aria-controls={id}
+            aria-expanded={open}
+            aria-label={`${open ? t('Collapse', 'Réduire') : t('Expand', 'Développer')} ${label}`}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? <ChevronDownRegular /> : <ChevronRightRegular />}
+          </button>
+        ) : (
+          <span className="tree-indent" />
+        )}
+        {selectable ? (
+          <input
+            ref={(el) => {
+              if (el) el.indeterminate = subset;
+            }}
+            type="checkbox"
+            aria-label={label}
+            checked={selected}
+            onChange={toggle}
+            disabled={implicit || busy || !writable}
+          />
+        ) : null}
+        {node.kind === 'folder' && open ? (
+          <FolderOpenRegular className="source-icon folder" />
+        ) : (
+          <SourceIcon kind={node.kind} />
+        )}
+        <button
+          className="tree-name"
+          disabled={!group && (!writable || implicit || busy)}
+          onClick={group ? () => setOpen(!open) : toggle}
+        >
+          {label}
+        </button>
+      </div>
+      {group ? (
+        <div id={id} hidden={!open}>
+          {open ? <Branch parent={node} query={query} depth={depth + 1} /> : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export default function OneLakeTreeBrowser() {
+  const { treeKey, gateway } = useEditor(),
+    t = useWords();
+  const [filter, setFilter] = useState('');
+  const search = t('Filter expanded folders', 'Filtrer les dossiers ouverts');
+  return (
+    <aside className="explorer pane" aria-labelledby="explorer-title">
+      <div className="pane-heading">
+        <h2 id="explorer-title">
+          <DatabaseColor />
+          {t('OneLake Explorer', 'Explorateur OneLake')}
+        </h2>
+      </div>
+      <div className="tree-search">
+        <Input
+          type="search"
+          value={filter}
+          onChange={(_, d) => setFilter(d.value)}
+          contentBefore={<SearchRegular />}
+          aria-label={search}
+          placeholder={search}
         />
       </div>
-      
-      {error && (
-        <MessageBar intent="error" className={styles.error}>
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
-      )}
-      
-      <div className={styles.treeContainer}>
-        {treeData.length === 0 ? (
-          <div className={styles.emptyState}>
-            No workspaces found
-          </div>
-        ) : (
-          <Tree 
-            aria-label="OneLake Explorer"
-            defaultOpenItems={[]}
-          >
-            {treeData.map(node => renderNode(node))}
-          </Tree>
-        )}
+      <div className="workspace">
+        <OrganizationRegular />
+        {gateway.context.workspace.name}
       </div>
-    </div>
+      <div className="tree">
+        <Branch key={treeKey} query={filter.trim().toLowerCase()} />
+      </div>
+      <p className="pane-note">
+        {t(
+          'Select files, folders or complete Delta tables.',
+          'Sélectionnez des fichiers, des dossiers ou des tables Delta entières.'
+        )}
+      </p>
+    </aside>
   );
-};
+}

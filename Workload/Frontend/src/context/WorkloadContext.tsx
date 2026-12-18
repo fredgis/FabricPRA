@@ -1,27 +1,223 @@
-import React, { createContext, useContext } from 'react';
-import { WorkloadClientAPI } from '@ms-fabric/workload-client';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { errorText, normalize } from '../model';
+import { PlanCommands } from '../operations';
+import type { Deployment, Gateway, Inventory, Plan, Rule, Run } from '../types';
 
-interface WorkloadContextType {
-  workloadClient: WorkloadClientAPI | null;
-}
+export type Page = 'Configuration' | 'Executions' | 'Schedules' | 'Notebooks';
+export type Panel =
+  | { kind: 'deployed'; book: Deployment }
+  | { kind: 'edit'; rule?: Rule; book?: Deployment; assign?: boolean }
+  | { kind: 'delete'; rule: Rule }
+  | { kind: 'detail' | 'restore'; run: Run }
+  | { kind: 'objectives' | 'reset' | 'release' }
+  | { kind: 'execute'; book?: Deployment };
+type Notice = { message: string; error?: boolean };
+const empty: Inventory = { runs: [], problems: [], available: [], schedules: {} };
+export const Words = createContext((en: string, fr: string) =>
+  document.documentElement.lang === 'fr' ? fr : en
+);
+export const useWords = () => useContext(Words);
 
-const WorkloadContext = createContext<WorkloadContextType>({ workloadClient: null });
-
-export const WorkloadProvider: React.FC<{
-  workloadClient: WorkloadClientAPI;
-  children: React.ReactNode;
-}> = ({ workloadClient, children }) => {
-  return (
-    <WorkloadContext.Provider value={{ workloadClient }}>
-      {children}
-    </WorkloadContext.Provider>
-  );
-};
-
-export const useWorkloadClient = (): WorkloadClientAPI => {
-  const context = useContext(WorkloadContext);
-  if (!context.workloadClient) {
-    throw new Error('useWorkloadClient must be used within a WorkloadProvider');
+export function useEditorState(gateway: Gateway, initial: Plan, modified: (value: boolean) => void) {
+  const t = useWords();
+  const [page, setPage] = useState<Page>('Configuration');
+  const [panel, selectPanel] = useState<Panel>();
+  const trigger = useRef<HTMLElement>();
+  const setPanel = useCallback((next?: Panel) => {
+    if (
+      next &&
+      !trigger.current &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+    ) {
+      trigger.current = document.activeElement;
+    }
+    selectPanel(next);
+  }, []);
+  useEffect(() => {
+    if (panel || !trigger.current) return;
+    const previous = trigger.current;
+    const frame = requestAnimationFrame(() => {
+      trigger.current = undefined;
+      if (previous.isConnected && !previous.matches(':disabled')) previous.focus({ preventScroll: true });
+      else
+        document.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [panel]);
+  const [saved, setSaved] = useState(initial);
+  const [plan, setPlan] = useState(initial);
+  const [inventory, setInventory] = useState(empty);
+  const [notice, notify] = useState<Notice>();
+  const [working, setWorking] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [poll, setPoll] = useState<{ when: number; until: number }>();
+  const [treeKey, setTreeKey] = useState(0);
+  const lock = useRef(false);
+  const seq = useRef(0);
+  const source = useRef(initial);
+  const commands = useMemo(() => new PlanCommands(gateway), [gateway]);
+  const writable = gateway.context.canWrite && !poll;
+  const busy = !!working;
+  const dirty = saved !== plan;
+  useEffect(() => {
+    modified(dirty || busy);
+    return () => modified(false);
+  }, [dirty, busy, modified]);
+  const commit = useCallback((p: Plan) => {
+    source.current = p;
+    setSaved(p);
+    setPlan(p);
+  }, []);
+  const refresh = useCallback(async () => {
+    const current = ++seq.current;
+    setLoading(true);
+    try {
+      const next = await gateway.inventory(source.current);
+      if (current !== seq.current) return;
+      setInventory(next);
+      return next;
+    } catch (e) {
+      if (current === seq.current) setInventory({ ...empty, problems: [errorText(e)] });
+    } finally {
+      if (current === seq.current) setLoading(false);
+    }
+  }, [gateway]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  const perform = useCallback(async (label: string, action: () => Promise<void>) => {
+    if (lock.current) return;
+    lock.current = true;
+    notify(undefined);
+    setWorking(label);
+    try {
+      await action();
+    } catch (e) {
+      notify({ message: errorText(e), error: true });
+    } finally {
+      lock.current = false;
+      setWorking('');
+    }
+  }, []);
+  function submitted(result: { instanceId?: string; retryAfter: number }) {
+    setPanel(undefined);
+    setPage('Executions');
+    notify({
+      message: result.instanceId
+        ? t(
+            'Request accepted. Waiting for the job, not yet verified.',
+            'Demande acceptée. En attente du résultat, pas encore vérifié.'
+          )
+        : t(
+            'No job ID returned. Review the history before retrying.',
+            'Aucun ID reçu. Consultez l’historique avant de réessayer.'
+          ),
+    });
+    setPoll({ when: Date.now() + result.retryAfter * 1000, until: Date.now() + 15 * 60000 });
   }
-  return context.workloadClient;
-};
+  useEffect(() => {
+    if (!poll || busy) return;
+    let cancelled = false;
+    const timer = setTimeout(
+      async () => {
+        if (lock.current) return;
+        const next = await refresh();
+        if (cancelled) return;
+        const pending = source.current.pending;
+        const run = next?.runs.find((r) => r.book.id === pending?.notebookId && r.id === pending?.instanceId);
+        if (run && pending && !['queued', 'running'].includes(run.status)) {
+          setPoll(undefined);
+          await perform(t('Updating history', 'Mise à jour de l’historique'), async () => {
+            const p = await gateway.save({ ...source.current, pending: undefined });
+            commit(p);
+          });
+        } else if (Date.now() > poll.until || !pending?.instanceId) setPoll(undefined);
+        else setPoll({ ...poll, when: Date.now() + (gateway.demo ? 1500 : 30000) });
+      },
+      Math.max(0, poll.when - Date.now())
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [poll, busy, refresh, perform, commit, gateway, t]);
+  const update = (changes: Partial<Plan>) => {
+    if (!writable || busy) return;
+    notify(undefined);
+    setPlan((p) => ({ ...p, ...changes }));
+  };
+  const persist = (changes: Partial<Plan> = {}) =>
+    perform(t('Saving plan', 'Enregistrement'), async () => {
+      const draft = { ...plan, ...changes, destination: normalize(plan.destination) };
+      commit(await gateway.save(draft));
+      setPanel(undefined);
+      notify({
+        message: gateway.demo
+          ? t(
+              'Draft saved until you reload this demo.',
+              'Brouillon conservé jusqu’au rechargement de la démo.'
+            )
+          : t('Plan saved in Fabric.', 'Plan enregistré dans Fabric.'),
+      });
+    });
+  const reload = () =>
+    perform(t('Reloading the plan', 'Rechargement du plan'), async () => {
+      commit(await gateway.load());
+      setTreeKey((k) => k + 1);
+      setPanel(undefined);
+      await refresh();
+    });
+  const deploy = () =>
+    perform(t('Deploying notebook', 'Déploiement du notebook'), async () => {
+      const linked = await commands.deploy(plan);
+      commit(linked.plan);
+      setPanel({ kind: 'deployed', book: linked.book });
+      await refresh();
+    });
+  const navigate = (tab: Page) => {
+    setPage(tab);
+    setPanel(undefined);
+    notify(undefined);
+  };
+  const show = (next?: Panel) => {
+    if (!lock.current) {
+      setPanel(next);
+      if (next) notify(undefined);
+    }
+  };
+  return {
+    page,
+    navigate,
+    panel,
+    show,
+    setPanel,
+    plan,
+    update,
+    persist,
+    commit,
+    reload,
+    deploy,
+    inventory,
+    loading,
+    refresh,
+    treeKey,
+    notice,
+    notify,
+    working,
+    writable,
+    busy,
+    dirty,
+    perform,
+    submitted,
+    commands,
+    gateway,
+    polling: !!poll,
+  };
+}
+export const WorkloadContext = createContext<ReturnType<typeof useEditorState> | null>(null);
+export function useEditor() {
+  const editor = useContext(WorkloadContext);
+  if (!editor) throw new Error('No plan loaded.');
+  return editor;
+}

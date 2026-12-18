@@ -1,28 +1,26 @@
 {
   "name": "PRAZoneConfig",
-  "displayName": "PRA Zone Configuration",
-  "description": "Configuration for PRA zone-based disaster recovery",
-  "icon": "BoxMultiplySolid",
-  "category": "Data Management",
-  "capabilities": {
-    "gitIntegration": true,
-    "jobScheduling": false
+  "version": "1.100",
+  "displayName": "PRA recovery plan",
+  "displayNamePlural": "PRA recovery plans",
+  "editor": { "path": "/PRAZoneConfig-editor" },
+  "icon": { "name": "assets/pra.png" },
+  "activeIcon": { "name": "assets/pra.png" },
+  "compatibleItemTypes": ["Lakehouse"],
+  "contextMenuItems": [],
+  "quickActionItems": [],
+  "supportedInMonitoringHub": false,
+  "supportedInDatahubL1": true,
+  "itemJobActionConfig": {},
+  "editorTab": {
+    "onDeactivate": "item.tab.onDeactivate",
+    "canDeactivate": "item.tab.canDeactivate",
+    "canDestroy": "item.tab.canDestroy",
+    "onDestroy": "item.tab.onDestroy",
+    "onDelete": "item.tab.onDelete"
   },
-  "actions": [
-    {
-      "name": "configure",
-      "displayName": "Configure Zones",
-      "icon": "Settings"
-    },
-    {
-      "name": "execute",
-      "displayName": "Run Backup",
-      "icon": "Play"
-    },
-    {
-      "name": "monitor",
-      "displayName": "Monitor Jobs",
-      "icon": "ProcessMetaTask"
-    }
-  ]
+  "createItemDialogConfig": {
+    "onCreationFailure": { "action": "item.onCreationFailure" },
+    "onCreationSuccess": { "action": "item.onCreationSuccess" }
+  }
 }

@@ -1,62 +1,24 @@
-import {
-  createWorkloadClient,
-  InitParams,
-  NotificationType,
-} from '@ms-fabric/workload-client';
+import { createWorkloadClient, NotificationType } from '@ms-fabric/workload-client';
+import { editorPath, uuid, workloadName } from './model';
 
-export async function initialize(params: InitParams) {
-  console.log('🚀 Worker initialization started with params:', params);
-
-  const workloadClient = createWorkloadClient();
-  console.log('✅ WorkloadClient created successfully');
-
-  workloadClient.action.onAction(async function ({ action, data }) {
-    console.log(`🎯 Worker Action received: ${action}`, data);
-
-    switch (action) {
-      case 'item.onCreationSuccess': {
-        const itemData = data as { item: { objectId: string; itemType: string } };
-        console.log('✅ Item created successfully:', itemData.item);
-        
-        // Navigate to the editor (fire-and-forget to avoid blocking the creation dialog)
-        workloadClient.page.open({
-          workloadName: 'Org.PRAZoneManager',
-          route: `/PRAZoneConfig-editor/${itemData.item.objectId}` as any,
-        }).catch((err) => console.error('Navigation error:', err));
+export async function initialize() {
+  const client = createWorkloadClient();
+  client.action.onAction(async ({ action, data }) => {
+    if (action === 'item.onCreationSuccess') {
+      const itemId = (data as { item?: { objectId?: string } })?.item?.objectId;
+      if (itemId && uuid.test(itemId)) {
+        await client.page.open({ workloadName, route: { path: `${editorPath}/${itemId}` } });
         return { succeeded: true };
       }
-
-      case 'item.onCreationFailure': {
-        const failureData = data as { errorCode?: string; resultCode?: string };
-        console.error('❌ Item creation failed:', failureData);
-        
-        await workloadClient.notification.open({
-          title: 'Error creating item',
-          notificationType: NotificationType.Error,
-          message: `Failed to create item. Error: ${failureData.errorCode || 'Unknown'}`,
-        });
-        return;
-      }
-
-      case 'getItemSettings': {
-        const settingsData = data as { item: { objectId: string; itemType: string } };
-        return [
-          {
-            name: 'about',
-            displayName: 'About',
-            workloadSettingLocation: {
-              workloadName: 'Org.PRAZoneManager',
-              route: `/PRAZoneConfig-about/${settingsData.item.objectId}` as any,
-            },
-          },
-        ];
-      }
-
-      default:
-        console.warn('Unknown worker action received:', action);
-        return {};
     }
+    if (action === 'item.onCreationFailure' || action === 'item.onCreationSuccess') {
+      await client.notification.open({
+        title: 'FabricPRA',
+        notificationType: NotificationType.Error,
+        message: 'Unable to open the new plan. Check the workspace before trying again.',
+      });
+      return { succeeded: false };
+    }
+    return {};
   });
-
-  console.log('✅ Worker initialized successfully');
 }
