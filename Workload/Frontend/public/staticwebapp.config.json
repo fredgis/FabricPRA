@@ -1,0 +1,12 @@
+{
+  "navigationFallback": {"rewrite": "/index.html", "exclude": ["/assets/*", "/*.png", "/*.ico"]},
+  "routes": [
+    {"route": "/assets/*", "headers": {"cache-control": "public, max-age=31536000, immutable"}},
+    {"route": "/index.html", "headers": {"cache-control": "no-cache"}}
+  ],
+  "globalHeaders": {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://api.fabric.microsoft.com https://onelake.dfs.fabric.microsoft.com https://*.dfs.core.windows.net; frame-ancestors https://app.fabric.microsoft.com https://app.powerbi.com https://*.fabric.microsoft.com https://*.powerbi.com; base-uri 'none'; object-src 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin"
+  }
+}

@@ -1,0 +1,327 @@
+import { PayloadType, Permissions, type WorkloadClientAPI } from '@ms-fabric/workload-client';
+import {
+  deployment,
+  editorPath,
+  emptyPlan,
+  errorText,
+  itemName,
+  receiptHash,
+  receiptStatus,
+  validatePlan,
+  workloadName,
+} from '../model';
+import { base64, ipynb, notebook } from '../notebook';
+import type {
+  Cell,
+  Context,
+  Deployment,
+  Gateway,
+  Inventory,
+  Item,
+  NativeSchedule,
+  Node,
+  Plan,
+  Receipt,
+  Run,
+  Selection,
+  Target,
+} from '../types';
+import { FabricClient, id, jobId, pooled, retryDelay } from './FabricClient';
+import { OneLakeClient } from './OneLakeClient';
+
+const partName = 'fabricpra.json';
+interface RemoteItem {
+  id: string;
+  displayName: string;
+  description?: string;
+  type?: string;
+}
+interface Job {
+  id: string;
+  itemId: string;
+  status: string;
+  startTimeUtc: string;
+  endTimeUtc?: string;
+  exitValue?: string;
+  properties?: { exitValue?: string };
+  failureReason?: { errorCode?: string };
+}
+
+export function resolveItem(url: URL) {
+  const route = url.pathname.split('/').filter(Boolean);
+  const pos = route.indexOf(editorPath.slice(1));
+  const ids = [
+    pos < 0 ? null : route[pos + 1],
+    ...['itemId', 'itemObjectId', 'objectId'].map((k) => url.searchParams.get(k)),
+  ].filter(Boolean) as string[];
+  if (new Set(ids).size !== 1) throw new Error('Open a single FabricPRA plan from its workspace.');
+  return id(ids[0]);
+}
+
+const decode = (payload: string) =>
+  new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+const itemPath = (book: Deployment) => `workspaces/${id(book.workspaceId)}/items/${id(book.id)}`;
+const timestamp = (s: string) => new Date(/Z$|[+-]\d\d:\d\d$/i.test(s) ? s : s + 'Z').toISOString();
+const marker = (plan: string, book: Deployment) => `FabricPRA/2 ${plan} ${book.signature}`;
+
+export class FabricGateway implements Gateway {
+  readonly demo = false;
+  private readonly lake: OneLakeClient;
+  private readonly completed = new Map<string, Run>();
+
+  private constructor(
+    private client: WorkloadClientAPI,
+    private api: FabricClient,
+    readonly context: Context
+  ) {
+    this.lake = new OneLakeClient(api, context.workspace.id);
+  }
+
+  static async connect(client: WorkloadClientAPI, url: URL) {
+    const itemId = resolveItem(url);
+    const { item } = await client.itemCrud.getItem({ itemId });
+    if (item.id !== itemId || item.type !== `${workloadName}.${itemName}`)
+      throw new Error('This is not the requested FabricPRA item.');
+    const api = new FabricClient(client);
+    const [access, workspace] = await Promise.all([
+      client.permission.getPermissionsOfItem({ itemObjectId: itemId, itemType: item.type }),
+      api.get<RemoteItem>(`workspaces/${id(item.workspaceId)}`),
+    ]);
+    if (!(access.permissions & Permissions.Read) || workspace.id !== item.workspaceId)
+      throw new Error('No read access to this plan.');
+    return new FabricGateway(client, api, {
+      itemId,
+      workspace: { id: item.workspaceId, name: workspace.displayName },
+      canWrite: !!(access.permissions & Permissions.Write),
+    });
+  }
+
+  private writable() {
+    if (!this.context.canWrite) throw new Error('This plan is read-only.');
+  }
+
+  private async read() {
+    const { definition } = await this.client.itemCrud.getItemDefinition({ itemId: this.context.itemId });
+    if (!definition || (definition.parts != null && !Array.isArray(definition.parts)))
+      throw new Error('The item definition was not returned. Reopen the plan.');
+    const parts = (definition.parts ?? []).filter((p) => p.path === partName);
+    if (parts.length > 1) throw new Error('Duplicate plan definitions found. No changes made.');
+    const plan: Plan = parts.length ? JSON.parse(decode(parts[0].payload)) : emptyPlan(this.context);
+    validatePlan(plan, this.context);
+    return { definition, plan };
+  }
+
+  async load() {
+    return (await this.read()).plan;
+  }
+
+  async save(plan: Plan) {
+    this.writable();
+    validatePlan(plan, this.context);
+    const current = await this.read();
+    if (current.plan.revision !== plan.revision)
+      throw new Error('This plan changed in another session. Reload before saving.');
+    const next = { ...plan, revision: crypto.randomUUID() };
+    const part = {
+      path: partName,
+      payloadType: PayloadType.InlineBase64,
+      payload: base64(JSON.stringify(next)),
+    };
+    const definition = {
+      ...current.definition,
+      parts: [...(current.definition.parts ?? []).filter((p) => p.path !== partName), part],
+    };
+    await this.client.itemCrud.updateItemDefinition({ itemId: this.context.itemId, payload: { definition } });
+    const saved = await this.load();
+    if (saved.revision !== next.revision)
+      throw new Error('Fabric did not confirm this revision. Reload the item.');
+    return saved;
+  }
+
+  children(parent?: Node) {
+    return this.lake.children(parent);
+  }
+  check(selection: Selection) {
+    return this.lake.check(selection);
+  }
+  lakes(workspace: string) {
+    return this.lake.lakes(workspace);
+  }
+  verifyRestore(run: Run, target: Target, attempt: string) {
+    return this.lake.verifyRestore(run, target, this.context.itemId, attempt);
+  }
+
+  async workspaces(): Promise<Item[]> {
+    const list = await this.api.pages<RemoteItem>('workspaces');
+    return list
+      .filter((w) => w.id !== this.context.workspace.id)
+      .map((w) => ({ id: id(w.id), name: w.displayName }));
+  }
+
+  async verifyCode(book: Deployment) {
+    const { itemId, workspace } = this.context;
+    const spec = await deployment(
+      { ...emptyPlan(this.context), sources: book.sources, destination: book.destination },
+      book.restore
+    );
+    if (spec.signature !== book.signature || spec.workspaceId !== book.workspaceId)
+      throw new Error('The notebook link does not match the plan.');
+    const response = await this.api.request(`${itemPath(book)}/getDefinition?format=ipynb`, 'POST');
+    const data = await this.api.operation<{ definition: { parts: { path: string; payload: string }[] } }>(
+      response
+    );
+    const content = data.definition.parts.find((p) => p.path === 'notebook-content.ipynb');
+    if (!content) throw new Error('Cannot verify the linked notebook definition.');
+    const file = JSON.parse(decode(content.payload)) as {
+      cells: { cell_type: string; source: string[] | string }[];
+    };
+    const code = file.cells
+      .filter((c) => c.cell_type === 'code')
+      .map((c) => (Array.isArray(c.source) ? c.source.join('') : c.source).replaceAll('\r\n', '\n').trim());
+    const expected = notebook(spec, itemId, workspace.id);
+    if (code.length !== expected.length || expected.some((cell, i) => cell.code.trim() !== code[i]))
+      throw new Error('Notebook code changed in Fabric. Review it before running or scheduling.');
+  }
+
+  async deploy(book: Deployment, cells: Cell[]): Promise<Item> {
+    this.writable();
+    const ws = id(book.workspaceId);
+    const links = await this.api.pages<RemoteItem>(`workspaces/${ws}/items?type=Notebook&recursive=true`);
+    const matches = links.filter((n) => n.displayName === book.name);
+    const description = marker(this.context.itemId, book);
+    if (matches.length) {
+      if (matches.length !== 1 || matches[0].description !== description)
+        throw new Error('A different notebook already has this name. No changes made.');
+      await this.verifyCode({ ...book, id: id(matches[0].id) });
+      return { id: matches[0].id, name: book.name };
+    }
+    const result = await this.api.createItem(ws, {
+      type: 'Notebook',
+      displayName: book.name,
+      description,
+      definition: {
+        format: 'ipynb',
+        parts: [
+          {
+            path: 'notebook-content.ipynb',
+            payloadType: PayloadType.InlineBase64,
+            payload: ipynb(cells),
+          },
+        ],
+      },
+    });
+    if (result.displayName !== book.name)
+      throw new Error('Unexpected notebook name. Check the workspace before retrying.');
+    return { id: id(result.id), name: book.name };
+  }
+
+  async run(book: Deployment) {
+    this.writable();
+    await this.verifyCode(book);
+    const response = await this.api.request(`${itemPath(book)}/jobs/RunNotebook/instances`, 'POST');
+    if (response.status !== 202)
+      throw new Error('Fabric did not confirm submission. Review notebook history.');
+    return { instanceId: jobId(response, book.workspaceId, book.id), retryAfter: retryDelay(response) };
+  }
+
+  private schedulePath(book: string) {
+    return `workspaces/${this.context.workspace.id}/items/${id(book)}/jobs/RunNotebook/schedules`;
+  }
+  listSchedules(book: string) {
+    return this.api.pages<NativeSchedule>(this.schedulePath(book));
+  }
+  async putSchedule(book: string, body: Omit<NativeSchedule, 'id'>, remote?: string) {
+    this.writable();
+    if (body.enabled) {
+      const link = (await this.load()).notebooks.find((n) => n.id === book && !n.restore);
+      if (!link) throw new Error('Choose a deployed backup notebook.');
+      await this.verifyCode(link);
+    }
+    const response = await this.api.request(
+      this.schedulePath(book) + (remote ? `/${id(remote)}` : ''),
+      remote ? 'PATCH' : 'POST',
+      body
+    );
+    return remote ?? id((await response.json()).id);
+  }
+  async deleteSchedule(book: string, remote: string) {
+    this.writable();
+    await this.api.request(`${this.schedulePath(book)}/${id(remote)}`, 'DELETE');
+  }
+
+  private async evidence(book: Deployment, job: Job): Promise<Run> {
+    const key = `${book.id}/${id(job.id)}`;
+    if (job.itemId !== book.id) throw new Error('Unexpected notebook in job history.');
+    const cached = this.completed.get(key);
+    if (cached && job.status === 'Completed') return { ...cached, book };
+    const run: Run = {
+      book,
+      id: job.id,
+      started: timestamp(job.startTimeUtc),
+      ended: job.endTimeUtc ? timestamp(job.endTimeUtc) : undefined,
+      status: 'unverified',
+    };
+    if (job.status === 'Completed') {
+      try {
+        const detail =
+          job.exitValue || job.properties?.exitValue
+            ? job
+            : await this.api
+                .get<Job>(
+                  `workspaces/${book.workspaceId}/notebooks/${book.id}/jobs/execute/instances/${job.id}?beta=true`
+                )
+                .catch(() => this.api.get<Job>(`${itemPath(book)}/jobs/instances/${job.id}`));
+        if (detail.id === job.id && detail.itemId === book.id && detail.status === 'Completed') {
+          const receipt = JSON.parse(detail.exitValue ?? detail.properties?.exitValue ?? 'null') as Receipt;
+          const status = receiptStatus(receipt, book, this.context.itemId);
+          if (status !== 'unverified') {
+            const { hash, ...body } = receipt;
+            if ((await receiptHash(body)) === hash) {
+              const result = { ...run, status, receipt };
+              this.completed.set(key, result);
+              return result;
+            }
+          }
+        }
+      } catch {
+        /* Fabric may return a job before its exit value is available. */
+      }
+      run.message = 'Fabric completed the job but no matching integrity receipt was returned.';
+    } else if (job.status === 'Failed') {
+      run.status = 'failed';
+      run.message = job.failureReason?.errorCode ?? 'Check the notebook run in Fabric.';
+    } else if (['NotStarted', 'Queued', 'Pending'].includes(job.status)) run.status = 'queued';
+    else if (['InProgress', 'Running'].includes(job.status)) run.status = 'running';
+    else if (['Cancelled', 'Canceled', 'Deduped'].includes(job.status)) run.status = 'cancelled';
+    return run;
+  }
+
+  async inventory(plan: Plan): Promise<Inventory> {
+    validatePlan(plan, this.context);
+    const result: Inventory = { runs: [], available: [], schedules: {}, problems: [] };
+    const jobs: { book: Deployment; job: Job }[] = [];
+    await pooled(plan.notebooks, async (book) => {
+      const path = itemPath(book);
+      const [item, instances, schedules] = await Promise.allSettled([
+        this.api.get<RemoteItem>(path),
+        this.api.pages<Job>(path + '/jobs/instances'),
+        book.restore ? Promise.resolve([]) : this.listSchedules(book.id),
+      ]);
+      if (item.status === 'fulfilled' && item.value.id === book.id && item.value.type === 'Notebook')
+        result.available.push({ id: book.id, name: item.value.displayName });
+      else result.problems.push(`${book.name}: cannot read the notebook. Its link was kept.`);
+      if (schedules.status === 'fulfilled') result.schedules[book.id] = schedules.value;
+      else result.problems.push(`${book.name}: cannot read schedules. ${errorText(schedules.reason)}`);
+      if (instances.status === 'fulfilled') {
+        for (const job of instances.value) jobs.push({ book, job });
+      } else result.problems.push(`${book.name}: cannot read history. ${errorText(instances.reason)}`);
+    });
+    const distinct = new Map(jobs.map((j) => [`${j.book.id}/${j.job.id}`, j]));
+    const recent = Array.from(distinct.values()).sort((a, b) =>
+      b.job.startTimeUtc.localeCompare(a.job.startTimeUtc)
+    );
+    if (recent.length > 100) result.problems.push('Only the 100 most recent jobs are displayed.');
+    result.runs = await pooled(recent.slice(0, 100), ({ book, job }) => this.evidence(book, job));
+    return result;
+  }
+}

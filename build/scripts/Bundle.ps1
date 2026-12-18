@@ -1,0 +1,45 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$out = [IO.Directory]::CreateDirectory((Join-Path $root 'build\out')).FullName
+$target = Join-Path $out 'FabricPRA-v0.2.zip'
+$site = Join-Path $root 'Workload\Frontend\dist'
+if (!(Test-Path (Join-Path $site 'index.html'))) { throw 'Build the frontend first.' }
+$stream = [IO.File]::Open($target, 'Create', 'Write')
+try {
+    $zip = [IO.Compression.ZipArchive]::new($stream, 'Create')
+    function Include-File([string]$Path, [string]$Entry) {
+        $file = $zip.CreateEntry($Entry.Replace('\','/'))
+        $file.LastWriteTime = [DateTimeOffset]::Parse('2000-01-01T00:00:00Z')
+        $inputFile = [IO.File]::OpenRead($Path)
+        try {
+            $outputFile = $file.Open()
+            try { $inputFile.CopyTo($outputFile) } finally { $outputFile.Dispose() }
+        } finally { $inputFile.Dispose() }
+    }
+    foreach ($path in @('LICENSE','README.md','CONTRIBUTING.md','THIRD-PARTY-NOTICES.txt','docs\DEPLOYMENT.md','docs\QUICKSTART.md','docs\IMPLEMENTATION_SUMMARY.md',
+        'build\scripts\Package.ps1','build\scripts\Register.ps1','Workload\Manifest\WorkloadManifest.xml',
+        'Workload\Manifest\Product.json','Workload\Manifest\assets\pra.png','Workload\Manifest\assets\banner.png',
+        'Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.json','Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.xml')) {
+        Include-File (Join-Path $root $path) $path
+    }
+    foreach ($screen in 'banner','configuration','executions','schedules','notebooks','restore','details') {
+        Include-File (Join-Path $root "docs\images\$screen.png") "docs/images/$screen.png"
+    }
+    foreach ($file in (Get-ChildItem $site -Recurse -File | Sort-Object FullName)) {
+        $relative = [IO.Path]::GetRelativePath($site, $file.FullName).Replace('\','/')
+        if ($relative -notmatch '^(index\.html|pra\.png|licenses\.txt|staticwebapp\.config\.json|assets/[a-z0-9_.-]+\.(css|js))$') {
+            throw "Unexpected file in site: $relative"
+        }
+        Include-File $file.FullName "site/$relative"
+    }
+} finally {
+    if ($zip) { $zip.Dispose() }
+    $stream.Dispose()
+}
+$sum = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
+"$sum  FabricPRA-v0.2.zip" | Set-Content -LiteralPath "$target.sha256" -Encoding ascii
+Write-Output $target

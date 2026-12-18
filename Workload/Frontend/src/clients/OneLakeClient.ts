@@ -1,162 +1,148 @@
-import { WorkloadClientAPI } from '@ms-fabric/workload-client';
+import {
+  checkTarget,
+  digest,
+  keyOf,
+  manifestPath,
+  receiptStatus,
+  recoveryPaths,
+  validateSelection,
+  validPath,
+} from '../model';
+import type { Item, Node, Run, Selection, Target } from '../types';
+import { FabricClient, id, pooled, RequestError } from './FabricClient';
 
-const ONELAKE_DFS_URL = 'https://onelake.dfs.fabric.microsoft.com';
+type FileEntry = { name: string; isDirectory?: boolean | string };
+type Lake = { id: string; displayName: string; properties?: { defaultSchema?: string } };
+const one = 'https://onelake.dfs.fabric.microsoft.com/';
+const encodePath = (value: string) => value.split('/').map(encodeURIComponent).join('/');
 
-export interface OneLakePathInfo {
-  name: string;
-  isDirectory: boolean;
-  contentLength?: number;
-  lastModified?: string;
-  etag?: string;
-}
-
-export interface OneLakePathListResponse {
-  paths: OneLakePathInfo[];
-}
-
-/**
- * Client for OneLake Storage operations using DFS API
- */
 export class OneLakeClient {
-  private workloadClient: WorkloadClientAPI;
-  private scopes: string = 'https://storage.azure.com/.default';
+  constructor(
+    private api: FabricClient,
+    private workspaceId: string
+  ) {}
 
-  constructor(workloadClient: WorkloadClientAPI) {
-    this.workloadClient = workloadClient;
+  async lakes(workspace: string) {
+    const result = await this.api.pages<Lake>(`workspaces/${id(workspace)}/lakehouses?recursive=true`);
+    return result.map((l) => ({
+      id: id(l.id),
+      name: l.displayName,
+      schema: l.properties?.defaultSchema ?? '',
+    }));
   }
 
-  /**
-   * Get access token for OneLake
-   */
-  private async getAccessToken(): Promise<string> {
-    const token = await this.workloadClient.auth.acquireFrontendAccessToken({
-      scopes: [this.scopes]
-    });
-    return token.token;
-  }
-
-  /**
-   * List files and folders in a OneLake path
-   * @param workspaceId The workspace ID
-   * @param itemId The item ID (lakehouse, etc.)
-   * @param path The path within the item (e.g., "Files" or "Tables")
-   */
-  async listPath(workspaceId: string, itemId: string, path: string = ''): Promise<OneLakePathInfo[]> {
-    const token = await this.getAccessToken();
-    const directory = path ? `${itemId}/${path}` : itemId;
-    
-    const url = `${ONELAKE_DFS_URL}/${workspaceId}?recursive=false&resource=filesystem&directory=${encodeURIComponent(directory)}`;
-    
-    console.log(`OneLakeClient.listPath: ${url}`);
-    
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${token}`
+  private async list(lake: Item, path: string) {
+    const directory = `${id(lake.id)}/${path}`;
+    const url = new URL(one + id(this.workspaceId));
+    url.search = new URLSearchParams({ resource: 'filesystem', recursive: 'false', directory }).toString();
+    const files: FileEntry[] = [];
+    const seen = new Set<string>();
+    for (;;) {
+      const response = await this.api.request(url.href);
+      const data = (await response.json()) as { paths: FileEntry[] };
+      for (const entry of data.paths ?? []) {
+        const name = entry.name.startsWith(directory + '/')
+          ? entry.name.slice(directory.length + 1)
+          : entry.name;
+        if (validPath(name) && !name.includes('/')) files.push({ ...entry, name });
       }
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error(`OneLake listPath failed: ${response.status} - ${errorText}`);
-      throw new Error(`HTTP ${response.status}: ${errorText}`);
-    }
-
-    const data: OneLakePathListResponse = await response.json();
-    const paths = data.paths || [];
-    
-    // The API returns full paths like "itemId/Files/subfolder"
-    // We need to extract just the name (last part of the path)
-    // and filter out the directory itself
-    const directoryPrefix = directory + '/';
-    
-    return paths
-      .filter(p => p.name !== directory) // Filter out the directory itself
-      .map(p => {
-        // Extract just the file/folder name from the full path
-        const fullName = p.name;
-        const relativeName = fullName.startsWith(directoryPrefix) 
-          ? fullName.substring(directoryPrefix.length)
-          : fullName.split('/').pop() || fullName;
-        
-        // Only include direct children (no nested paths)
-        if (relativeName.includes('/')) {
-          return null;
-        }
-        
-        return {
-          ...p,
-          name: relativeName
-        };
-      })
-      .filter((p): p is OneLakePathInfo => p !== null);
-  }
-
-  /**
-   * Check if a file exists
-   */
-  async fileExists(workspaceId: string, itemId: string, filePath: string): Promise<boolean> {
-    const token = await this.getAccessToken();
-    const fullPath = `${workspaceId}/${itemId}/${filePath}`;
-    
-    const url = `${ONELAKE_DFS_URL}/${fullPath}?resource=file`;
-    
-    try {
-      const response = await fetch(url, {
-        method: 'HEAD',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      return response.status === 200;
-    } catch {
-      return false;
+      const more = response.headers.get('x-ms-continuation');
+      if (!more) return files;
+      if (seen.has(more)) throw new Error('OneLake returned a repeated continuation.');
+      seen.add(more);
+      url.searchParams.set('continuation', more);
     }
   }
 
-  /**
-   * Read file content as text
-   */
-  async readFile(workspaceId: string, itemId: string, filePath: string): Promise<string> {
-    const token = await this.getAccessToken();
-    const fullPath = `${workspaceId}/${itemId}/${filePath}`;
-    
-    const url = `${ONELAKE_DFS_URL}/${fullPath}`;
-    
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${token}`
+  async children(node?: Node): Promise<Node[]> {
+    if (!node)
+      return (await this.lakes(this.workspaceId)).map((l) => ({
+        lake: { name: l.name, id: l.id },
+        path: '',
+        kind: 'lake',
+        schemas: !!l.schema,
+      }));
+    if (node.kind === 'lake')
+      return [
+        { ...node, path: 'Files', kind: 'folder' },
+        { ...node, path: 'Tables', kind: 'schema' },
+      ];
+    const entries = await this.list(node.lake, node.path);
+    const children: Node[] = [];
+    for (const f of entries) {
+      const folder = f.isDirectory === true || f.isDirectory === 'true';
+      if (node.kind === 'schema' && !folder) continue;
+      const kind =
+        node.kind === 'schema'
+          ? node.path === 'Tables' && node.schemas
+            ? 'schema'
+            : 'delta'
+          : folder
+            ? 'folder'
+            : 'file';
+      children.push({ ...node, kind, path: `${node.path}/${f.name}` });
+    }
+    return children.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async check(spec: Selection) {
+    validateSelection(spec);
+    const d = spec.destination;
+    const prefix = encodePath(d.prefix);
+    await Promise.all([
+      pooled(spec.sources, async (s) => {
+        const suffix = s.kind === 'delta' ? '/_delta_log' : '';
+        await this.api.request(
+          `${one}${id(this.workspaceId)}/${encodePath(keyOf(s))}${suffix}?action=getStatus`,
+          'HEAD'
+        );
+      }),
+      this.api.request(
+        `https://${d.account}.dfs.core.windows.net/${d.container}/${prefix}?action=checkAccess&fsAction=rwx`,
+        'HEAD'
+      ),
+    ]);
+  }
+
+  async verifyRestore(run: Run, target: Target, itemId: string, attempt: string) {
+    checkTarget({ workspaceId: this.workspaceId }, target);
+    const receipt = run.receipt;
+    if (!receipt || run.book.restore || receiptStatus(receipt, run.book, itemId) !== 'verified')
+      throw new Error('No verified recovery point.');
+    const d = run.book.destination;
+    const manifest = manifestPath(d, itemId, receipt.point);
+    const root = `${one}${target.workspace.id}/${target.lake.id}`;
+    const container = `https://${d.account}.dfs.core.windows.net/${d.container}/`;
+    const [details, response] = await Promise.all([
+      this.api.get<Lake>(`workspaces/${id(target.workspace.id)}/lakehouses/${id(target.lake.id)}`),
+      this.api.request(container + encodePath(manifest)),
+      this.api.request(`${root}/Files?action=getStatus`, 'HEAD'),
+    ]);
+    if (details.id !== target.lake.id || (details.properties?.defaultSchema ?? '') !== target.schema)
+      throw new Error('The target changed. Repeat the simulation.');
+    const text = await response.text();
+    if ((await digest(text)) !== receipt.hash) throw new Error('Manifest integrity check failed.');
+    const proof = JSON.parse(text);
+    if (
+      proof.point !== receipt.point ||
+      proof.plan !== itemId ||
+      proof.signature !== run.book.signature ||
+      receiptStatus({ ...proof, hash: receipt.hash }, run.book, itemId) !== 'verified'
+    )
+      throw new Error('This manifest does not match the selected copy.');
+    const paths = recoveryPaths(run.book.sources, target, attempt);
+    await pooled(run.book.sources, async (source) => {
+      const index = run.book.sources.indexOf(source);
+      const path =
+        manifest.replace(/manifest\.json$/, `data/${index}`) + (source.kind === 'delta' ? '/_delta_log' : '');
+      await this.api.request(`${container}${encodePath(path)}?action=getStatus`, 'HEAD');
+      try {
+        await this.api.request(`${root}/${encodePath(paths[index])}?action=getStatus`, 'HEAD');
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 404) return;
+        throw e;
       }
+      throw new Error('The recovery target already exists. Run a new simulation.');
     });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${await response.text()}`);
-    }
-
-    return response.text();
-  }
-
-  /**
-   * Read file content as ArrayBuffer (for binary files)
-   */
-  async readFileAsBuffer(workspaceId: string, itemId: string, filePath: string): Promise<ArrayBuffer> {
-    const token = await this.getAccessToken();
-    const fullPath = `${workspaceId}/${itemId}/${filePath}`;
-    
-    const url = `${ONELAKE_DFS_URL}/${fullPath}`;
-    
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${token}`
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${await response.text()}`);
-    }
-
-    return response.arrayBuffer();
   }
 }

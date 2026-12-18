@@ -1,103 +1,99 @@
-#!/usr/bin/env pwsh
-#Requires -Version 7.0  # Requires PowerShell 7.0 or higher
-
-<#
-.SYNOPSIS
-    Creates the Fabric Workload Package for Backup for PRA Zone Manager.
-
-.DESCRIPTION
-    Builds the workload, copies all necessary files to the package directory,
-    and optionally creates a NuGet package.
-
-.EXAMPLE
-    pwsh ./build/scripts/Package.ps1
-#>
-
+#Requires -Version 7.0
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][guid]$AppId,
+    [Parameter(Mandatory)][string]$Hostname,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\out')
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-
-Write-Host "📦 Creating Fabric Workload Package..." -ForegroundColor Cyan
-
-# Ensure build is complete
-Write-Host "`n🔨 Running build..." -ForegroundColor Yellow
-& "$PSScriptRoot/Build.ps1"
-if ($LASTEXITCODE -ne 0) {
-    throw "Build failed with exit code $LASTEXITCODE"
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$manifest = Join-Path $root 'Workload\Manifest'
+$name = 'Org.PRAZoneManager'
+$type = 'PRAZoneConfig'
+if ($AppId -eq [guid]::Empty) { throw 'Enter the application (client) ID, not a placeholder.' }
+if ($Hostname -notmatch '^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63}$' -or
+    $Hostname -match '\.(azurestaticapps\.net|azurewebsites\.net|onmicrosoft\.com)$') {
+    throw 'Expected a custom hostname one level below a verified Entra domain, without scheme or path.'
 }
-
-# Create package directory
-$PackageDir = "build/package"
-Write-Host "`n📂 Creating package directory..." -ForegroundColor Yellow
-if (Test-Path $PackageDir) {
-    Remove-Item -Recurse -Force $PackageDir
+$workloadXml = Get-Content (Join-Path $manifest 'WorkloadManifest.xml') -Raw
+[xml]$workload = $workloadXml
+$w = $workload.WorkloadManifestConfiguration.Workload
+if (!$Version) { $Version = $w.Version }
+$w.Version = $Version
+$cloud = $w.RemoteServiceConfiguration.CloudServiceConfiguration
+$cloud.AADFEApp.AppId = $AppId.ToString()
+$cloud.Endpoints.ServiceEndpoint.Url = "https://$($Hostname.ToLowerInvariant())"
+$json = Get-Content (Join-Path $manifest 'Product.json') -Raw
+$product = $json | ConvertFrom-Json
+$itemJson = Get-Content (Join-Path $manifest "items\$type\${type}Item.json") -Raw
+$item = $itemJson | ConvertFrom-Json
+$itemXml = Get-Content (Join-Path $manifest "items\$type\${type}Item.xml") -Raw
+$be = ([xml]$itemXml).ItemManifestConfiguration.Item
+if ($w.WorkloadName -cne $name -or $w.HostingType -cne 'FERemote' -or $be.Workload.WorkloadName -cne $name -or
+    $be.TypeName -cne "$name.$type" -or $item.name -cne $type -or $item.editor.path -cne '/PRAZoneConfig-editor' -or
+    $product.createExperience.cards[0].itemType -cne $type -or $product.version -ne $item.version) {
+    throw 'Workload, item, editor and creation card must agree.'
 }
-New-Item -ItemType Directory -Path $PackageDir | Out-Null
-
-# Copy manifest files
-Write-Host "📋 Copying manifest files..." -ForegroundColor Yellow
-Copy-Item -Recurse "Workload/Manifest/*" $PackageDir
-
-# Copy built frontend
-Write-Host "🎨 Copying frontend assets..." -ForegroundColor Yellow
-$FrontendDir = "$PackageDir/Frontend"
-New-Item -ItemType Directory -Path $FrontendDir -Force | Out-Null
-Copy-Item -Recurse "Workload/Frontend/dist/*" $FrontendDir
-
-# Copy built backend
-Write-Host "⚙️ Copying backend assets..." -ForegroundColor Yellow
-$BackendDir = "$PackageDir/Backend"
-New-Item -ItemType Directory -Path $BackendDir -Force | Out-Null
-Copy-Item -Recurse "Workload/Backend/dist/*" $BackendDir
-Copy-Item "Workload/Backend/package.json" $BackendDir
-
-# Create NuGet package structure
-Write-Host "`n📦 Creating NuGet package..." -ForegroundColor Yellow
-$NuGetDir = "build/nuget"
-if (Test-Path $NuGetDir) {
-    Remove-Item -Recurse -Force $NuGetDir
-}
-New-Item -ItemType Directory -Path "$NuGetDir/content" -Force | Out-Null
-
-# Copy everything to NuGet content
-Copy-Item -Recurse "$PackageDir/*" "$NuGetDir/content/"
-
-# Create nuspec file
-$NuspecContent = @"
+$entries = [ordered]@{
+    'BE/WorkloadManifest.xml' = $workload.OuterXml
+    "BE/${type}Item.xml" = $itemXml
+    'FE/Product.json' = $json
+    "FE/${type}Item.json" = $itemJson
+    "$name.nuspec" = @"
 <?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd">
   <metadata>
-    <id>FredGis.PRAZoneManager</id>
-    <version>1.0.0</version>
-    <authors>FredGis</authors>
-    <description>Backup for PRA Zone Manager for Microsoft Fabric - Zone-based disaster recovery for OneLake</description>
-    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <id>$name</id><version>$Version</version><authors>FredGis</authors>
+    <description>FabricPRA: OneLake backup and recovery for Microsoft Fabric.</description>
+    <license type="expression">MIT</license><requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectUrl>https://github.com/fredgis/FabricPRA</projectUrl>
   </metadata>
 </package>
 "@
-
-Set-Content -Path "$NuGetDir/FredGis.PRAZoneManager.nuspec" -Value $NuspecContent
-
-# Package with NuGet (if available)
-if (Get-Command nuget -ErrorAction SilentlyContinue) {
-    Push-Location $NuGetDir
+    '[Content_Types].xml' = @'
+<?xml version="1.0" encoding="utf-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="xml" ContentType="application/xml" />
+  <Default Extension="json" ContentType="application/json" />
+  <Default Extension="png" ContentType="image/png" />
+  <Default Extension="nuspec" ContentType="application/octet" />
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml" />
+</Types>
+'@
+    '_rels/.rels' = @"
+<?xml version="1.0" encoding="utf-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Type="http://schemas.microsoft.com/packaging/2010/07/manifest" Target="/$name.nuspec" Id="R1" />
+</Relationships>
+"@
+}
+foreach ($match in [regex]::Matches(($json + $itemJson), '"assets/([A-Za-z0-9_-]+\.png)"')) {
+    $file = $match.Groups[1].Value
+    $asset = Join-Path $manifest "assets\$file"
+    if (!(Test-Path -LiteralPath $asset)) { $asset = Join-Path $root "docs\images\$file" }
+    $bytes = [IO.File]::ReadAllBytes($asset)
+    if ($bytes.Length -gt 1500000 -or $bytes.Length -lt 24 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') {
+        throw "Invalid or oversized PNG: $file"
+    }
+    $entries["FE/Assets/$file"] = $bytes
+}
+$out = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
+$target = Join-Path $out "$name.$Version.nupkg"
+$stream = [IO.MemoryStream]::new()
+try {
+    $zip = [IO.Compression.ZipArchive]::new($stream, 'Create', $true)
     try {
-        nuget pack FredGis.PRAZoneManager.nuspec
-        if ($LASTEXITCODE -eq 0) {
-            Move-Item *.nupkg ../
-            Write-Host "✅ NuGet package created: build/FredGis.PRAZoneManager.1.0.0.nupkg" -ForegroundColor Green
+        foreach ($key in $entries.Keys) {
+            $entry = $zip.CreateEntry($key)
+            $entry.LastWriteTime = [DateTimeOffset]::Parse('2000-01-01T00:00:00Z')
+            $data = $entries[$key]
+            if ($data -is [string]) { $data = [Text.Encoding]::UTF8.GetBytes($data) }
+            $part = $entry.Open()
+            try { $part.Write($data, 0, $data.Length) } finally { $part.Dispose() }
         }
-        else {
-            Write-Warning "NuGet pack failed with exit code $LASTEXITCODE"
-        }
-    }
-    finally {
-        Pop-Location
-    }
-}
-else {
-    Write-Warning "⚠️ NuGet CLI not found. Manual packaging required."
-    Write-Host "📦 Package contents available in: build/package/" -ForegroundColor Yellow
-}
-
-Write-Host "`n✅ Package creation completed!" -ForegroundColor Green
-Write-Host "📍 Package location: build/package/" -ForegroundColor Cyan
+    } finally { $zip.Dispose() }
+    [IO.File]::WriteAllBytes($target, $stream.ToArray())
+} finally { $stream.Dispose() }
+Write-Output $target

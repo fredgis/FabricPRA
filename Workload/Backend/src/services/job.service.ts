@@ -37,9 +37,6 @@ export class JobService {
     const created = await this.cosmosService.createJob(job);
     logger.info(`Created job ${created.id} for ${sourcePaths.length} path(s)`);
 
-    // Start execution asynchronously
-    this.executeJob(created.id, created.workspaceId);
-
     return created;
   }
 
@@ -110,7 +107,7 @@ export class JobService {
         }
       );
 
-      // Mark as completed
+      job = await this.cosmosService.getJob(jobId, workspaceId) ?? job;
       job.status = 'completed';
       job.progress.copiedFiles = job.progress.totalFiles;
       job.updatedAt = new Date().toISOString();

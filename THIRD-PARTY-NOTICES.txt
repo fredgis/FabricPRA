@@ -1,0 +1,11 @@
+FabricPRA uses Microsoft Fabric UX, the Fabric workload client SDK, Microsoft
+Fluent UI, React and other packages under their respective terms. The build
+includes the dependency notices available to Vite in site/licenses.txt.
+
+The shield/checkmark PNGs are renderings of ShieldCheckmark48Color from
+Microsoft Fluent System Icons (https://github.com/microsoft/fluentui-system-icons).
+Copyright (c) 2020 Microsoft Corporation. MIT license; see the permission and
+warranty terms in LICENSE, which also apply to these icons.
+
+Microsoft Fabric, OneLake and Azure are trademarks of Microsoft Corporation.
+FabricPRA is an independent sample, not a Microsoft product or certification.

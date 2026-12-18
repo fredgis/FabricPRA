@@ -1,55 +1,41 @@
-name: Build and Package Backup for PRA Zone Manager
+name: Verify FabricPRA
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop, 'release/**']
+    tags: ['v*']
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest  # PowerShell 7+ (pwsh) is available on ubuntu-latest
-    
-    permissions:
-      contents: read
-      actions: read
-    
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '18'
-    
-    - name: Build and Package Workload
-      shell: pwsh
-      run: |
-        # Run the package script (which also runs build)
-        ./build/scripts/Package.ps1
-    
-    - name: Upload Package Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: workload-package
-        path: build/package/
-        retention-days: 30
-    
-    - name: Create Release Archive
-      if: startsWith(github.ref, 'refs/tags/v')
-      shell: pwsh
-      run: |
-        Push-Location build/package
-        tar -czf ../FredGis.PRAZoneManager.tar.gz *
-        Pop-Location
-    
-    - name: Upload Release Asset
-      if: startsWith(github.ref, 'refs/tags/v')
-      uses: actions/upload-artifact@v4
-      with:
-        name: release-archive
-        path: build/FredGis.PRAZoneManager.tar.gz
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: 'Workload/*/package-lock.json'
+      - name: Install from lockfiles
+        run: |
+          (cd Workload/Frontend && npm ci --no-audit --no-fund && npx playwright install --with-deps --only-shell chromium)
+          (cd Workload/Backend && npm ci --no-audit --no-fund)
+      - name: Check, build and package
+        shell: pwsh
+        run: ./Verify.ps1 -SkipInstall -Browser
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FabricPRA-installation-kit
+          path: |
+            build/out/FabricPRA-v0.2.zip
+            build/out/FabricPRA-v0.2.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

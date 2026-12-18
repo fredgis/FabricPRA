@@ -1,0 +1,190 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { WorkloadClientAPI } from '@ms-fabric/workload-client';
+import { FabricClient, jobId } from '../../src/clients/FabricClient';
+import { FabricGateway, resolveItem } from '../../src/clients/FabricGateway';
+import { OneLakeClient } from '../../src/clients/OneLakeClient';
+import { DemoGateway } from '../../src/clients/DemoGateway';
+import { emptyPlan, metrics } from '../../src/model';
+import { base64, ipynb, notebook } from '../../src/notebook';
+
+vi.mock('@ms-fabric/workload-client', () => ({
+  Permissions: { Read: 1, Write: 2 },
+  PayloadType: { InlineBase64: 'InlineBase64' },
+}));
+const workspace = crypto.randomUUID(),
+  itemId = crypto.randomUUID(),
+  instance = crypto.randomUUID();
+const route = new URL(`https://pra.example.test/PRAZoneConfig-editor/${itemId}`);
+const auth = { acquireFrontendAccessToken: vi.fn(async () => ({ token: 'mock' })) };
+const client = () => new FabricClient({ auth } as unknown as WorkloadClientAPI);
+const response = (data: unknown, status = 200, headers: HeadersInit = {}) =>
+  new Response(data == null ? null : JSON.stringify(data), { status, headers });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+it('extracts only an exact job instance for this notebook from a bodyless 202', () => {
+  const location = `https://api.fabric.microsoft.com/v1/workspaces/${workspace}/items/${itemId}/jobs/instances/${instance}`;
+  const read = (value: string) => jobId(response(null, 202, { location: value }), workspace, itemId);
+  expect(read(location)).toBe(instance);
+  expect(read(location.replace('api.fabric.microsoft.com', 'not-fabric.example'))).toBeUndefined();
+  expect(read(location.replace(itemId, workspace))).toBeUndefined();
+  expect(read(location.replace('/' + instance, '?jobType=RunNotebook'))).toBeUndefined();
+  expect(resolveItem(route)).toBe(itemId);
+  expect(() => resolveItem(new URL(route + '?itemId=' + workspace))).toThrow();
+});
+
+it('honors throttling for reads, validates origins, paginates and does not blindly retry writes', async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(response(null, 429, { 'Retry-After': '3' }))
+    .mockResolvedValueOnce(response({ value: [1], continuationToken: 'a+b' }))
+    .mockResolvedValueOnce(response({ value: [2] }))
+    .mockResolvedValueOnce(response(null, 429));
+  vi.stubGlobal('fetch', fetch);
+  const api = client();
+  await expect(api.request('https://example.invalid/')).rejects.toThrow('origin');
+  expect(auth.acquireFrontendAccessToken).not.toHaveBeenCalled();
+  const list = api.pages('workspaces?role=Admin');
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await list).toEqual([1, 2]);
+  expect(fetch.mock.calls[2][0].searchParams.get('continuationToken')).toBe('a+b');
+  await expect(api.request('items', 'POST', {})).rejects.toThrow('429');
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it('polls a create operation without resubmitting the notebook', async () => {
+  vi.useFakeTimers();
+  const op = crypto.randomUUID();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(response(null, 202, { 'x-ms-operation-id': op, 'retry-after': '1' }))
+    .mockResolvedValueOnce(response({ status: 'Succeeded' }))
+    .mockResolvedValueOnce(response({ id: itemId, displayName: 'PRA' }));
+  vi.stubGlobal('fetch', fetch);
+  const created = client().createItem(workspace, { type: 'Notebook' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await created).id).toBe(itemId);
+  expect(fetch.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'GET', 'GET']);
+  expect(fetch.mock.calls[2][0].pathname).toBe(`/v1/operations/${op}/result`);
+});
+
+it('reads both levels of a schema-enabled lakehouse and follows OneLake continuation headers', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      response({ value: [{ id: itemId, displayName: 'Test', properties: { defaultSchema: 'dbo' } }] })
+    )
+    .mockResolvedValueOnce(
+      response({ paths: [{ name: `${itemId}/Tables/dbo`, isDirectory: 'true' }] }, 200, {
+        'x-ms-continuation': 'more',
+      })
+    )
+    .mockResolvedValueOnce(response({ paths: [{ name: `${itemId}/Tables/ny`, isDirectory: true }] }))
+    .mockResolvedValueOnce(response({ paths: [{ name: `${itemId}/Tables/dbo/a`, isDirectory: true }] }));
+  vi.stubGlobal('fetch', fetch);
+  const lake = new OneLakeClient(client(), workspace);
+  const roots = await lake.children();
+  const [, tables] = await lake.children(roots[0]);
+  const schemas = await lake.children(tables);
+  expect(schemas.map((s) => s.kind)).toEqual(['schema', 'schema']);
+  expect((await lake.children(schemas[0]))[0]).toMatchObject({ path: 'Tables/dbo/a', kind: 'delta' });
+  expect(fetch.mock.calls[2][0].searchParams.get('continuation')).toBe('more');
+});
+
+async function host(write: boolean, workspaceId: string = workspace, planId: string = itemId) {
+  type Definition = { format: string; parts: { payload: string; path: string; payloadType: string }[] };
+  let definition: Definition = {
+    format: 'custom',
+    parts: [{ path: 'other.json', payloadType: 'InlineBase64', payload: base64('{}') }],
+  };
+  const update = vi.fn(async ({ payload }: { payload: { definition: Definition } }) => {
+    definition = payload.definition;
+  });
+  const sdk = {
+    auth,
+    itemCrud: {
+      getItem: async () => ({ item: { id: planId, type: 'Org.PRAZoneManager.PRAZoneConfig', workspaceId } }),
+      getItemDefinition: async () => ({ definition }),
+      updateItemDefinition: update,
+    },
+    permission: { getPermissionsOfItem: async () => ({ permissions: write ? 3 : 1 }) },
+  };
+  const fetch = vi.fn().mockResolvedValueOnce(response({ id: workspaceId, displayName: 'Workspace' }));
+  vi.stubGlobal('fetch', fetch);
+  const gateway = await FabricGateway.connect(
+    sdk as unknown as WorkloadClientAPI,
+    new URL(`https://pra.example.test/?itemId=${planId}`)
+  );
+  return { gateway, update, fetch };
+}
+
+it('preserves other item parts, round-trips UTF-8 and refuses stale or read-only writes', async () => {
+  const { gateway, update } = await host(true);
+  const plan = await gateway.load();
+  plan.destination = { account: 'sample', container: 'backup', prefix: 'reprise/été' };
+  const saved = await gateway.save(plan);
+  expect(saved.destination).toEqual(plan.destination);
+  expect(update.mock.calls[0][0].payload.definition.parts[0].path).toBe('other.json');
+  await expect(gateway.save(plan)).rejects.toThrow('another session');
+  expect(update).toHaveBeenCalledTimes(1);
+  const readOnly = await host(false);
+  await expect(readOnly.gateway.save(emptyPlan(readOnly.gateway.context))).rejects.toThrow('read-only');
+  expect(readOnly.update).not.toHaveBeenCalled();
+});
+
+it('links evidence only to its own job, fails closed on incomplete reads and keeps all saved notebook links', async () => {
+  const demo = await DemoGateway.create(),
+    plan = await demo.load(),
+    run = metrics((await demo.inventory(plan)).runs).latest;
+  const { gateway, fetch } = await host(true, plan.workspaceId, plan.itemId);
+  const book = run.book;
+  plan.notebooks = [book];
+  plan.rules = [];
+  const info = { itemId: book.id, status: 'Completed', startTimeUtc: '2026-06-01T10:00:00', id: instance };
+  for (const [mismatch, exitValue, status] of [
+    [false, run.receipt, 'verified'],
+    [true, run.receipt, 'unverified'],
+    [false, { ...run.receipt, hash: '0'.repeat(64) }, 'unverified'],
+  ] as const) {
+    fetch
+      .mockResolvedValueOnce(response({ id: book.id, type: 'Notebook', displayName: 'Renamed' }))
+      .mockResolvedValueOnce(response({ value: [info] }))
+      .mockResolvedValueOnce(response({ value: [] }))
+      .mockResolvedValueOnce(
+        response({
+          ...info,
+          id: mismatch ? itemId : info.id,
+          properties: { exitValue: JSON.stringify(exitValue) },
+        })
+      );
+    const inv = await gateway.inventory(plan);
+    expect(inv.runs[0].status).toBe(status);
+    if (status === 'verified') {
+      const another = await host(true, plan.workspaceId, plan.itemId);
+      const code = notebook(book, plan.itemId, plan.workspaceId);
+      another.fetch
+        .mockResolvedValueOnce(
+          response({ definition: { parts: [{ path: 'notebook-content.ipynb', payload: ipynb(code) }] } })
+        )
+        .mockResolvedValueOnce(
+          response(null, 202, {
+            Location: `https://api.fabric.microsoft.com/v1/workspaces/${plan.workspaceId}/items/${book.id}/jobs/instances/${instance}`,
+            'Retry-After': '60',
+          })
+        );
+      expect(await another.gateway.run(book)).toEqual({ instanceId: instance, retryAfter: 60 });
+      vi.stubGlobal('fetch', fetch);
+    }
+    info.id = crypto.randomUUID();
+  }
+  fetch.mockResolvedValue(response(null, 403));
+  const inv = await gateway.inventory(plan);
+  expect(inv.problems).toHaveLength(3);
+  expect(plan.notebooks[0].id).toBe(book.id);
+});

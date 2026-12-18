@@ -1,14 +1,15 @@
 {
   "name": "pra-zone-manager-backend",
-  "version": "1.0.0",
+  "version": "0.2.0",
+  "private": true,
   "description": "Backend service for Backup for PRA Zone Manager workload",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "lint": "eslint . --ext .ts",
-    "test": "jest --forceExit --detectOpenHandles"
+    "lint": "eslint src --max-warnings 0",
+    "test": "jest --runInBand --detectOpenHandles"
   },
   "dependencies": {
     "@azure/cosmos": "^4.0.0",
@@ -27,13 +28,12 @@
     "@types/node": "^20.11.16",
     "@types/supertest": "^6.0.3",
     "@types/uuid": "^9.0.7",
-    "@typescript-eslint/eslint-plugin": "^6.21.0",
-    "@typescript-eslint/parser": "^6.21.0",
-    "eslint": "^8.56.0",
+    "typescript-eslint": "^8.44.0",
+    "eslint": "^9.39.0",
     "jest": "^30.2.0",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.6",
     "tsx": "^4.7.0",
-    "typescript": "^5.3.3"
+    "typescript": "~5.9.3"
   }
 }

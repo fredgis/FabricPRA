@@ -1,31 +1,59 @@
 {
-  "name": "Backup for PRA Zone Manager",
-  "publisher": "FredGis",
-  "version": "1.0.0",
-  "description": "Zone-based disaster recovery (PRA) manager for Microsoft Fabric OneLake",
-  "displayName": "Backup for PRA Zone Manager",
-  "shortDescription": "Manage disaster recovery zones for OneLake",
-  "categories": ["Data Management", "Backup & Recovery"],
-  "iconUrl": "assets/icon.png",
+  "name": "Product",
+  "version": "1.100",
+  "displayName": "FabricPRA",
+  "fullDisplayName": "FabricPRA - OneLake backup and recovery",
+  "description": "Create a recovery plan, back up OneLake files and Delta tables to Azure Data Lake Storage and test recovery in an isolated lakehouse.",
+  "favicon": "assets/pra.png",
+  "icon": { "name": "assets/pra.png" },
+  "homePage": {
+    "learningMaterials": [
+      {
+        "title": "Make your first backup",
+        "introduction": "Select a source and inspect the generated PySpark notebook.",
+        "description": "Run a small backup, inspect its integrity receipt and practice an isolated restore.",
+        "image": "assets/banner.png",
+        "link": "https://github.com/fredgis/FabricPRA/blob/v0.2/docs/QUICKSTART.md"
+      }
+    ],
+    "newSection": { "customActions": [] },
+    "recommendedItemTypes": ["PRAZoneConfig"]
+  },
+  "createExperience": {
+    "description": "Define a OneLake backup plan for this workspace.",
+    "cards": [
+      {
+        "title": "PRA recovery plan",
+        "description": "Select files and Delta tables, choose ADLS Gen2 storage and schedule a notebook.",
+        "icon": { "name": "assets/pra.png" },
+        "icon_small": { "name": "assets/pra.png" },
+        "availableIn": ["home", "create-hub", "workspace-plus-new", "workspace-plus-new-teams"],
+        "itemType": "PRAZoneConfig",
+        "createItemDialogConfig": {
+          "onCreationFailure": { "action": "item.onCreationFailure" },
+          "onCreationSuccess": { "action": "item.onCreationSuccess" }
+        }
+      }
+    ]
+  },
   "productDetail": {
-    "overview": "Backup for PRA Zone Manager enables zone-based disaster recovery for OneLake by copying selected directories to Azure Storage with monitoring and retry capabilities.",
-    "capabilities": [
-      "Select OneLake directories via tree browser",
-      "Configure Azure Storage destinations",
-      "Trigger and monitor copy/backup jobs",
-      "Retry failed jobs",
-      "Track progress and view logs"
+    "publisher": "FredGis",
+    "slogan": "Test whether your OneLake backups can be restored",
+    "description": "Inspect notebook code, use the Fabric scheduler, compare integrity receipts and rehearse recovery in a separate workspace.",
+    "image": { "mediaType": 0, "source": "assets/banner.png" },
+    "slideMedia": [
+      { "mediaType": 0, "source": "assets/configuration.png" },
+      { "mediaType": 0, "source": "assets/executions.png" },
+      { "mediaType": 0, "source": "assets/schedules.png" },
+      { "mediaType": 0, "source": "assets/notebooks.png" }
     ],
     "supportLink": {
-      "terms": {
-        "url": "https://github.com/fredgis/FabricPRA"
-      },
-      "privacy": {
-        "url": "https://github.com/fredgis/FabricPRA"
-      },
-      "support": {
-        "url": "https://github.com/fredgis/FabricPRA/issues"
-      }
+      "documentation": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.2/docs/DEPLOYMENT.md" },
+      "certification": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.2/docs/DEPLOYMENT.md#scope" },
+      "help": { "url": "https://github.com/fredgis/FabricPRA/issues" },
+      "privacy": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.2/docs/DEPLOYMENT.md#privacy" },
+      "terms": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.2/LICENSE" },
+      "license": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.2/LICENSE" }
     }
   }
 }
