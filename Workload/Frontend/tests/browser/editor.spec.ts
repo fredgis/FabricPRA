@@ -161,7 +161,7 @@ for (const viewport of [
         const overflow = await page.evaluate(() =>
           Array.from(
             document.querySelectorAll(
-              'body,main,.content,.pane,.builder-body,.nav,.ribbon,.toolbar,.point,.master,.week,.book-detail'
+              'body,main,.content,.pane,.tree-search,.fields,.fields>.fui-Field,.builder-body,.nav,.ribbon,.toolbar,.point,.master,.week,.book-detail'
             )
           )
             .filter((node) => node.scrollWidth - node.clientWidth > 2)

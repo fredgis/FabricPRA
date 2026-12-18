@@ -271,6 +271,7 @@ details summary {
 }
 .tree-search {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0 16px 12px;
 }
 .workspace {
@@ -440,11 +441,18 @@ details summary {
 }
 .fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.fields > * {
+.fields > .fui-Field {
+  grid-template-columns: minmax(0, 1fr);
+}
+.fields > *,
+.fields .fui-Input,
+.fields .fui-Select,
+.tree-search .fui-Input {
   min-width: 0;
+  width: 100%;
 }
 .fields > :last-child:nth-child(odd) {
   grid-column: 1/-1;
