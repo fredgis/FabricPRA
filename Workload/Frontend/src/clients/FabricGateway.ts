@@ -162,7 +162,8 @@ export class FabricGateway implements Gateway {
     const { itemId, workspace } = this.context;
     const spec = await deployment(
       { ...emptyPlan(this.context), sources: book.sources, destination: book.destination },
-      book.restore
+      book.restore,
+      book.layout ?? 'indexed'
     );
     if (spec.signature !== book.signature || spec.workspaceId !== book.workspaceId)
       throw new Error('The notebook link does not match the plan.');
@@ -259,6 +260,7 @@ export class FabricGateway implements Gateway {
       id: job.id,
       started: timestamp(job.startTimeUtc),
       ended: job.endTimeUtc ? timestamp(job.endTimeUtc) : undefined,
+      fabricStatus: job.status,
       status: 'unverified',
     };
     if (job.status === 'Completed') {
@@ -296,8 +298,9 @@ export class FabricGateway implements Gateway {
     return run;
   }
 
-  async inventory(plan: Plan): Promise<Inventory> {
+  async inventory(plan: Plan, options?: { refreshEvidence?: boolean }): Promise<Inventory> {
     validatePlan(plan, this.context);
+    if (options?.refreshEvidence) this.completed.clear();
     const result: Inventory = { runs: [], available: [], schedules: {}, problems: [] };
     const jobs: { book: Deployment; job: Job }[] = [];
     await pooled(plan.notebooks, async (book) => {
@@ -321,7 +324,13 @@ export class FabricGateway implements Gateway {
       b.job.startTimeUtc.localeCompare(a.job.startTimeUtc)
     );
     if (recent.length > 100) result.problems.push('Only the 100 most recent jobs are displayed.');
-    result.runs = await pooled(recent.slice(0, 100), ({ book, job }) => this.evidence(book, job));
+    const visible = recent.slice(0, 100);
+    const pending = plan.pending;
+    if (pending?.instanceId) {
+      const tracked = distinct.get(`${pending.notebookId}/${pending.instanceId}`);
+      if (tracked && !visible.includes(tracked)) visible[visible.length - 1] = tracked;
+    }
+    result.runs = await pooled(visible, ({ book, job }) => this.evidence(book, job));
     return result;
   }
 }

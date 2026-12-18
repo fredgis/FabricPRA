@@ -1,5 +1,13 @@
 import type { Cell, Deployment } from './types';
-import { checkTarget, keyOf, manifestPath, recoveryPaths, uuid, validateSelection } from './model';
+import {
+  backupPaths,
+  checkTarget,
+  keyOf,
+  manifestPath,
+  recoveryPaths,
+  uuid,
+  validateSelection,
+} from './model';
 
 const helpers = String.raw`def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -48,7 +56,10 @@ def _verify_delta(source, target):
     if source.dtypes != target.dtypes or source.exceptAll(target).limit(1).count() or target.exceptAll(source).limit(1).count():
         raise ValueError("Delta read-back mismatch")`;
 
-const prepare = String.raw`started = datetime.now(timezone.utc).isoformat()
+function prepare(named: boolean) {
+  const suffix = named ? '"/" + item["backupPath"]' : '"/data/" + str(i)';
+  const checkPath = named ? ' or ref.get("backupPath") != item["backupPath"]' : '';
+  return String.raw`started = datetime.now(timezone.utc).isoformat()
 point = PLAN["restore"]["attempt"] if PLAN["restore"] else str(uuid.uuid4())
 root = PLAN["root"] + "/" + point
 checks = []
@@ -67,9 +78,9 @@ if restore:
 
 for i, item in enumerate(PLAN["sources"]):
     if restore:
-        src = origin + "/data/" + str(i)
+        src = origin + ${suffix}
         ref = original["checks"][i]
-        if not ref["ok"] or ref["source"] != item["source"] or _hash(_json(_inventory(src))) != ref["digest"]:
+        if not ref["ok"] or ref["source"] != item["source"]${checkPath} or _hash(_json(_inventory(src))) != ref["digest"]:
             raise ValueError("Incomplete or modified backup")
         dst = restore["destinations"][i]
         target_fs, target = _fs(dst)
@@ -77,8 +88,9 @@ for i, item in enumerate(PLAN["sources"]):
             raise FileExistsError("Recovery target already exists")
     else:
         src = "abfss://" + PLAN["workspace"] + "@onelake.dfs.fabric.microsoft.com/" + item["source"]
-        dst = root + "/data/" + str(i)
+        dst = root + ${suffix}
     tasks.append((item, src, dst))`;
+}
 
 const transfer = String.raw`for item, src, dst in tasks:
     check = dict(source=item["source"], files=0, verified=0, bytes=0, ok=False)
@@ -110,6 +122,12 @@ const transfer = String.raw`for item, src, dst in tasks:
     checks.append(check)
     print(item["source"], check["verified"], "/", check["files"], "verified" if check["ok"] else "not verified")`;
 
+const recordPaths = String.raw`notebookutils.fs.mkdirs(root + "/Files")
+notebookutils.fs.mkdirs(root + "/Tables")
+for item, check in zip(PLAN["sources"], checks):
+    check["backupPath"] = item["backupPath"]
+`;
+
 const finish = String.raw`receipt = dict(format="fabricpra/2", operation="test" if restore else "backup",
                plan=PLAN["plan"], point=point, signature=PLAN["signature"], asOf=started, checks=checks)
 payload = _json(receipt)
@@ -139,22 +157,31 @@ export function notebook(book: Deployment, planId: string, workspaceId: string):
     const destinations = recoveryPaths(book.sources, target, attempt).map((path) => `${dest}/${path}`);
     restore = { workspace: target.workspace.id, point, digest, attempt, destinations };
   }
+  const named = book.layout === 'named';
+  const paths = backupPaths(book);
   const spec = {
     plan: planId,
     workspace: workspaceId,
     root,
     signature: book.signature,
     restore,
-    sources: book.sources.map((s) => ({ source: keyOf(s), kind: s.kind })),
+    sources: book.sources.map((s, i) => ({
+      source: keyOf(s),
+      kind: s.kind,
+      ...(named ? { backupPath: paths[i] } : {}),
+    })),
   };
   const encoded = JSON.stringify(spec, null, 2).replaceAll('"""', '\\u0022\\u0022\\u0022');
   const code = `import json, uuid, hashlib\nfrom datetime import datetime, timezone\nfrom delta.tables import DeltaTable\nimport notebookutils\n\njvm = spark._jvm\nconf = spark._jsc.hadoopConfiguration()\nPLAN = json.loads(r"""${encoded}""")`;
   return [
     { title: 'Imports & configuration', code },
     { title: 'File inventory and integrity checks', code: helpers },
-    { title: restore ? 'Recheck the recovery point' : 'Prepare a unique recovery point', code: prepare },
+    {
+      title: restore ? 'Recheck the recovery point' : 'Prepare a unique recovery point',
+      code: prepare(named),
+    },
     { title: restore ? 'Restore to an isolated target' : 'Copy and read back', code: transfer },
-    { title: 'Write the manifest and report', code: finish },
+    { title: 'Write the manifest and report', code: named && !restore ? recordPaths + finish : finish },
   ];
 }
 

@@ -1,4 +1,5 @@
 import {
+  backupPaths,
   checkTarget,
   deployment,
   digest,
@@ -74,6 +75,7 @@ async function simulatedRun(
       ...run,
       message: 'Sample: storage access denied. Check the container role and the network path.',
     };
+  const paths = book.layout === 'named' && !book.restore ? backupPaths(book) : undefined;
   const body: Omit<Receipt, 'hash'> = {
     format: 'fabricpra/2',
     signature: book.signature,
@@ -87,6 +89,7 @@ async function simulatedRun(
         const ok = !(status === 'partial' && i === book.sources.length - 1);
         return {
           source: keyOf(s),
+          backupPath: paths?.[i],
           files,
           verified: ok ? files : files - 1,
           bytes: (ok ? files : files - 1) * (i + 1) * 2983121,
@@ -105,7 +108,10 @@ async function simulatedRun(
 /** Standalone only: the demo never constructs a host client or persists data across reloads. */
 export class DemoGateway implements Gateway {
   readonly demo = true;
-  readonly sampleTime = demoTime;
+  private readonly openedAt = Date.now();
+  get sampleTime() {
+    return demoTime + Math.floor((Date.now() - this.openedAt) / 1000) * 1000;
+  }
   readonly context: Context = {
     itemId: sampleId(1),
     workspace: { id: sampleId(2), name: 'Retail analytics' },
@@ -125,7 +131,7 @@ export class DemoGateway implements Gateway {
     plan.sources = sources;
     const copies = await Promise.all(
       [sources, [sources[4]], sources.slice(0, 3)].map(async (selection, i) => ({
-        ...(await deployment({ ...plan, sources: selection })),
+        ...(await deployment({ ...plan, sources: selection }, undefined, i === 1 ? 'indexed' : 'named')),
         id: sampleId(10 + i),
       }))
     );
@@ -202,7 +208,8 @@ export class DemoGateway implements Gateway {
       if (!run) continue;
       const elapsed = Date.now() - time;
       if (elapsed > 4000) {
-        const result = await simulatedRun(plan, run.book, 100 + this.jobs.length, 0, 0, 'verified');
+        const start = (Date.parse(run.started) - demoTime) / 60000;
+        const result = await simulatedRun(plan, run.book, 100 + this.jobs.length, start, 0, 'verified');
         Object.assign(run, result, {
           id: jobId,
           started: run.started,

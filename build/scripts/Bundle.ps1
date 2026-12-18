@@ -5,7 +5,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $out = [IO.Directory]::CreateDirectory((Join-Path $root 'build\out')).FullName
-$target = Join-Path $out 'FabricPRA-v0.2.zip'
+$version = [version](Get-Content (Join-Path $root 'Workload\Frontend\package.json') -Raw | ConvertFrom-Json).version
+$filename = "FabricPRA-v$($version.ToString(2)).zip"
+$target = Join-Path $out $filename
 $site = Join-Path $root 'Workload\Frontend\dist'
 if (!(Test-Path (Join-Path $site 'index.html'))) { throw 'Build the frontend first.' }
 $stream = [IO.File]::Open($target, 'Create', 'Write')
@@ -26,7 +28,7 @@ try {
         'Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.json','Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.xml')) {
         Include-File (Join-Path $root $path) $path
     }
-    foreach ($screen in 'banner','configuration','executions','schedules','notebooks','restore','details') {
+    foreach ($screen in 'banner','configuration','executions','schedules','notebooks','restore','details','objectives') {
         Include-File (Join-Path $root "docs\images\$screen.png") "docs/images/$screen.png"
     }
     foreach ($file in (Get-ChildItem $site -Recurse -File | Sort-Object FullName)) {
@@ -41,5 +43,5 @@ try {
     $stream.Dispose()
 }
 $sum = (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant()
-"$sum  FabricPRA-v0.2.zip" | Set-Content -LiteralPath "$target.sha256" -Encoding ascii
+"$sum  $filename" | Set-Content -LiteralPath "$target.sha256" -Encoding ascii
 Write-Output $target

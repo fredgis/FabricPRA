@@ -10,7 +10,7 @@ import {
   SearchRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { count, utc } from '../model';
+import { backupPaths, count, utc } from '../model';
 import { reconcile } from '../schedules';
 import { BookLink, BookName, Clock, Feedback, State } from './common';
 import { ScheduleRows } from './Schedules';
@@ -36,7 +36,8 @@ function Timeline({ runs }: { runs: Run[] }) {
   );
 }
 export default function Notebooks() {
-  const { inventory, plan, gateway, show, loading, writable, dirty, busy, refresh, navigate } = useEditor(),
+  const { inventory, plan, gateway, show, loading, writable, dirty, busy, refresh, navigate, update } =
+      useEditor(),
     t = useWords();
   const [selected, select] = useState('');
   const [query, search] = useState('');
@@ -46,6 +47,7 @@ export default function Notebooks() {
     )
   );
   const book = matches.find((b) => b.id === selected) ?? matches[0];
+  const paths = book && !book.restore ? backupPaths(book) : [];
   const available = inventory.available.some((b) => b.id === book?.id);
   const runs = inventory.runs.filter((r) => r.book.id === book?.id);
   const rules = reconcile(plan, inventory).rows.filter((r) => r.rule.notebookId === book?.id);
@@ -161,12 +163,33 @@ export default function Notebooks() {
               </dd>
             </div>
           </dl>
+          {!book.restore && book.layout !== 'named' ? (
+            <Feedback>
+              {t(
+                'This notebook still writes numbered folders. Prepare a separate version with the original file and table names. Existing schedules will stay linked here.',
+                'Ce notebook écrit dans des dossiers numérotés. Préparez une version distincte avec les noms des fichiers et des tables. Les horaires actuels resteront liés à ce notebook.'
+              )}{' '}
+              {writable ? (
+                <Button
+                  disabled={busy || dirty}
+                  size="small"
+                  onClick={() => {
+                    update({ sources: book.sources, destination: book.destination });
+                    navigate('Configuration');
+                  }}
+                >
+                  {t('Prepare new version', 'Préparer la nouvelle version')}
+                </Button>
+              ) : null}
+            </Feedback>
+          ) : null}
           <details className="linked-sources">
             <summary>{t('Source paths and notebook ID', 'Chemins et ID du notebook')}</summary>
             <code>{book.id}</code>
-            {book.sources.map((s) => (
+            {book.sources.map((s, i) => (
               <p key={s.lake.id + s.path}>
                 {s.lake.name}/{s.path}
+                {paths[i] && paths[i] !== s.path ? <small> · ADLS: {paths[i]}</small> : null}
               </p>
             ))}
           </details>

@@ -6,8 +6,8 @@ export class PlanCommands {
   private active = false;
   constructor(private gateway: Gateway) {}
 
-  private async exclusive<T>(plan: Plan, fn: () => Promise<T>) {
-    if (this.active || plan.pending)
+  private async exclusive<T>(plan: Plan, intent: 'deploy' | 'run', fn: () => Promise<T>) {
+    if (this.active || (intent === 'run' && plan.pending))
       throw new Error('Review the pending execution before starting another one.');
     if (!this.gateway.context.canWrite) throw new Error('Read-only plan.');
     validatePlan(plan, this.gateway.context);
@@ -54,7 +54,7 @@ export class PlanCommands {
   }
 
   deploy(plan: Plan) {
-    return this.exclusive(plan, async () => {
+    return this.exclusive(plan, 'deploy', async () => {
       const spec = await deployment(plan);
       const existing = plan.notebooks.find((b) => b.signature === spec.signature);
       if (existing) await this.gateway.verifyCode?.(existing);
@@ -65,7 +65,7 @@ export class PlanCommands {
   }
 
   execute(plan: Plan, save: (p: Plan) => void, linked?: Deployment) {
-    return this.exclusive(plan, async () => {
+    return this.exclusive(plan, 'run', async () => {
       if (linked) {
         const book = plan.notebooks.find((n) => n.id === linked.id && !n.restore);
         if (!book) throw new Error('Only linked backup notebooks can run directly.');
@@ -94,12 +94,13 @@ export class PlanCommands {
     await this.gateway.verifyRestore(run, target, attempt);
     return deployment(
       { ...plan, sources: run.book.sources, destination: run.book.destination },
-      { target, point: proof.point, digest: proof.hash, attempt }
+      { target, point: proof.point, digest: proof.hash, attempt },
+      run.book.layout ?? 'indexed'
     );
   }
 
   restore(plan: Plan, run: Run, preview: Deployment, save: (p: Plan) => void) {
-    return this.exclusive(plan, async () => {
+    return this.exclusive(plan, 'run', async () => {
       if (!preview.restore) throw new Error('Simulate the restore first.');
       const spec = await this.simulate(plan, run, preview.restore.target, preview.restore.attempt);
       if (spec.signature !== preview.signature || plan.notebooks.some((b) => b.signature === spec.signature))

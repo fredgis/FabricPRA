@@ -51,6 +51,49 @@ test('selection, validation, deployment and a single explicit execution', async 
   await expect(page.locator('.jobs tbody tr')).toHaveCount(13);
 });
 
+test('can deploy while monitoring without losing the schedule or a newer draft', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-06-17T10:00:00Z') });
+  await open(page);
+  await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
+  await button(page, 'Execute').click();
+  await button(page, 'Run backup').click();
+  await expect(page.getByText(/Run requested/)).toBeVisible();
+  await tab(page, 'Configuration');
+  await page.getByRole('checkbox', { name: 't_customer' }).check();
+  await expect(button(page, 'Execute')).toBeDisabled();
+  await button(page, 'Deploy').click();
+  await button(page, 'Skip').click();
+  await page.getByRole('textbox', { name: 'Folder path' }).fill('next-draft');
+  await page.clock.fastForward(5500);
+  await expect(page.getByText(/Run requested/)).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Folder path' })).toHaveValue('next-draft');
+  await expect(button(page, 'Execute')).toBeEnabled();
+  await tab(page, 'Notebooks');
+  await expect(page.locator('.books>li')).toHaveCount(5);
+  await tab(page, 'Schedules');
+  await expect(page.getByRole('switch', { name: 'Enable Morning recovery point' })).toBeChecked();
+});
+
+test('prepares a named-layout notebook alongside its v0.2 original without moving the existing trigger', async ({
+  page,
+}) => {
+  await open(page);
+  await tab(page, 'Notebooks');
+  const original = page.locator('.books .item-button').nth(1);
+  await original.click();
+  const name = await original.locator('.book-name').innerText();
+  await expect(page.getByRole('switch', { name: 'Enable Order files' })).toBeChecked();
+  await button(page, 'Prepare new version').click({ timeout: 3500 });
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await expect(page.locator('.code-view')).toContainText('Files/miniTPCH/orders.parquet');
+  await button(page, 'Deploy').click();
+  await button(page, 'Skip').click();
+  await tab(page, 'Notebooks');
+  await expect(page.locator('.books>li')).toHaveCount(5);
+  await page.locator('.books .item-button').filter({ hasText: name }).click();
+  await expect(page.getByRole('switch', { name: 'Enable Order files' })).toBeChecked();
+});
+
 test('keyboard navigation, empty and read-only plans, theme and language', async ({ page }) => {
   await open(page, '?empty');
   await expect(button(page, 'Execute')).toBeDisabled();
@@ -99,6 +142,29 @@ test('draft, assignment, shared schedule state, pause, edit and deletion', async
   await expect(page.getByRole('dialog')).toContainText('removes the trigger');
   await button(page, 'Delete schedule').click();
   await expect(page.getByRole('heading', { name: 'Paused exercise' })).toHaveCount(0);
+});
+
+test('refreshes RPO and RTO in the open drawer, keeping unsaved targets and filters', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-06-17T10:00:00Z'));
+  await open(page);
+  await tab(page, 'Executions');
+  const filter = page.getByRole('combobox', { name: 'Filter by status' });
+  await filter.selectOption('partial');
+  await button(page, 'Recovery objectives').click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toContainText('120 min');
+  const target = drawer.getByRole('spinbutton', { name: 'RPO (min)' });
+  await target.fill('85');
+  await page.clock.setFixedTime(new Date('2026-06-17T10:05:00Z'));
+  await drawer.getByRole('button', { name: 'Refresh RPO/RTO' }).click({ timeout: 4500 });
+  await expect(drawer).toContainText('125 min');
+  await expect(drawer).toContainText('23 min');
+  await expect(drawer).toContainText('10:05:00 UTC');
+  await expect(target).toHaveValue('85');
+  await page.keyboard.press('Escape');
+  await expect(filter).toHaveValue('partial');
+  await button(page, 'Recovery objectives').click();
+  await expect(drawer.getByRole('spinbutton', { name: 'RPO (min)' })).toHaveValue('60');
 });
 
 test('filter and inspect a partial job, export objectives and confirm an isolated exercise', async ({
@@ -195,6 +261,10 @@ test('capture the built editor', async ({ page }) => {
   await tab(page, 'Executions');
   await expect(button(page, 'Review copy')).toBeVisible();
   await capture('executions');
+  await button(page, 'Recovery objectives').click();
+  await expect(button(page, 'Refresh RPO/RTO')).toBeVisible();
+  await capture('objectives');
+  await page.keyboard.press('Escape');
   await button(page, 'Review copy').click();
   await expect(page.getByRole('dialog')).toContainText('47/48');
   await capture('details');

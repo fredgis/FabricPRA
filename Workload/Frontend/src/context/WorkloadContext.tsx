@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { errorText, normalize } from '../model';
+import { errorText, normalize, reconcilePending } from '../model';
 import { PlanCommands } from '../operations';
 import type { Deployment, Gateway, Inventory, Plan, Rule, Run } from '../types';
 
@@ -46,8 +46,12 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     return () => cancelAnimationFrame(frame);
   }, [panel]);
   const [saved, setSaved] = useState(initial);
-  const [plan, setPlan] = useState(initial);
+  const [draft, setPlan] = useState(initial);
   const [inventory, setInventory] = useState(empty);
+  const [observedAt, setObservedAt] = useState<number>();
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // Opening an item must not write to it. The next deliberate save persists the reconciled request.
+  const plan = useMemo(() => reconcilePending(draft, inventory.runs), [draft, inventory.runs]);
   const [notice, notify] = useState<Notice>();
   const [working, setWorking] = useState('');
   const [loading, setLoading] = useState(true);
@@ -57,9 +61,9 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   const seq = useRef(0);
   const source = useRef(initial);
   const commands = useMemo(() => new PlanCommands(gateway), [gateway]);
-  const writable = gateway.context.canWrite && !poll;
+  const writable = gateway.context.canWrite;
   const busy = !!working;
-  const dirty = saved !== plan;
+  const dirty = saved !== draft;
   useEffect(() => {
     modified(dirty || busy);
     return () => modified(false);
@@ -69,20 +73,28 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     setSaved(p);
     setPlan(p);
   }, []);
-  const refresh = useCallback(async () => {
-    const current = ++seq.current;
-    setLoading(true);
-    try {
-      const next = await gateway.inventory(source.current);
-      if (current !== seq.current) return;
-      setInventory(next);
-      return next;
-    } catch (e) {
-      if (current === seq.current) setInventory({ ...empty, problems: [errorText(e)] });
-    } finally {
-      if (current === seq.current) setLoading(false);
-    }
-  }, [gateway]);
+  const refresh = useCallback(
+    async (refreshEvidence = false) => {
+      const current = ++seq.current;
+      setLoading(true);
+      try {
+        const next = await gateway.inventory(source.current, { refreshEvidence });
+        if (current !== seq.current) return;
+        setInventory(next);
+        setObservedAt(gateway.sampleTime ?? Date.now());
+        setRefreshFailed(false);
+        return next;
+      } catch (e) {
+        if (current === seq.current) {
+          setRefreshFailed(true);
+          setInventory((last) => ({ ...last, problems: [errorText(e)] }));
+        }
+      } finally {
+        if (current === seq.current) setLoading(false);
+      }
+    },
+    [gateway]
+  );
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -124,13 +136,17 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
         if (lock.current) return;
         const next = await refresh();
         if (cancelled) return;
-        const pending = source.current.pending;
-        const run = next?.runs.find((r) => r.book.id === pending?.notebookId && r.id === pending?.instanceId);
-        if (run && pending && !['queued', 'running'].includes(run.status)) {
+        const previous = source.current;
+        const pending = previous.pending;
+        if (next && pending && !reconcilePending(previous, next.runs).pending) {
           setPoll(undefined);
           await perform(t('Updating history', 'Mise à jour de l’historique'), async () => {
-            const p = await gateway.save({ ...source.current, pending: undefined });
-            commit(p);
+            const p = await gateway.save({ ...previous, pending: undefined });
+            source.current = p;
+            setSaved(p);
+            setPlan((edited) =>
+              edited === previous ? p : { ...edited, revision: p.revision, pending: undefined }
+            );
           });
         } else if (Date.now() > poll.until || !pending?.instanceId) setPoll(undefined);
         else setPoll({ ...poll, when: Date.now() + (gateway.demo ? 1500 : 30000) });
@@ -141,7 +157,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [poll, busy, refresh, perform, commit, gateway, t]);
+  }, [poll, busy, refresh, perform, gateway, t]);
   const update = (changes: Partial<Plan>) => {
     if (!writable || busy) return;
     notify(undefined);
@@ -199,6 +215,8 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     reload,
     deploy,
     inventory,
+    observedAt,
+    refreshFailed,
     loading,
     refresh,
     treeKey,

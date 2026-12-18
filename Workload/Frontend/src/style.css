@@ -1127,6 +1127,9 @@ table {
   display: block;
   color: var(--secondary);
 }
+.objective-refresh {
+  justify-content: space-between;
+}
 .gauge {
   background: var(--wash);
   border-radius: 6px;

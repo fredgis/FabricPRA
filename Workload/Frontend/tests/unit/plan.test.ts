@@ -8,6 +8,7 @@ import {
   objectives,
   receiptHash,
   receiptStatus,
+  reconcilePending,
   toggleSource,
   validatePlan,
   validateSelection,
@@ -103,6 +104,45 @@ describe('source and proof boundaries', () => {
 });
 
 describe('commands', () => {
+  it('unblocks a reopened plan only for the exact finished job, not a name, another run or an unknown status', () => {
+    const pending = { notebookId: full.book.id, requested: full.started, instanceId: full.id };
+    const reopened = { ...plan, pending };
+    expect(reconcilePending(reopened, runs).pending).toBeUndefined();
+    expect(reconcilePending(reopened, []).pending).toEqual(pending);
+    expect(reconcilePending(reopened, [{ ...full, id: crypto.randomUUID() }]).pending).toEqual(pending);
+    expect(reconcilePending(reopened, [{ ...full, book: plan.notebooks[1] }]).pending).toEqual(pending);
+    for (const status of ['running', 'queued', 'unverified'] as const) {
+      expect(reconcilePending(reopened, [{ ...full, status, receipt: undefined }]).pending).toEqual(pending);
+    }
+    const completed = {
+      ...full,
+      status: 'unverified' as const,
+      receipt: undefined,
+      fabricStatus: 'Completed',
+    };
+    expect(reconcilePending(reopened, [completed]).pending).toBeUndefined();
+    expect(metrics([completed]).latest).toBeUndefined();
+    expect(
+      reconcilePending({ ...reopened, pending: { ...pending, instanceId: undefined } }, runs).pending
+    ).toBeDefined();
+    expect(reopened.pending).toEqual(pending);
+  });
+
+  it('deploys a second selection without running it or discarding a pending request and the first schedule', async () => {
+    const pending = { notebookId: full.book.id, requested: full.started, instanceId: full.id };
+    const saved = await gateway.save({ ...plan, pending });
+    const run = vi.spyOn(gateway, 'run');
+    const commands = new PlanCommands(gateway);
+    const linked = await commands.deploy({ ...saved, sources: saved.sources.slice(0, 2) });
+    const after = await gateway.load();
+    expect(after.notebooks).toEqual([linked.book, ...saved.notebooks]);
+    expect(after.rules).toEqual(saved.rules);
+    expect(after.pending).toEqual(pending);
+    expect((await gateway.inventory(after)).runs).toEqual(runs);
+    await expect(commands.execute(after, () => {})).rejects.toThrow(/pending/);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('never runs on deploy, deduplicates deploy and blocks concurrent or uncertain submissions', async () => {
     const commands = new PlanCommands(gateway),
       deploy = vi.spyOn(gateway, 'deploy'),

@@ -262,7 +262,7 @@ function Workbench({
             appearance="subtle"
             aria-label={t('Open documentation', 'Documentation')}
             title={t('Open documentation', 'Documentation')}
-            href="https://github.com/fredgis/FabricPRA/tree/v0.2#readme"
+            href="https://github.com/fredgis/FabricPRA/tree/v0.3#readme"
             target="_blank"
             rel="noopener noreferrer"
             icon={<BookOpenRegular />}
@@ -317,8 +317,12 @@ function Workbench({
             {plan.pending.instanceId ?? t('ID not received', 'ID non reçu')}{' '}
             {polling ? t('(monitoring)', '(suivi)') : ''}
           </span>
-          {writable ? (
-            <Button size="small" disabled={busy} onClick={() => show({ kind: 'release' })}>
+          {writable && !polling ? (
+            <Button
+              size="small"
+              disabled={busy || loading || dirty}
+              onClick={() => show({ kind: 'release' })}
+            >
               {t('Review request', 'Vérifier la demande')}
             </Button>
           ) : null}

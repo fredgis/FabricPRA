@@ -1,4 +1,5 @@
 import {
+  backupPaths,
   checkTarget,
   digest,
   keyOf,
@@ -131,10 +132,10 @@ export class OneLakeClient {
     )
       throw new Error('This manifest does not match the selected copy.');
     const paths = recoveryPaths(run.book.sources, target, attempt);
-    await pooled(run.book.sources, async (source) => {
-      const index = run.book.sources.indexOf(source);
-      const path =
-        manifest.replace(/manifest\.json$/, `data/${index}`) + (source.kind === 'delta' ? '/_delta_log' : '');
+    const stored = backupPaths(run.book);
+    const pointRoot = manifest.slice(0, manifest.lastIndexOf('/') + 1);
+    await pooled([...run.book.sources.entries()], async ([index, source]) => {
+      const path = pointRoot + stored[index] + (source.kind === 'delta' ? '/_delta_log' : '');
       await this.api.request(`${container}${encodePath(path)}?action=getStatus`, 'HEAD');
       try {
         await this.api.request(`${root}/${encodePath(paths[index])}?action=getStatus`, 'HEAD');

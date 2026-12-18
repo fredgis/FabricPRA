@@ -1,4 +1,5 @@
 import type {
+  BackupLayout,
   Context,
   Deployment,
   Destination,
@@ -124,6 +125,7 @@ export function validatePlan(plan: Plan, ctx: Context) {
     if (
       !uuid.test(book.id) ||
       !sha.test(book.signature) ||
+      (book.layout !== undefined && !['indexed', 'named'].includes(book.layout)) ||
       book.workspaceId !== (book.restore?.target.workspace.id ?? plan.workspaceId)
     )
       throw new Error('Invalid notebook link.');
@@ -182,16 +184,41 @@ export function definitionKey(plan: Plan) {
   ]);
 }
 
-export async function deployment(plan: Plan, restore?: Deployment['restore']): Promise<Deployment> {
+/** Missing layout identifies an immutable v0.2 notebook, including its original source ordering. */
+export function backupPaths({ sources, layout }: Pick<Deployment, 'sources' | 'layout'>): string[] {
+  if (layout !== 'named') return sources.map((_, i) => `data/${i}`);
+  const lakes = new Map(sources.map(({ lake }) => [lake.id, lake.name]));
+  if (lakes.size === 1) return sources.map((s) => s.path);
+  const names = [...lakes.values()];
+  const useNames =
+    new Set(names.map((n) => n.toLowerCase())).size === lakes.size &&
+    names.every((name) => validPath(name) && !name.includes('/'));
+  return sources.map(({ lake, path }) => {
+    const [root, ...relative] = path.split('/');
+    return [root, useNames ? lakes.get(lake.id) : lake.id, ...relative].join('/');
+  });
+}
+
+export async function deployment(
+  plan: Plan,
+  restore?: Deployment['restore'],
+  layout: BackupLayout = 'named'
+): Promise<Deployment> {
   const selection = {
     sources: [...plan.sources].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1)),
     destination: normalize(plan.destination),
   };
   validateSelection(selection);
   if (restore) checkTarget(plan, restore.target);
-  const signature = await digest(JSON.stringify(['0.2.0', definitionKey(plan), restore]));
+  // Generator versions are independent of the site version: never re-sign a deployed notebook.
+  const identity =
+    layout === 'named'
+      ? ['0.3.0', definitionKey(plan), restore, backupPaths({ ...selection, layout })]
+      : ['0.2.0', definitionKey(plan), restore];
+  const signature = await digest(JSON.stringify(identity));
   return {
     ...selection,
+    ...(layout === 'named' ? { layout } : {}),
     id: '',
     name: `PRA_${restore ? 'Test_' : ''}${signature.slice(0, 16)}`,
     signature,
@@ -232,10 +259,12 @@ export function receiptStatus(r: Receipt, book: Deployment, itemId: string): Sta
     !r.checks.length
   )
     return 'unverified';
+  const paths = book.layout === 'named' && !book.restore ? backupPaths(book) : undefined;
   for (const [idx, c] of r.checks.entries()) {
     if (
       !c ||
       c.source !== keyOf(book.sources[idx]) ||
+      (paths && c.backupPath !== paths[idx]) ||
       typeof c.ok !== 'boolean' ||
       ![c.files, c.verified, c.bytes].every((n) => Number.isSafeInteger(n) && n >= 0) ||
       c.verified > c.files ||
@@ -269,6 +298,22 @@ export async function receiptHash(receipt: Omit<Receipt, 'hash'>) {
 
 export const count = (r: Run, what: 'verified' | 'files' | 'bytes') =>
   r.receipt?.checks.reduce((total, c) => total + c[what], 0);
+/** A finished job releases the execution lock even if its backup is unverified. */
+export function reconcilePending(plan: Plan, runs: Run[]): Plan {
+  const request = plan.pending;
+  if (!request?.instanceId) return plan;
+  const run = runs.find((r) => r.book.id === request.notebookId && r.id === request.instanceId);
+  if (
+    !run ||
+    !(
+      ['verified', 'partial', 'failed', 'cancelled'].includes(run.status) ||
+      (run.status === 'unverified' && run.fabricStatus === 'Completed')
+    )
+  )
+    return plan;
+  return { ...plan, pending: undefined };
+}
+
 export function metrics(runs: Run[]) {
   const copies = runs.filter((r) => !r.book.restore);
   const finished = copies.filter((r) => ['verified', 'partial', 'failed'].includes(r.status));

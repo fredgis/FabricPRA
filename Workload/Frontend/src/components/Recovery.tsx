@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Field, Input, Select } from '@fluentui/react-components';
 import {
+  ArrowClockwiseRegular,
   ArrowDownloadRegular,
   BeakerRegular,
   CheckmarkCircleRegular,
@@ -11,7 +12,7 @@ import {
   WarningRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { count, errorText, objectives, recoveryPaths, utc } from '../model';
+import { backupPaths, count, errorText, objectives, recoveryPaths, utc } from '../model';
 import type { Deployment, Item, Run, Target } from '../types';
 import { BookLink, BookName, bytes, Clock, Feedback, Modal, saveFile, State } from './common';
 
@@ -20,6 +21,7 @@ function Details({ run }: { run: Run }) {
     t = useWords();
   const other = inventory.runs.filter((r) => r.book.id === run.book.id).slice(0, 10);
   const receipt = run.receipt;
+  const paths = !run.book.restore ? backupPaths(run.book) : [];
   const valid = !!receipt && run.status === 'verified' && !run.book.restore;
   return (
     <Modal
@@ -113,6 +115,7 @@ function Details({ run }: { run: Run }) {
                 </span>
                 <div>
                   {run.book.sources[i].path}
+                  {paths[i] && paths[i] !== run.book.sources[i].path ? <small>ADLS: {paths[i]}</small> : null}
                   <small>
                     {c.version != null ? `Delta v${c.version} · ` : ''}
                     {c.reason ?? bytes(c.bytes)}
@@ -386,13 +389,32 @@ function Gauge({ title, ms, goal }: { title: string; ms?: number; goal: number }
 }
 
 function Objectives() {
-  const { plan, gateway, inventory, show, persist, busy, writable, dirty } = useEditor(),
+  const {
+      plan,
+      gateway,
+      inventory,
+      show,
+      persist,
+      busy,
+      writable,
+      dirty,
+      refresh,
+      loading,
+      observedAt,
+      refreshFailed,
+      perform,
+    } = useEditor(),
     t = useWords();
   const [rpo, setRpo] = useState(plan.rpo),
     [rto, setRto] = useState(plan.rto);
-  const now = gateway.sampleTime ?? Date.now();
+  const now = observedAt ?? gateway.sampleTime ?? Date.now();
   const { latest, exercise, age, elapsed } = objectives(plan, inventory.runs, now);
   const changed = plan.rpo !== rpo || plan.rto !== rto;
+  const cannotExport = changed || dirty || loading || refreshFailed || !observedAt;
+  const recalculate = () =>
+    perform(t('Refreshing evidence', 'Actualisation des preuves'), async () => {
+      await refresh(true);
+    });
   const exportReport = (text: boolean) => {
     const report = {
       demo: gateway.demo,
@@ -458,10 +480,37 @@ function Objectives() {
           'Configuration courante, indépendamment des filtres. Le RTO porte sur le dernier exercice vérifié de cette copie exacte.'
         )}
       </p>
-      <div className="row">
-        <ClockColor fontSize={22} />
-        {utc(new Date(now).toISOString())} UTC
+      <div className="row objective-refresh">
+        <Button
+          icon={<ArrowClockwiseRegular />}
+          disabled={busy || loading}
+          onClick={() => void recalculate()}
+        >
+          {t('Refresh RPO/RTO', 'Actualiser RPO/RTO')}
+        </Button>
+        <small role="status" aria-live="polite">
+          <ClockColor fontSize={18} />{' '}
+          {observedAt
+            ? `${new Date(observedAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`
+            : t('No reading yet', 'Aucune mesure')}
+        </small>
       </div>
+      {refreshFailed ? (
+        <Feedback error>
+          {t(
+            'Refresh failed. No new measurement is available.',
+            'Échec de l’actualisation. Aucune nouvelle mesure disponible.'
+          )}{' '}
+          {inventory.problems[0]}
+        </Feedback>
+      ) : inventory.problems.length ? (
+        <Feedback>
+          {t(
+            'Incomplete inventory. Check the execution history.',
+            'Inventaire incomplet. Vérifiez l’historique des exécutions.'
+          )}
+        </Feedback>
+      ) : null}
       <Gauge title={t('Recovery point age (RPO)', 'Âge du point (RPO)')} ms={age} goal={plan.rpo} />
       <Gauge title={t('Restore test duration (RTO)', 'Durée du test (RTO)')} ms={elapsed} goal={plan.rto} />
       <div className="row">
@@ -488,14 +537,10 @@ function Objectives() {
       ) : null}
       <h3>{t('Export recovery report', 'Exporter le rapport de reprise')}</h3>
       <div className="actions">
-        <Button
-          disabled={changed || dirty}
-          icon={<ArrowDownloadRegular />}
-          onClick={() => exportReport(true)}
-        >
+        <Button disabled={cannotExport} icon={<ArrowDownloadRegular />} onClick={() => exportReport(true)}>
           {t('Text report', 'Rapport texte')}
         </Button>
-        <Button disabled={changed || dirty} onClick={() => exportReport(false)}>
+        <Button disabled={cannotExport} onClick={() => exportReport(false)}>
           JSON
         </Button>
       </div>
