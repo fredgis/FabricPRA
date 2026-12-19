@@ -92,6 +92,7 @@ export interface Plan extends Selection {
   rto: number;
   maxExerciseDays?: number;
   objectiveOwner?: string;
+  objectiveNotebookId?: string;
   sharedAlerts?: boolean;
   evidenceRetentionDays?: number;
   detached?: { bookId: string; at: string }[];

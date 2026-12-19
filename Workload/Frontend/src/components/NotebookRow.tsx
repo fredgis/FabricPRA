@@ -6,6 +6,7 @@ import {
   CalendarClockRegular,
   ChevronDownRegular,
   ChevronRightRegular,
+  DatabaseColor,
   EditRegular,
   NotebookColor,
   OpenRegular,
@@ -16,6 +17,7 @@ import { useEditor, useWords } from '../context/WorkloadContext';
 import { pendingFor, utc } from '../model';
 import type { CatalogRow } from '../notebookCatalog';
 import { canReadBook, canSchedule, upcoming, type ScheduleRow } from '../schedules';
+import type { Deployment } from '../types';
 import { State } from './common';
 import { RunStrip } from './ScheduleActivity';
 
@@ -31,6 +33,26 @@ export function NotebookName({ name }: { name: string }) {
     <span className="book-name" title={name}>
       <NotebookColor aria-hidden />
       <span>{name}</span>
+    </span>
+  );
+}
+
+export function SourceSummary({ book, compact = false }: { book: Deployment; compact?: boolean }) {
+  const t = useWords();
+  const lakes = [...new Set(book.sources.map((s) => s.lake.name))].join(', ');
+  const counts = { delta: 0, file: 0, folder: 0 };
+  for (const source of book.sources) counts[source.kind]++;
+  const items = [
+    counts.delta && `${counts.delta} ${counts.delta === 1 ? t('table') : t('tables')}`,
+    counts.file && `${counts.file} ${counts.file === 1 ? t('file') : t('files')}`,
+    counts.folder && `${counts.folder} ${counts.folder === 1 ? t('folder') : t('folders')}`,
+  ].filter(Boolean);
+  const path = book.sources.length === 1 ? book.sources[0].path : undefined;
+  const detail = path ?? items.join(', ');
+  return (
+    <span className="book-sources" title={`${lakes}: ${detail}`}>
+      <span>{lakes}</span>
+      <small>{compact && path ? path.split('/').at(-1) : detail}</small>
     </span>
   );
 }
@@ -110,7 +132,7 @@ export function NotebookCommands({ row, compact = false }: { row: NotebookEntry;
             aria-label={compact ? `${t('Run')} ${row.name}` : undefined}
             title={
               pendingFor(plan, book.id)
-                ? 'A request for this notebook is already pending. Refresh its history.'
+                ? t('A request for this notebook is already pending. Refresh its history.')
                 : undefined
             }
             aria-disabled={locked || !!pendingFor(plan, book.id)}
@@ -171,9 +193,27 @@ export function NotebookRow({
   const last = row.runs[0];
   const next = upcoming(row.rules, now, 1)[0];
   const retryable = row.stale || row.scheduleState === 'failed';
+  const showStatus = !row.book || !row.managed || row.stale || !canSchedule(row.book);
   return (
     <li className={active ? 'current' : ''}>
       <div className="notebook-heading">
+        <button className="item-button" aria-pressed={active} onClick={select}>
+          <NotebookName name={row.name} />
+          {row.book ? (
+            <span className="notebook-origin">
+              <DatabaseColor aria-hidden />
+              <SourceSummary book={row.book} compact />
+            </span>
+          ) : null}
+          {loading && row.book && !row.lastSeen ? (
+            <small>{t('Reading...')}</small>
+          ) : showStatus ? (
+            <small>
+              <NotebookStatus row={row} />
+            </small>
+          ) : null}
+          <small className="book-short-id">{row.id.slice(0, 8)}</small>
+        </button>
         <Button
           icon={expanded ? <ChevronDownRegular /> : <ChevronRightRegular />}
           appearance="subtle"
@@ -186,20 +226,13 @@ export function NotebookRow({
             toggle(!expanded);
           }}
         />
-        <button className="item-button" aria-pressed={active} onClick={select}>
-          <NotebookName name={row.name} />
-          <small>
-            {loading && row.book && !row.lastSeen ? t('Reading...') : <NotebookStatus row={row} />}
-            {' · '}
-            {row.id.slice(0, 8)}
-          </small>
-        </button>
       </div>
       {last ? (
         <div className="notebook-recent">
           <div>
             <State status={last.status} />
             <small>
+              {row.stale ? `${t('Last known run')}: ` : null}
               <time dateTime={last.started}>{utc(last.started)} UTC</time>
             </small>
           </div>
@@ -212,17 +245,22 @@ export function NotebookRow({
         {row.scheduleState !== 'none' ? (
           <small>
             <CalendarClockRegular aria-hidden />{' '}
-            {row.scheduleState === 'reading'
-              ? t('Reading schedules…')
-              : row.scheduleState === 'failed'
-                ? t('Schedules unavailable')
-                : row.scheduleState === 'idle'
-                  ? t('Select to read schedules')
-                  : next
-                    ? `${t('Next')} · ${utc(next.date.toISOString())} UTC`
-                    : row.rules.some((r) => ['unsupported', 'missing'].includes(r.status))
-                      ? t('Check schedules in Fabric')
-                      : t('No active schedule')}
+            {row.scheduleState === 'reading' ? (
+              t('Reading schedules…')
+            ) : row.scheduleState === 'failed' ? (
+              t('Schedules unavailable')
+            ) : row.scheduleState === 'idle' ? (
+              t('Select to see schedules')
+            ) : next ? (
+              <>
+                {t('Next run')}:{' '}
+                <time dateTime={next.date.toISOString()}>{utc(next.date.toISOString())} UTC</time>
+              </>
+            ) : row.rules.some((r) => ['unsupported', 'missing'].includes(r.status)) ? (
+              t('Check schedules in Fabric')
+            ) : (
+              t('No active schedule')
+            )}
           </small>
         ) : null}
         {retryable && !loading ? (
@@ -244,8 +282,7 @@ export function NotebookRow({
         <small>{row.id}</small>
         {row.book ? (
           <small>
-            {row.book.sources.length} {t('sources')} ·{' '}
-            {row.book.restore?.target.lake.name ?? row.book.destination.container}
+            {t('Destination')}: {row.book.restore?.target.lake.name ?? row.book.destination.container}
           </small>
         ) : null}
         <NotebookCommands row={row} compact />

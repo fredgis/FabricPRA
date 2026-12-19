@@ -1,10 +1,12 @@
 # FabricPRA architecture
 
-**The plan describes what to protect. A notebook moves the data. A receipt proves what was verified.** The browser does not proxy lakehouse data or run the backup schedule.
+You can close the Fabric tab after Fabric accepts a run. Spark reads the lakehouse and writes the copy to your storage account. When you reopen the plan, the editor asks Fabric for the job history and checks each notebook's return value. If a job finished without a valid receipt, the editor cannot tell you that the data is safe to restore.
 
 ![FabricPRA architecture: an embedded editor controls Spark jobs that copy OneLake data to ADLS Gen2 and restore to a separate workspace.](diagrams/fabricpra.svg)
 
 [Interactive diagram](https://fredgis.github.io/FabricPRA/diagrams/fabricpra.html) · [Diagram source](diagrams/fabricpra.architecture.json) · [Workload fundamentals](WORKLOAD.md) · [Installation](INSTALLATION.md)
+
+For a missing or unexpected result, start with [which backup the gauges describe](#which-backup-the-gauges-describe) and [where to investigate](#where-to-investigate). For an implementation change, follow [one run](#follow-one-run) into [the stored evidence](#what-a-backup-writes) and [the restore checks](#how-a-restore-test-uses-the-copy).
 
 ## Runtime boundaries
 
@@ -15,41 +17,138 @@
 | Recovery Spark job | Verified backup, previous checkpoints and the isolated target | New objects in a different workspace and a separate receipt |
 | Optional private workers | Authorized Fabric history and configured policies | Cosmos operational history or the shared incident inbox |
 
-The `FERemote` workload hosts a static React application. Fabric owns authentication, item storage and scheduling. Only notebooks copy backup data. The browser reads manifests and journals and can separately archive evidence or remove explicitly confirmed test results. The [v0.1 API and its diagrams](https://github.com/fredgis/FabricPRA/tree/v0.1) describe a different deployment. The local development API in `Workload/Backend` is not part of the hosted editor.
+Your HTTPS host serves the React bundle. The `FERemote` entry in the workload manifest tells Fabric where to find it. The site needs neither a storage role nor a public API server. The development API in `Workload/Backend` belongs to the [original prototype](https://github.com/fredgis/FabricPRA/tree/v0.1); keep it off the public network.
+
+There are two network paths to check when storage is private. The operator's browser needs to reach the DFS endpoint to read inventories and the Blob endpoint for archives and shared alerts. Spark needs a path from **each** workspace to the storage account. A managed private endpoint in the source workspace cannot give the operator's laptop or the recovery workspace access. [Network setup](INSTALLATION.md#network-paths) lists the endpoints and CORS headers.
+
+## What survives closing the editor
+
+| State | Where to look | What survives |
+| --- | --- | --- |
+| New notebook selection | Configuration | The tree opens unchecked. Unsaved edits survive switching tabs in the editor, not closing it. **Load saved selection** brings back the plan's last saved sources. |
+| Saved configuration | `fabricpra.json` in the Fabric item definition | Source and lakehouse IDs, destination, notebook links and previous definitions, rules, objectives, owner and outstanding job requests. |
+| Deployed code | A native Fabric notebook identified by its item ID | The exact sources and destination the notebook will use. Editing another selection does not rewrite this notebook. |
+| Trigger | The notebook's `RunNotebook` schedules in Fabric | Fabric owns when the job runs. A local draft in the plan has no remote trigger. |
+| Execution | Fabric job instance and exit value | Available for as long as Fabric retains that history and the operator has access. |
+| Recovery point | ADLS Gen2 | The copied data, object journals and manifest follow the account's storage policies. Losing job history does not delete them. |
+| Evidence and incidents | Local download, optional ADLS archive or shared inbox | Report expiry and backup retention are separate. Without a shared inbox, the editor only keeps acknowledgements in the current browser. |
+
+The editor does not rebuild a missing Fabric plan by scanning storage. Preserve the Fabric item and notebook links. The portable selection file is for creating another configuration; it omits job IDs, live links and credentials.
 
 ## Plan and job identity
 
-`fabricpra.json` is one UTF-8 inline part of the Fabric item definition. A save checks the plan revision, preserves unrelated parts and reads the result back. This detects ordinary editing conflicts, not every simultaneous write. Use a single editor for operational changes.
+`fabricpra.json` is one UTF-8 inline part of the Fabric item definition. Before saving, the editor reads the latest revision. It replaces that part, keeps the other parts, writes a new revision ID and reads the item back. A stale editor stops instead of replacing a newer revision. This check cannot make two simultaneous writes atomic. Use one editor for operational changes.
 
-**New notebook** derives a deterministic signature from the item, workspace, normalized selection, destination and generator version. Repeating the same deployment reuses the verified link. **Edit existing** identifies the notebook by ID. It checks ownership, permissions, activity and the deployed code, then replaces the generated cells only after confirmation. The notebook ID and triggers stay in place. Each prior selection is kept alongside its original signature so an older receipt can still be verified and restored. A plan save and a notebook definition update are not a distributed transaction: if confirmation is lost, retry the same edit to reconcile the link, not a new deployment.
+The editor sorts the source paths, normalizes the storage destination and calculates a SHA-256 signature over the configuration, workspace, plan ID and notebook generator. The signature also covers the layout, recovery or retry instructions when applicable. An ordinary backup name starts with `PRA_` and the first 16 characters of that signature. A display name alone never proves ownership.
 
-Creating a notebook can return a long-running operation ID. Running it returns a separate job instance. Before submission the editor records one reservation per notebook. The first uses the original schema-2 `pending` field. Any others use `additionalPending`. A short write lock protects the shared plan revision while Fabric accepts a job, not the entire Spark run. The editor can then launch a different notebook. One refresh reconciles each exact notebook and instance independently. An unknown instance stays reserved for explicit review; a terminal instance releases only its own reservation, even if the copy remains unverified.
+**Deploy** checks the plan links first. If a notebook with the expected name exists outside those links, the editor checks its `FabricPRA/2 <plan-id> <signature>` marker and the code cells before reusing it. A conflicting name or changed code stops deployment. Creating the notebook and saving its link are separate operations. If the link save fails, reload and deploy the same selection to recover it.
 
-The portable `fabricpra/selection-1` file carries names, source slots, destination and thresholds, not operational IDs or credentials. Import requires explicit lakehouse choices and preserves existing links. The saved item, not Cosmos, is authoritative for those links. A schedule binds the workspace, plan, notebook, native `RunNotebook` job and remote schedule ID. Its local ID is separate. The writer prepares a paused trigger, confirms its identity, switches and reads back. A retry in the same editor can recover a uniquely identifiable creation after a timeout. Ambiguous additions or a lost editor session require inspection, not a blind second POST.
+**Edit existing** checks the item ID, ownership, permissions, job state and deployed code before replacing the generated cells. It keeps the Markdown cells, notebook metadata, item ID and trigger bindings. The plan retains each prior selection and signature in `previousNotebooks`. When a receipt arrives, the reader matches both the notebook ID and signature. An old receipt therefore describes the old table list, even if you removed a table yesterday. If Fabric updated the code but the marker or plan save did not finish, retry the same edit.
 
-## Evidence
+## Follow one run
 
-Each run writes to `<folder>/fabricpra/<plan-id>/<point-id>/` in the selected container. For new deployments the notebook preserves the original `Files/` and `Tables/` paths. If a selection spans lakehouses, the next directory is the lakehouse name, or its stable ID if names are ambiguous or unsuitable. `manifest.json` records each `backupPath` alongside the ordered source keys, counts, verified bytes, digests, Delta versions and outcome. The notebook reads the manifest back and returns its SHA-256 hash with the receipt. A hash is a consistency check, not a signature from an independent authority.
+1. **Execute** finds or creates a matching notebook. **Notebooks > Run** uses the specific item you picked. Creating a notebook may return an operation ID. It does not start Spark.
+2. The editor records a reservation for that notebook before asking Fabric to run it. The first request occupies `pending` in the schema 2 plan. Concurrent requests use `additionalPending`. This prevents a second click from submitting the same notebook again.
+3. Fabric returns `202 Accepted`. The editor checks the instance URL against the workspace and notebook and saves the job ID. Once the short plan update finishes, you can submit a different notebook. The two Spark jobs can finish in either order.
+4. The notebook checks its inputs, writes a new point and returns a receipt. During refresh the editor reads all accessible job pages, then requests missing exit values. A passive poll yields to a manual refresh. Neither kind of refresh resubmits a job.
+5. A terminal result releases only the reservation for that notebook and instance. A missing instance ID leaves a request for the operator to review. Clearing that request does not cancel the job. A job that ended successfully can still have an unverified backup.
+
+The editor respects Fabric's initial retry delay. It checks accepted jobs about every 30 seconds while the editor is visible, for up to 15 minutes in the submission loop. Executions also refreshes visible running or queued jobs. Closing the editor stops browser polling, not the job. Use **View > Session activity** for actions from this tab and **Executions** for Fabric runs.
+
+### Scheduled runs
+
+The local rule ID and the remote Fabric schedule ID have different jobs. The first identifies a rule in the plan. The second identifies the trigger on a particular notebook in a particular workspace. The editor reads the remote rule before changing it. When a change needs a replacement, it prepares a paused trigger, confirms its identity, switches and reads back the result.
+
+If the creation response never arrives, retry the same change in the same editor. It can recognize a single matching paused trigger that appeared during the request. If several match or you closed the editor, inspect the notebook in Fabric before creating another trigger. Duplicate schedules can run twice and incur extra Spark cost.
+
+## What a backup writes
+
+For example, select `Files/check/message.txt` and `Tables/dbo/stores` in one lakehouse and set the folder to `pra`. The container then holds the following paths. Angle brackets stand for identifiers, not literal folder names.
+
+```text
+pra/fabricpra/<plan-id>/
+  <point-id>/
+    Files/check/message.txt
+    Tables/dbo/stores/_delta_log/
+    Tables/dbo/stores/<data-files>
+    journal/0.json
+    journal/1.json
+    manifest.json
+  <test-attempt-id>/manifest.json
+  reports/<report-sha256>.json
+  alerts/<scope-sha256>.json
+```
+
+When several lakehouses contribute sources, the next directory below `Files` or `Tables` is the lakehouse name. The generator uses lakehouse IDs if names collide or cannot form a valid path. Only the journal files use positional indexes. Match an index to `checks[index].source` and `backupPath` in the manifest. Report and alert files exist only if you use those options.
+
+`manifest.json` records the ordered source keys, counts, verified bytes, digests, Delta versions and outcome. Spark reads the file back, hashes the exact text and returns the receipt **with** the hash as the notebook exit value. The stored manifest does not contain its own hash. The reader checks the hash, counts, source order, operation, plan and deployment signature. SHA-256 detects inconsistency. It is not an independent signature of who wrote the data.
 
 Deployments without `layout` retain the v0.2 generator and `data/<index>` paths. A named layout without `generator` identifies v0.3. Updating the site does not rewrite old notebooks or points. Starting with v0.4, notebooks write `journal/<index>.json` per object. The receipt contains each journal hash and separate totals for files, verified files, bytes, errors and omissions. The verifier derives expected paths from the deployment, not from an arbitrary manifest path. Each journal or manifest is limited to 1 MiB.
 
-For files the notebook compares relative names, lengths and SHA-256 digests, then rechecks the source. When available, it records strong file versions. A selective retry verifies the old journal and source versions before writing a new point with the original data time.
+### Files and folders
+
+Spark lists a folder recursively. For each file it compares the length and available ETag before and after reading the bytes. It then compares source and destination by relative path, length and SHA-256 digest and checks the source again. An empty inventory cannot pass. ETags can differ between storage systems, so the portable fingerprint omits them. A later cleanup still needs a strong version on the target.
+
+**Retry failed items** writes a new point with the original data time. Spark rechecks the objects that passed and reads them from the prior backup. For a failed object it requires the recorded file inventory or the original Delta version. If the files changed or the log version disappeared, run a new full backup.
+
+### Delta tables
 
 For Delta the notebook pins a version, materializes a snapshot and compares schema and logical rows in both directions. The v0.5 generator recognizes the classic protocol (reader 1, writer 1 or 2) and the native Fabric deletion-vector profile (reader 3, writer 7, deletion vectors with optional append-only and invariants). Spark reads the pinned version; it does not treat all Parquet files as live rows. Unknown features, column mapping, constraints, change data feed, map/void types and missing commits are rejected. Delta history, table properties and access controls are not replicated. There is no transaction across tables.
 
 When inventorying a newly restored Delta table, the notebook excludes the top-level `metadata/` directory that [OneLake virtualizes for Iceberg readers](https://learn.microsoft.com/fabric/onelake/onelake-iceberg-tables). These files can change between listing and opening them. The notebook still verifies the Delta log, Parquet data and row contents. This exception never applies to ADLS backup data or ordinary `Files/metadata/` folders.
 
-Simulation inspects backup objects, the manifest digest, target rights, shortcuts and conflicts. It does not need the original OneLake data. Spark rechecks inventories before the first transfer. Each test uses a new ID. Files go under `Files/PRA_tests/<test-id>/`; tables use a new `pra_<test-id>_<index>` name in the default schema, if any. A resume keeps the exercise ID, original confirmation time and verified outputs. It uses a new attempt ID and refuses changed checkpoints or unjournaled destinations. Only explicitly reviewed, verified test files with matching strong ETags can be removed. A partial cleanup leaves the receipt, directories and unrelated objects intact.
+## How a restore test uses the copy
 
-## Measurements and alerts
+The browser first checks the saved receipt against the manifest, the required ADLS objects, the target workspace and lakehouse, the caller's rights, shortcuts and path conflicts. A shortcut that could redirect a test path blocks the simulation. The source workspace cannot be the target. Simulation creates no notebook, test data or job.
+
+Confirmation repeats those checks and compares the result with the reviewed simulation. If the target changed, start again. Only then does the editor create and run a restore notebook in the separate workspace. Spark reads the backup, not the original source files. It rechecks the inventory and writes to new names:
+
+| Object | Path in the test lakehouse |
+| --- | --- |
+| File or folder | `Files/PRA_tests/<exercise-id>/<index>/<original-name>` |
+| Delta table | `Tables/<default-schema>/pra_<exercise-id-without-hyphens>_<index>`; omit the schema for a lakehouse without schemas |
+
+An **exercise** identifies those paths. An **attempt** identifies a job's test receipt. On the first run the IDs match. If Spark stops after copying the file, **Resume test** checks its journal and live target against the saved checkpoint. The new attempt keeps the exercise ID and original confirmation time. It skips the verified file and restores the unfinished table. A changed file, a different backup hash or an existing output without a journal stops the resume.
+
+Cleanup requires a separate review of the latest eligible attempt and the exact exercise ID. Each delete applies to a single recorded test file with an `If-Match` header. A failed version check stops the operation. Cleanup does not recursively delete directories or remove the backup point, its receipt or any other exercise.
+
+## Which backup the gauges describe
 
 The editor follows all available Fabric job pages and deduplicates by workspace, notebook and instance. It applies date, search and state filters before counts and paging. The seven-day default includes the current UTC day; the end bound is midnight following the selected final day. The verification rate counts verified backups divided by verified, partial and failed backups. With no assessed backup there is no rate. Temporary failures mark the previous observation as stale. Denied history is discarded, not treated as zero.
 
-Charts use the current plan, independent of table filters. RPO is the age of the latest matching, unexpired verified data. The curve can reset only after a newer usable copy finishes. RTO uses the same point ID and hash, from test confirmation through final checks, including interruption time. Older receipts fall back to job timestamps. Tests expire for measurement after 30 days by default. Missing evidence never produces a passing result.
+The source tree is a working selection. **Recovery scope** in Executions chooses the sources and storage destination whose receipts you want to inspect. This choice survives tab changes and refreshes. A table filter never changes the gauges. **Manage alerts > Monitor backup** sets the saved monitoring choice. A dashboard selection by itself cannot redirect background alerts.
+
+Suppose A protects a table and has a verified point. Deploy B for a different set of files. B has no receipt yet. Saving the second selection keeps A's notebook ID in `objectiveNotebookId` when A was the linked default. Choose B explicitly and both gauges show **Not measured** until it has evidence of its own.
+
+If the monitored notebook has no jobs in a complete inventory, the dashboard can open on a different notebook with a verified copy. A note names the notebook with no runs and the picker identifies the backup on display. This often happens when you reopen a plan last saved with an earlier editor. The fallback does not write the plan, redirect alerts or assign another notebook's results to B. Selecting a scope explicitly always takes precedence.
+
+| Reading | Calculation | What can change it |
+| --- | --- | --- |
+| Recovery point age (RPO) | Observation time minus `asOf` of the latest unexpired, verified backup in the chosen scope | A newer usable snapshot. An incomplete run or a retry of old data cannot make the data younger. |
+| Restore test duration (RTO) | Final `checkedAt` minus `confirmedAt` for a verified exercise on that exact point ID **and** manifest hash | A matching test, including any interruption. Old receipts use job timestamps. A test of another point cannot fill the gap. |
+
+The comparison uses the full timestamp precision. At 10:05 UTC, an 08:00 point is **2 h 05 min** old even if a partial run started at 09:00. The target fields take minutes. A zero target disables comparison. The default validity of a restore exercise is 30 days. An expired exercise cannot show a passing RTO.
+
+![History of verified recovery point ages and restore times for the selected scope](images/trends.png)
+
+## Alerts and report retention
 
 The editor requests a native Fabric notification with a link back to objectives. An unknown or partial result does not clear an incident. With the shared inbox enabled, the editor and a private scheduled process coordinate through `alerts/<scope-hash>.json` under the plan prefix. The scope includes owner, workspace, item, sources and destination. Conditional writes prevent two workers from claiming the same notification. Acknowledgement is tied to the exact incident and applies across devices. Without shared storage the editor keeps local state. [Background monitoring and optional mail](INSTALLATION.md#optional-background-alerts) do not require Cosmos DB.
 
 Reports can be downloaded or archived at `reports/<sha256>.json` under the plan prefix. The archive uses a create-only write, configured expiry (default 90 days) and read-back verification. It does not make backups immutable.
+
+## Where to investigate
+
+| Symptom | First check | Why |
+| --- | --- | --- |
+| Notebook exists but Executions is empty | Notebook ID, run history and UTC filters | Deployment creates no job. The history table defaults to seven days. |
+| Fabric says Completed, the row says Unverified | Notebook exit value, receipt hash and matching deployment revision | Spark can finish without returning a usable receipt. Refresh before deciding whether to run again. |
+| A job is still reserved | Notebook ID and exact instance in Fabric | A lost response leaves the outcome uncertain. Do not submit a replacement until you know what happened. |
+| The latest row is partial | **Details** and the failed source's journal | A previous verified copy may still be usable. The latest attempt need not be the latest recovery point. |
+| RPO is visible but RTO is missing | Exact point ID, hash and test date | The latest verified copy may never have been tested. Test that copy, or inspect the previous exercise separately. |
+| Restore simulation succeeds, Spark cannot read ADLS | Target workspace endpoints and Spark identity | The operator and the Spark job use separate network paths and permissions. |
+
+For the implementation, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/journalNotebook.ts), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/clients/JobReceipt.ts) and [scope selection](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/recoveryScope.ts).
 
 ## Optional Cosmos history worker
 

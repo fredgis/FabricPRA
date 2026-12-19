@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react';
-import { Button } from '@fluentui/react-components';
+import { Button, Select } from '@fluentui/react-components';
 import {
   ArrowClockwiseRegular,
   ArrowDownloadRegular,
@@ -9,7 +9,7 @@ import {
   WarningRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { definitionKey, objectives, utc } from '../model';
+import { definitionKey, displayDuration as timeValue, objectives, utc } from '../model';
 import { exerciseEnd, expiredEvidence } from '../recoveryEvidence';
 import { recoveryReport } from '../recoveryReport';
 import { saveFile } from './common';
@@ -17,12 +17,6 @@ import type { Plan, Run } from '../types';
 
 const minute = 60000;
 type Sample = { at: number; ms: number };
-
-function timeValue(ms: number, locale: string) {
-  const [unit, divisor] =
-    ms >= minute ? (['min', minute] as const) : ms >= 1000 ? (['s', 1000] as const) : (['ms', 1] as const);
-  return `${(ms / divisor).toLocaleString(locale, { maximumFractionDigits: 1 })} ${unit}`;
-}
 
 // A point only became available when verification finished. Between completions its age
 // increases with wall time; a late job with an older data timestamp cannot reset the curve.
@@ -120,9 +114,9 @@ function AgePlot(props: Plot) {
   return (
     <div className="age-plot">
       <div className="plot-ticks" aria-hidden>
-        <span>{limit.toLocaleString(t('en-US'))}</span>
+        <span>{timeValue(limit * minute, t('en-US'))}</span>
         {goal > 0 && threshold > 14 && threshold < 66 ? (
-          <b style={{ top: `${threshold * 1.25}%` }}>{goal}</b>
+          <b style={{ top: `${threshold * 1.25}%` }}>{timeValue(goal * minute, t('en-US'))}</b>
         ) : null}
         <span>0</span>
       </div>
@@ -207,8 +201,10 @@ function DurationPlot(props: Plot) {
       </svg>
       <div className="plot-axis" aria-hidden>
         <span>0</span>
-        {target > 48 && target < 292 ? <b style={{ left: `${(100 * goal) / limit}%` }}>{goal}</b> : null}
-        <span>{limit.toLocaleString(locale)} min</span>
+        {target > 48 && target < 245 ? (
+          <b style={{ left: `${(100 * goal) / limit}%` }}>{timeValue(goal * minute, locale)}</b>
+        ) : null}
+        <span>{timeValue(limit * minute, locale)}</span>
       </div>
     </div>
   );
@@ -240,7 +236,7 @@ function Comparison({
   const evidence = point ? run?.receipt?.asOf : run && exerciseEnd(run);
   const delta = value === undefined ? undefined : value - goal * minute;
   const measured = value == null ? t('Not measured') : timeValue(value, locale);
-  const target = goal ? `${t('Target')} ${goal} min` : t('Target not set');
+  const target = goal ? `${t('Target')} ${timeValue(goal * minute, locale)}` : t('Target not set');
   const result = !goal
     ? t('Not defined')
     : stale
@@ -262,8 +258,6 @@ function Comparison({
       ? WarningRegular
       : CheckmarkCircleRegular;
   const label = `${type}: ${title}. ${measured}. ${target}. ${result}.`;
-  const compact = (ms: number) =>
-    ms >= 60 * minute && ms % (60 * minute) === 0 ? `${ms / (60 * minute)} h` : timeValue(ms, locale);
   const span = 1.5 * Math.max(value ?? 0, goal * minute, 1);
   const limit = (100 * goal * minute) / span;
   const Plot =
@@ -301,14 +295,14 @@ function Comparison({
         role="img"
         aria-label={label}
       >
-        <strong>{value === undefined ? measured : compact(value)}</strong>
+        <strong>{measured}</strong>
         <div className="bar-track">
           {value !== undefined ? (
             <div className="bar-value" style={{ width: `${(100 * value) / span}%` }} />
           ) : null}
           {goal > 0 ? <i className="plot-target" style={{ left: `${limit}%` }} /> : null}
-          <span style={{ left: `clamp(52px, ${goal ? limit : 50}%, calc(100% - 52px))` }}>
-            {goal ? `${t('Target')}: ${compact(goal * minute)}` : target}
+          <span style={{ left: `clamp(64px, ${goal ? limit : 50}%, calc(100% - 64px))` }}>
+            {goal ? `${t('Target')}: ${timeValue(goal * minute, locale)}` : target}
           </span>
         </div>
       </div>
@@ -329,7 +323,8 @@ function Comparison({
 
 export default function RecoveryCharts() {
   const {
-    plan,
+    recovery,
+    setScope,
     inventory,
     observedAt,
     refresh,
@@ -342,6 +337,8 @@ export default function RecoveryCharts() {
     writable,
   } = useEditor();
   const t = useWords();
+  const { plan, book, books, monitored, fallback } = recovery;
+  const name = (b: (typeof books)[number]) => inventory.available.find((i) => i.id === b.id)?.name ?? b.name;
   const measures = useMemo(() => {
     if (observedAt === undefined) return;
     const reading = objectives(plan, inventory.runs, observedAt);
@@ -381,9 +378,28 @@ export default function RecoveryCharts() {
         <h2>
           <button onClick={() => show({ kind: 'objectives' })}>{t('Recovery objectives')}</button>
         </h2>
-        <small role="status" title={t('Current plan, independent of filters')}>
-          {context} &nbsp; / &nbsp; {when ? `${when} UTC` : t('No reading yet')}
-        </small>
+        <div className="objective-scope">
+          {books.length ? (
+            <Select
+              size="small"
+              aria-label={t('Recovery scope')}
+              value={book?.id ?? 'saved'}
+              title={book ? `${name(book)} · ${book.id}` : t('Saved selection')}
+              onChange={(_, d) => setScope(d.value)}
+            >
+              {!monitored ? <option value="saved">{t('Saved selection')}</option> : null}
+              {books.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {name(b)} · {b.sources.length} {t('sources')}
+                  {b.id === monitored?.id ? ` · ${t('Monitored')}` : ''}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <small role="status" title={t('History filters do not change these measurements.')}>
+            {context} &nbsp; / &nbsp; {when ? `${when} UTC` : t('No reading yet')}
+          </small>
+        </div>
         <div className="actions">
           <Button
             appearance="subtle"
@@ -414,6 +430,12 @@ export default function RecoveryCharts() {
           </Button>
         </div>
       </div>
+      {fallback && monitored ? (
+        <p className="scope-note" role="status">
+          <InfoRegular aria-hidden />
+          {t('No runs found for')} {name(monitored)}. {t('Showing the most recent verified backup instead.')}
+        </p>
+      ) : null}
       {measures ? (
         <div className="goal-pair">
           <Comparison

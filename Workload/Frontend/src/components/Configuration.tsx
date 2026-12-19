@@ -235,8 +235,21 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
 }
 
 export default function Configuration() {
-  const { plan, update, writable, busy, deploy, show, canExecute, editing, editDirty, inventory } =
-      useEditor(),
+  const {
+      plan,
+      basePlan,
+      loadSelection,
+      dirty,
+      update,
+      writable,
+      busy,
+      deploy,
+      show,
+      canExecute,
+      editing,
+      editDirty,
+      inventory,
+    } = useEditor(),
     t = useWords();
   const [current, setCurrent] = useState<{ book: Deployment; cells: Cell[]; key: string }>();
   const [revision, generate] = useState(0);
@@ -325,6 +338,11 @@ export default function Configuration() {
           </figure>
           <div className="sources-title">
             <h3>{t('Selected sources')}</h3>
+            {!editing && !dirty && !sources.length && basePlan.sources.length ? (
+              <Button size="small" appearance="subtle" disabled={busy} onClick={loadSelection}>
+                {t('Load saved selection')}
+              </Button>
+            ) : null}
             {writable && sources.length ? (
               <Button
                 disabled={busy}
@@ -416,7 +434,7 @@ export default function Configuration() {
                 appearance="primary"
                 disabled={blocked}
                 onClick={() => {
-                  if (!blocked) void deploy();
+                  if (!blocked && preview) void deploy(linked?.name ?? preview.book.name);
                 }}
               >
                 <span slot="start">

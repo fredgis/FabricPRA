@@ -9,10 +9,13 @@ import {
   FolderOpenRegular,
   OrganizationRegular,
   SearchRegular,
+  SelectAllOnRegular,
+  SelectAllOffRegular,
   TableColor,
 } from '@fluentui/react-icons';
 import { type Node, type Source } from '../types';
 import { errorText, keyOf, toggleSource } from '../model';
+import { selectLakehouse } from '../lakeSelection';
 import { useEditor, useWords } from '../context/WorkloadContext';
 
 export function SourceIcon({ kind }: { kind: Node['kind'] }) {
@@ -27,6 +30,44 @@ export function SourceIcon({ kind }: { kind: Node['kind'] }) {
 }
 export const nameOf = (node: Node) => node.path.split('/').at(-1) || node.lake.name;
 const expandable = (n: Node) => !['delta', 'file'].includes(n.kind);
+
+function LakeActions({ node }: { node: Node }) {
+  const { plan, update, perform, busy, writable, gateway } = useEditor();
+  const t = useWords();
+  if (!writable) return null;
+  const others = plan.sources.filter((s) => s.lake.id !== node.lake.id);
+  const count = plan.sources.length - others.length;
+  return (
+    <div className="lake-actions" role="group" aria-label={node.lake.name}>
+      <Button
+        size="small"
+        appearance="subtle"
+        icon={<SelectAllOnRegular />}
+        disabled={busy}
+        aria-label={`${t('Select all in')} ${node.lake.name}`}
+        title={t('Select all tables and the Files folder, including items hidden by the filter.')}
+        onClick={() =>
+          void perform(`${t('Reading tables and files in')} ${node.lake.name}`, async () => {
+            const sources = await selectLakehouse(gateway, node, plan.sources);
+            update({ sources });
+          })
+        }
+      >
+        {t('Select all')}
+      </Button>
+      <Button
+        size="small"
+        appearance="subtle"
+        icon={<SelectAllOffRegular />}
+        disabled={busy || !count}
+        aria-label={`${t('Deselect all in')} ${node.lake.name}`}
+        onClick={() => update({ sources: others })}
+      >
+        {t('Deselect all')}
+      </Button>
+    </div>
+  );
+}
 
 function Branch({ parent, query, depth = 0 }: { parent?: Node; query: string; depth?: number }) {
   const { gateway, plan } = useEditor(),
@@ -171,6 +212,7 @@ function Entry({
       </div>
       {group ? (
         <div id={id} hidden={!open}>
+          {open && node.kind === 'lake' ? <LakeActions node={node} /> : null}
           {open ? <Branch parent={node} query={query} depth={depth + 1} /> : null}
         </div>
       ) : null}

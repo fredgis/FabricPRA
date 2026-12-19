@@ -55,6 +55,7 @@ const icons = {
 function EditorPanel() {
   const {
     panel,
+    activity,
     show,
     plan,
     basePlan,
@@ -69,6 +70,37 @@ function EditorPanel() {
   } = useEditor();
   const t = useWords();
   if (!panel) return null;
+  if (panel.kind === 'activity')
+    return (
+      <Modal
+        drawer
+        title={t('Session activity')}
+        footer={<Button onClick={() => show()}>{t('Close')}</Button>}
+      >
+        {activity.length ? (
+          <ol className="session-log">
+            {activity.map((e) => (
+              <li key={e.reference}>
+                <strong>{e.action}</strong>
+                <div>
+                  <time dateTime={e.at}>{utc(e.at)} UTC</time> ·{' '}
+                  {e.result === 'ok' ? t('Completed') : t('Failed')}
+                </div>
+                <small>
+                  {e.actor} / {e.reference}
+                </small>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p>
+            {t(
+              'No actions yet. Saves, deployments and job requests will appear here until you close the editor.'
+            )}
+          </p>
+        )}
+      </Modal>
+    );
   if (panel.kind === 'help') return <Documentation />;
   if (panel.kind === 'updateNotebook') return <UpdateReview />;
   if (panel.kind === 'edit' || panel.kind === 'deployed' || panel.kind === 'delete')
@@ -109,7 +141,7 @@ function EditorPanel() {
             onClick={() => {
               if (panel.kind === 'execute')
                 void perform(t('Requesting an instance'), async () =>
-                  submitted(await commands.execute(basePlan, commit, panel.book))
+                  submitted(await commands.execute(panel.book ? basePlan : plan, commit, panel.book))
                 );
               else if (reset) void reload();
               else if (canClear)
@@ -185,7 +217,6 @@ function EditorContent() {
     show,
     notice,
     notify,
-    working,
     inventory,
     panel,
     polling,
@@ -234,7 +265,7 @@ function EditorContent() {
             );
           })}
         </TabList>
-        <span className="context-hint">{dirty ? t('Unsaved changes') : gateway.context.workspace.name}</span>
+        {dirty ? <span className="context-hint">{t('Unsaved changes')}</span> : null}
       </div>
       {!gateway.context.canWrite ? (
         <Feedback>{t('Read-only. You can inspect this plan, its history and its schedules.')}</Feedback>
@@ -280,12 +311,6 @@ function EditorContent() {
             <p key={p}>{p}</p>
           ))}
         </details>
-      ) : null}
-      {busy && !panel ? (
-        <div className="action-feedback" role="status">
-          {working}...
-          <ProgressBar />
-        </div>
       ) : null}
       {notice && !panel ? (
         <div className="notification">

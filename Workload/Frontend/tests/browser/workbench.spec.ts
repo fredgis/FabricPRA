@@ -5,6 +5,32 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 const select = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 const snapshot = new Date('2026-03-09T10:00:00Z');
 
+test('keeps verified objectives after deploying another selection, including on reopen', async ({ page }) => {
+  await open(page);
+  await tab(page, 'Configuration').click();
+  await button(page, 'Expand Tables').click();
+  await button(page, 'Expand dbo').click();
+  await page.getByRole('checkbox', { name: 't_customer' }).check();
+  await button(page, 'Deploy').click();
+  await button(page, 'Skip').click();
+  await button(page, 'Refresh').click();
+  await tab(page, 'Executions').click();
+  const gauges = page.locator('.goal-reading strong');
+  await expect(gauges).toHaveText(['2 h 00 min', '23 min'], { timeout: 2000 });
+  const scope = select(page, 'Recovery scope');
+  const previous = await scope.inputValue();
+  await scope.selectOption({ index: 0 });
+  await expect(gauges).toHaveText(['Not measured', 'Not measured']);
+  await tab(page, 'Schedules').click();
+  await tab(page, 'Executions').click();
+  await expect(gauges).toHaveText(['Not measured', 'Not measured']);
+  await scope.selectOption(previous);
+  await button(page, 'Refresh RPO/RTO').click();
+  await expect(gauges).toHaveText(['2 h 00 min', '23 min']);
+  await button(page, 'Recovery objectives').click();
+  await expect(button(page, 'View test')).toBeVisible();
+});
+
 test('matches the recovery overview, exports filtered history and compares two separate targets', async ({
   page,
 }) => {
@@ -130,7 +156,7 @@ test('plan charts compare actual evidence, independently of history filters and 
   await open(page);
   const charts = page.locator('.recovery-charts');
   await expect(
-    charts.getByRole('img', { name: /RPO:.*120 min.*Target 60 min.*60 min over target/ })
+    charts.getByRole('img', { name: /RPO:.*2 h 00 min.*Target 1 h 00 min.*1 h 00 min over target/ })
   ).toBeVisible();
   await expect(
     charts.getByRole('img', { name: /RTO:.*23 min.*Target 30 min.*7 min under target/ })
@@ -164,7 +190,7 @@ test('plan charts compare actual evidence, independently of history filters and 
   await button(page, 'Recheck permissions').click();
   await page.clock.setFixedTime(new Date('2026-03-09T10:05:00Z'));
   await button(page, 'Refresh RPO/RTO').click();
-  await expect(charts).toContainText('125 min');
+  await expect(charts).toContainText('2 h 05 min');
   await expect(charts).toContainText('23 min');
   await expect(select(page, 'Filter by status')).toHaveValue('partial');
   await button(page, 'Recovery objectives').click();

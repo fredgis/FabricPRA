@@ -25,7 +25,7 @@ import {
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
 import type { Deployment, Run, Status } from '../types';
-import { duration } from '../model';
+import { displayDuration, duration } from '../model';
 
 export function Feedback({ children, error = false }: { children: ReactNode; error?: boolean }) {
   return (
@@ -154,13 +154,9 @@ export function State({ status }: { status: Status }) {
 }
 export function Clock({ run }: { run: Run }) {
   const ms = duration(run);
+  const t = useWords();
   if (ms == null) return <span>...</span>;
-  const seconds = Math.floor(ms / 1000);
-  return (
-    <span className="digits">
-      {Math.floor(seconds / 60)}m {String(seconds % 60).padStart(2, '0')}s
-    </span>
-  );
+  return <span className="digits">{displayDuration(ms, t('en-US'))}</span>;
 }
 export function bytes(n?: number) {
   if (n === undefined) return 'N/A';

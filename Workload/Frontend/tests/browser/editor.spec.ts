@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 const errors = new WeakMap<Page, string[]>();
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const loadSaved = (page: Page) => button(page, 'Load saved selection').click();
 async function open(page: Page, query = '') {
   await page.goto('/demo' + query);
   await expect(page.getByText('Demo · sample data')).toBeVisible();
@@ -23,6 +24,97 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(({ page }) => {
   expect(errors.get(page)).toEqual([]);
+});
+
+test('opens a blank selection without forgetting the saved backup or its restore evidence', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-06-17T10:00:00Z'));
+  await open(page);
+  await expect(page.getByText('0 selected', { exact: true })).toBeVisible({ timeout: 1500 });
+  await expect(button(page, 'Deploy')).toBeDisabled();
+  await expect(button(page, 'Save')).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: 'Storage account' })).toHaveValue('retailrecovery');
+  await button(page, 'Expand Tables').click();
+  await button(page, 'Expand dbo').click();
+  await expect(page.getByRole('checkbox', { name: 't_region' })).not.toBeChecked();
+  await page.getByRole('checkbox', { name: 't_customer' }).check();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await tab(page, 'Executions');
+  await expect(page.locator('.goal-reading strong')).toHaveText(['2 h 00 min', '23 min']);
+  await tab(page, 'Configuration');
+  await expect(page.getByRole('checkbox', { name: 't_customer' })).toBeChecked();
+  await button(page, 'Discard').click();
+  await button(page, 'Discard changes').click();
+  await expect(page.getByText('0 selected', { exact: true })).toBeVisible();
+  await loadSaved(page);
+  await expect(page.getByText('5 selected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 't_region' })).toBeChecked();
+  await button(page, 'New notebook').click();
+  await expect(page.getByText('0 selected', { exact: true })).toBeVisible();
+});
+
+test('selects the entire lakehouse, including collapsed schemas, without disturbing a second lakehouse', async ({
+  page,
+}) => {
+  await open(page);
+  await button(page, 'Expand FinanceLake').click();
+  await expect(button(page, 'Select all in RetailLake')).toBeVisible({ timeout: 1500 });
+  await button(page, 'Select all in FinanceLake').click();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Filter expanded folders' }).fill('region');
+  await button(page, 'Select all in RetailLake').click();
+  await expect(page.getByText('7 selected', { exact: true })).toBeVisible();
+  await expect(page.locator('.sources')).toContainText('t_customer');
+  await expect(page.locator('.sources')).toContainText('yellow_tripdata_2024-01');
+  await expect(page.locator('.sources')).toContainText('Files');
+  await button(page, 'Deselect all in RetailLake').click();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await expect(page.locator('.sources')).toContainText('costs');
+  await button(page, 'Deselect all in FinanceLake').click();
+  await expect(page.getByText('0 selected', { exact: true })).toBeVisible();
+  await expect(button(page, 'Deploy')).toBeDisabled();
+  await expect(button(page, 'Edit existing')).toBeEnabled({ timeout: 1500 });
+  await loadSaved(page);
+  await expect(page.getByText('5 selected', { exact: true })).toBeVisible();
+});
+
+test('keeps the same ribbon and deployment feedback across tabs without opening an unsolicited dialog', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-06-17T10:00:00Z') });
+  await open(page, '?slowDeploy');
+  await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
+  await button(page, 'Select all in RetailLake').click();
+  await button(page, 'Deploy').click();
+  const ribbon = page.locator('header.ribbon');
+  for (const name of ['Configuration', 'Executions', 'Schedules', 'Notebooks']) {
+    await tab(page, name);
+    await expect(ribbon.getByRole('status')).toContainText('Deploying notebook', { timeout: 1500 });
+    await expect(ribbon.getByRole('heading', { name: 'Backup for PRA Zone Manager' })).toBeVisible();
+    for (const [i, label] of ['Home', 'View', 'Help'].entries()) {
+      await expect(ribbon.getByRole('tab').nth(i)).toHaveAccessibleName(label);
+    }
+  }
+  await tab(page, 'Help');
+  await expect(ribbon.getByRole('status')).toContainText('Deploying notebook');
+  await page.clock.fastForward(10000);
+  await expect(ribbon.getByRole('status')).toContainText('Notebook deployed');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Notebooks' })).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Configuration');
+  await button(page, 'New notebook').click();
+  await button(page, 'Set schedule').click();
+  await expect(page.getByRole('dialog')).toContainText('No job was started');
+  await button(page, 'Create schedule').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button(page, 'Load saved selection')).toBeVisible({ timeout: 1500 });
+  await loadSaved(page);
+  await expect(page.getByText('6 selected', { exact: true })).toBeVisible();
+  await tab(page, 'View');
+  await button(page, 'Session activity').click();
+  await expect(page.getByRole('dialog')).toContainText('Deploying notebook');
+  await page.keyboard.press('Escape');
 });
 
 test('edits a linked notebook in Configuration, reviews the table diff and keeps the ID and schedule', async ({
@@ -64,6 +156,7 @@ test('edits a linked notebook in Configuration, reviews the table diff and keeps
 
 test('selection, validation, deployment and a single explicit execution', async ({ page }) => {
   await open(page);
+  await loadSaved(page);
   await page.getByRole('checkbox', { name: 't_customer' }).check();
   await expect(page.getByText('6 selected')).toBeVisible();
   const field = page.getByRole('textbox', { name: 'Storage account' });
@@ -91,6 +184,7 @@ test('selection, validation, deployment and a single explicit execution', async 
 test('can deploy while monitoring without losing the schedule or a newer draft', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-06-17T10:00:00Z') });
   await open(page);
+  await loadSaved(page);
   await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
   await button(page, 'Execute').click();
   await button(page, 'Run backup').click();
@@ -117,6 +211,7 @@ test('refreshes live execution state and starts B while A is monitored without r
 }) => {
   await page.clock.install({ time: new Date('2026-06-17T10:00:00Z') });
   await open(page);
+  await loadSaved(page);
   await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
   await button(page, 'Execute').click();
   await button(page, 'Run backup').click();
@@ -185,6 +280,7 @@ test('keyboard navigation, empty and read-only plans, theme and language', async
   await expect(page.getByText('No execution reported')).toBeVisible();
   await open(page, '?readonly');
   await expect(page.getByText(/Read-only/)).toBeVisible();
+  await loadSaved(page);
   await expect(page.getByRole('checkbox', { name: 't_region' })).toBeDisabled();
   await expect(button(page, 'Deploy')).toBeDisabled();
   await button(page, 'Switch theme').click();
@@ -211,6 +307,7 @@ test('draft, assignment, shared schedule state, pause, edit and deletion', async
   await button(page, 'Save draft').click();
   await expect(page.getByRole('heading', { name: 'Weekday test' })).toBeVisible();
   await tab(page, 'Configuration');
+  await loadSaved(page);
   await button(page, 'Deploy').click();
   await page.getByRole('radio', { name: 'Assign to an existing schedule' }).check();
   await page.getByRole('combobox', { name: 'Existing schedule' }).selectOption({ label: 'Weekday test' });
@@ -238,12 +335,12 @@ test('refreshes RPO and RTO in the open drawer, keeping unsaved targets and filt
   await filter.selectOption('partial');
   await button(page, 'Recovery objectives').click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer).toContainText('120 min');
+  await expect(drawer).toContainText('2 h 00 min');
   const target = drawer.getByRole('spinbutton', { name: 'RPO (min)' });
   await target.fill('85');
   await page.clock.setFixedTime(new Date('2026-06-17T10:05:00Z'));
   await drawer.getByRole('button', { name: 'Refresh RPO/RTO' }).click({ timeout: 4500 });
-  await expect(drawer).toContainText('125 min');
+  await expect(drawer).toContainText('2 h 05 min');
   await expect(drawer).toContainText('23 min');
   await expect(drawer).toContainText('10:05:00 UTC');
   await expect(target).toHaveValue('85');
@@ -343,6 +440,9 @@ test('capture the built editor', async ({ page }) => {
     });
   };
   await open(page);
+  await expect(page.getByText('0 selected', { exact: true })).toBeVisible();
+  await capture('new-notebook');
+  await loadSaved(page);
   await expect(page.locator('.code-view')).toBeVisible();
   await capture('configuration');
   await button(page, 'Edit existing').click();
@@ -351,6 +451,13 @@ test('capture the built editor', async ({ page }) => {
   await button(page, 'Update notebook').click();
   await expect(button(page, 'Confirm update')).toBeVisible();
   await capture('edit-notebook');
+  await open(page, '?slowDeploy');
+  await button(page, 'Select all in RetailLake').click();
+  await button(page, 'Deploy').click();
+  await tab(page, 'Executions');
+  await expect(page.locator('header.ribbon').getByRole('status')).toContainText('Deploying notebook');
+  await expect(page.locator('.goal-reading')).toHaveCount(2);
+  await capture('deploying');
   await open(page);
   await tab(page, 'Executions');
   await expect(button(page, 'Review copy')).toBeVisible();
@@ -359,6 +466,12 @@ test('capture the built editor', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await capture('executions-dark');
   await button(page, 'Switch theme').click();
+  await tab(page, 'View');
+  await button(page, 'Show trends').click();
+  await expect(page.locator('.age-plot')).toBeVisible();
+  await capture('trends');
+  await button(page, 'Hide trends').click();
+  await tab(page, 'Home');
   await button(page, 'Recovery objectives').click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Refresh RPO/RTO' })).toBeVisible();
   await capture('objectives');

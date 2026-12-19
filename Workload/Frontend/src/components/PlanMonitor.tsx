@@ -26,7 +26,7 @@ function save(key: string, incidents: Incidents) {
 export function PlanMonitor() {
   const {
     gateway,
-    basePlan: plan,
+    policyPlan: plan,
     inventory,
     observedAt,
     dirty,
@@ -62,7 +62,7 @@ export function PlanMonitor() {
     ) {
       opened.current = true;
       navigate('Executions');
-      show({ kind: 'objectives' });
+      show({ kind: 'objectives', monitored: true });
     }
   }, [gateway, navigate, show]);
   useEffect(() => {
@@ -170,7 +170,11 @@ export function PlanMonitor() {
             {resolved ? <CheckmarkCircleRegular /> : <AlertRegular />}
             <b>{metric.toUpperCase()}</b>
             {resolved ? t('Back within target') : t('Recovery objective breached')}
-            <Button size="small" appearance="subtle" onClick={() => show({ kind: 'objectives' })}>
+            <Button
+              size="small"
+              appearance="subtle"
+              onClick={() => show({ kind: 'objectives', monitored: true })}
+            >
               {t('View evidence')}
             </Button>
             <Button

@@ -60,3 +60,32 @@ test('acknowledges an incident once and announces recovery when the goal is met'
   await page.getByRole('button', { name: 'Save objectives' }).click();
   await expect(page.locator('.policy-alert.resolved')).toContainText('Back within target');
 });
+
+test('changing the displayed backup never silently redirects alerts or reports to another scope', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-06-17T10:00:00Z'));
+  await page.goto('/demo');
+  await page.getByRole('tab', { name: 'Executions' }).click();
+  const scope = page.getByRole('combobox', { name: 'Recovery scope' });
+  const initial = await scope.inputValue();
+  await scope.selectOption({ index: 1 });
+  const second = await scope.inputValue();
+  expect(second).not.toBe(initial);
+  await expect(page.locator('.goal-reading strong').nth(1)).toHaveText('Not measured');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export report', exact: true }).click();
+  const report = JSON.parse(await readFile(await (await pending).path(), 'utf8'));
+  expect(report.scope).toEqual(['Files/miniTPCH/orders.parquet']);
+  expect(report.restoreMs).toBeNull();
+  await page.getByRole('button', { name: 'Manage alerts' }).click();
+  const monitor = page.getByRole('combobox', { name: 'Monitor backup' });
+  await expect(monitor).toHaveValue('');
+  await monitor.selectOption(second);
+  await page.getByRole('button', { name: 'Save objectives' }).click();
+  await expect(scope.locator('option:checked')).toContainText('Monitored');
+  await scope.selectOption(initial);
+  await expect(page.locator('.goal-reading strong').nth(1)).toHaveText('23 min');
+  await page.getByRole('button', { name: 'Manage alerts' }).click();
+  await expect(monitor).toHaveValue(second);
+});

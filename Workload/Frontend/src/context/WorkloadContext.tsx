@@ -8,6 +8,7 @@ import {
   reconcilePending,
 } from '../model';
 import { PlanCommands } from '../operations';
+import { monitoredPlan, recoverySelection } from '../recoveryScope';
 import { initialHistory } from '../components/executionHistory';
 import { RequestError } from '../clients/FabricClient';
 import type { Deployment, Gateway, Inventory, Plan, Rule, Run, RunRequest, Selection } from '../types';
@@ -18,7 +19,8 @@ export type Panel =
   | { kind: 'edit'; rule?: Rule; book?: Deployment; assign?: boolean }
   | { kind: 'delete'; rule: Rule }
   | { kind: 'detail' | 'restore'; run: Run }
-  | { kind: 'objectives' | 'reset' | 'updateNotebook' | 'help' | 'alerts' }
+  | { kind: 'objectives'; monitored?: boolean }
+  | { kind: 'reset' | 'updateNotebook' | 'help' | 'alerts' | 'activity' }
   | { kind: 'release'; request: RunRequest }
   | { kind: 'execute'; book?: Deployment };
 type Notice = { message: string; error?: boolean };
@@ -30,6 +32,11 @@ export const useWords = () => useContext(Words);
 export function useEditorState(gateway: Gateway, initial: Plan, modified: (value: boolean) => void) {
   const t = useWords();
   const [page, setPage] = useState<Page>('Configuration');
+  const currentPage = useRef<Page>('Configuration');
+  const selectPage = (tab: Page) => {
+    currentPage.current = tab;
+    setPage(tab);
+  };
   const [history, setHistory] = useState(initialHistory);
   const [trends, setTrends] = useState(false);
   const [layers, setLayers] = useState<Layer[]>([]);
@@ -67,20 +74,44 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   }, [layers]);
   const [saved, setSaved] = useState(initial);
   const [draft, setPlan] = useState(initial);
+  const [selectionVisible, setSelectionVisible] = useState(false);
   const [inventory, setInventory] = useState(empty);
   const [observedAt, setObservedAt] = useState<number>();
   const [refreshFailed, setRefreshFailed] = useState(false);
   // Opening an item must not write to it. The next deliberate save persists the reconciled request.
-  const basePlan = useMemo(() => reconcilePending(draft, inventory.runs), [draft, inventory.runs]);
+  const basePlan = useMemo(() => reconcilePending(saved, inventory.runs), [saved, inventory.runs]);
+  const [scope, setScope] = useState<string>();
+  const policyPlan = useMemo(() => monitoredPlan(basePlan), [basePlan]);
+  const recovery = useMemo(
+    () =>
+      recoverySelection(
+        basePlan,
+        inventory.runs,
+        observedAt ?? 0,
+        scope,
+        !refreshFailed && !inventory.problems.length
+      ),
+    [basePlan, inventory, observedAt, scope, refreshFailed]
+  );
+  const staged = useMemo(
+    () => (draft === saved ? basePlan : reconcilePending(draft, inventory.runs)),
+    [draft, saved, basePlan, inventory.runs]
+  );
   const [edit, setEdit] = useState<{ id: string; signature: string; selection: Selection }>();
   const editing = edit && basePlan.notebooks.find((b) => b.id === edit.id && b.signature === edit.signature);
   const previewPlan = useMemo(
-    () => (editing && edit ? { ...basePlan, ...edit.selection } : basePlan),
-    [basePlan, editing, edit]
+    () =>
+      editing && edit
+        ? { ...basePlan, ...edit.selection }
+        : selectionVisible
+          ? staged
+          : { ...staged, sources: [] },
+    [basePlan, editing, edit, selectionVisible, staged]
   );
   const plan = page === 'Configuration' ? previewPlan : basePlan;
   const [notice, notify] = useState<Notice>();
   const [working, setWorking] = useState('');
+  const [deploymentResult, setDeploymentResult] = useState<{ book: Deployment } | { error: string }>();
   const [activity, setActivity] = useState<
     { actor: string; action: string; result: 'ok' | 'error'; at: string; reference: string }[]
   >([]);
@@ -198,7 +229,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     return () => clearTimeout(timer);
   }, [watching, busy, poll, loading, refreshFailed, inventory.runs, refresh]);
   const perform = useCallback(
-    async (label: string, action: () => Promise<void>) => {
+    async (label: string, action: () => Promise<void>, reportFailure?: (error: string) => void) => {
       if (lock.current) return;
       lock.current = true;
       notify(undefined);
@@ -210,7 +241,8 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
       } catch (e) {
         result = 'error';
         if (e instanceof RequestError) reference = e.reference;
-        notify({ message: errorText(e), error: true });
+        if (reportFailure) reportFailure(errorText(e));
+        else notify({ message: errorText(e), error: true });
       } finally {
         const event = {
           actor: gateway.context.actor?.slice(-8) ?? 'session',
@@ -228,7 +260,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   );
   function submitted(result: { instanceId?: string; retryAfter: number }) {
     setPanel(undefined);
-    setPage('Executions');
+    selectPage('Executions');
     notify({
       message: result.instanceId
         ? t('Request accepted. Waiting for the job, not yet verified.')
@@ -288,12 +320,26 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
       );
       return;
     }
-    setPlan((p) => ({ ...p, ...changes }));
+    if (changes.sources?.length === 0 && !changes.destination && draft.destination === saved.destination) {
+      setSelectionVisible(false);
+      setPlan(saved);
+      return;
+    }
+    setSelectionVisible(true);
+    setPlan((p) => ({ ...p, sources: selectionVisible ? p.sources : [], ...changes }));
+  };
+  const loadSelection = () => {
+    if (busy || dirty || editing || !readable) return;
+    setSelectionVisible(true);
+    setTreeKey((k) => k + 1);
   };
   const persist = (changes: Partial<Plan> = {}) =>
     perform(t('Saving plan'), async () => {
-      const draft = { ...basePlan, ...changes, destination: normalize(basePlan.destination) };
-      commit(await gateway.save(draft));
+      if (dirty && !staged.sources.length && saved.sources.length)
+        throw new Error(t('Select a source before replacing the saved selection.'));
+      const next = { ...staged, ...changes, destination: normalize(staged.destination) };
+      commit(await gateway.save(next));
+      if ('objectiveNotebookId' in changes) setScope(changes.objectiveNotebookId ?? 'saved');
       setPanel(undefined);
       notify({
         message: gateway.demo ? t('Draft saved until you reload this demo.') : t('Plan saved in Fabric.'),
@@ -303,24 +349,32 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     perform(t('Reloading the plan'), async () => {
       commit(await gateway.load());
       setEdit(undefined);
+      setSelectionVisible(false);
       setTreeKey((k) => k + 1);
       setPanel(undefined);
       await refresh();
     });
-  const deploy = () =>
-    perform(t('Deploying notebook'), async () => {
-      const linked = await commands.deploy(plan);
-      commit(linked.plan);
-      setPanel({ kind: 'deployed', book: linked.book });
-      await refresh();
-    });
+  const deploy = (name: string) =>
+    perform(
+      `${t('Deploying notebook')} · ${name}`,
+      async () => {
+        setDeploymentResult(undefined);
+        const linked = await commands.deploy(plan);
+        commit(linked.plan);
+        await refresh();
+        if (currentPage.current === 'Configuration') setPanel({ kind: 'deployed', book: linked.book });
+        else setDeploymentResult({ book: linked.book });
+      },
+      (error) => setDeploymentResult({ error })
+    );
   const navigate = (tab: Page) => {
-    setPage(tab);
+    selectPage(tab);
     setPanel(undefined);
     notify(undefined);
   };
   const editNotebook = (book?: Deployment) => {
     if (busy || dirty || !writable || book?.retry || book?.restore) return;
+    setSelectionVisible(false);
     setEdit(
       book && {
         id: book.id,
@@ -367,7 +421,11 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     setPanel,
     plan,
     basePlan,
+    policyPlan,
+    recovery,
+    setScope,
     previewPlan,
+    loadSelection,
     editing,
     editDirty,
     editNotebook,
@@ -377,6 +435,8 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     commit,
     reload,
     deploy,
+    deploymentResult,
+    dismissDeployment: () => setDeploymentResult(undefined),
     inventory,
     observedAt,
     refreshFailed,

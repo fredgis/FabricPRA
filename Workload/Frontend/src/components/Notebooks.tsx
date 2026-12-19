@@ -1,16 +1,18 @@
-import { useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button, Input, Radio, RadioGroup } from '@fluentui/react-components';
 import {
   AddRegular,
   CalendarClockColor,
   ChevronLeftRegular,
   ChevronRightRegular,
+  CloudColor,
+  DatabaseColor,
   HistoryRegular,
   NotebookColor,
   SearchRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { backupPaths, count, currentGenerator, utc } from '../model';
+import { backupPaths, count, currentGenerator, duration, utc } from '../model';
 import { notebookPage, pageSize, type CatalogRow } from '../notebookCatalog';
 import { canReadBook, canSchedule, observedSchedules, readOnlySchedules } from '../schedules';
 import type { Deployment } from '../types';
@@ -20,9 +22,10 @@ import {
   NotebookName,
   NotebookRow,
   NotebookStatus,
+  SourceSummary,
   type NotebookEntry,
 } from './NotebookRow';
-import { RunStrip, UpcomingRuns, useScheduleView } from './ScheduleActivity';
+import { CountFilters, RunStrip, UpcomingRuns, useScheduleView } from './ScheduleActivity';
 import { ScheduleRows } from './Schedules';
 import UnlinkNotebook from './UnlinkNotebook';
 import { useNotebookCatalog, useWorkspaceSchedules } from './useNotebookCatalog';
@@ -62,7 +65,12 @@ function LinkedSources({ book }: { book: Deployment }) {
         {book.sources.map((s, i) => (
           <p key={s.lake.id + s.path}>
             {s.lake.name}/{s.path}
-            {paths[i] && paths[i] !== s.path ? <small> · ADLS: {paths[i]}</small> : null}
+            {paths[i] && paths[i] !== s.path ? (
+              <small>
+                {' '}
+                · {t('ADLS')}: {paths[i]}
+              </small>
+            ) : null}
           </p>
         ))}
       </details>
@@ -138,8 +146,10 @@ function Detail({
   const t = useWords();
   const { book, runs } = row;
   const stale = row.stale || row.scheduleState === 'failed';
+  const latest = runs[0];
+  const longest = useMemo(() => runs.reduce((max, r) => Math.max(max, duration(r) ?? 0), 1), [runs]);
   return (
-    <section className="book-detail pane">
+    <section className="book-detail pane" aria-label={t('Notebook details')}>
       <div className="view-heading">
         <h2>
           <NotebookName name={row.name} />
@@ -165,39 +175,71 @@ function Detail({
             : t('External notebook. Manage it in Fabric, not in this plan.')}
         </Feedback>
       ) : null}
-      <dl className="book-facts">
+      <dl className="book-meta">
         <div>
           <dt>{t('Workspace')}</dt>
           <dd>{book?.restore?.target.workspace.name ?? gateway.context.workspace.name}</dd>
         </div>
-        {book ? (
-          <>
-            <div>
-              <dt>Sources</dt>
-              <dd>{book.sources.length}</dd>
-            </div>
-            <div>
-              <dt>Destination</dt>
-              <dd>
-                {book.restore?.target.lake.name ??
-                  `${book.destination.account}/${book.destination.container}`}
-              </dd>
-            </div>
-          </>
-        ) : (
+        {!book ? (
           <div>
             <dt>{t('Notebook ID')}</dt>
             <dd>{row.id}</dd>
           </div>
-        )}
+        ) : null}
         {row.lastSeen && !row.stale ? (
           <div>
             <dt>{t('Last read')}</dt>
-            <dd>{utc(row.lastSeen)} UTC</dd>
+            <dd>
+              <time dateTime={row.lastSeen}>{utc(row.lastSeen)} UTC</time>
+            </dd>
           </div>
         ) : null}
       </dl>
-      {book ? <LinkedSources book={book} /> : null}
+      {book ? (
+        <>
+          <dl className="book-facts">
+            <div>
+              <dt>
+                <DatabaseColor aria-hidden /> {t('Sources')} ({book.sources.length})
+              </dt>
+              <dd>
+                <SourceSummary book={book} />
+              </dd>
+            </div>
+            <div>
+              <dt>
+                {book.restore ? <DatabaseColor aria-hidden /> : <CloudColor aria-hidden />}
+                {t('Destination')}
+              </dt>
+              <dd>
+                {book.restore?.target.lake.name ??
+                  `${book.destination.account}/${book.destination.container}`}
+                {book.restore ? (
+                  <small>
+                    {t('Schema')}: {book.restore.target.schema}
+                  </small>
+                ) : book.destination.prefix ? (
+                  <small>
+                    {t('Folder path')}: {book.destination.prefix}
+                  </small>
+                ) : null}
+              </dd>
+            </div>
+            {latest ? (
+              <div>
+                <dt>{row.stale ? t('Last known run') : t('Latest run')}</dt>
+                <dd>
+                  <State status={latest.status} />
+                  <small>
+                    <time dateTime={latest.started}>{utc(latest.started)} UTC</time>
+                  </small>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+          <LinkedSources book={book} />
+        </>
+      ) : null}
       <NotebookSchedules row={row} now={now} />
       <section>
         <div className="section-title">
@@ -210,17 +252,38 @@ function Detail({
         {runs.length ? (
           <>
             <RunStrip runs={runs} stale={row.stale} />
+            <div className="history-heading" aria-hidden>
+              <span>{t('Status')}</span>
+              <span>{t('Started (UTC)')}</span>
+              <span>{t('Duration')}</span>
+              <span>{t('Verified files')}</span>
+            </div>
             <ul className="history">
-              {runs.map((r) => (
-                <li key={r.id}>
-                  <button disabled={row.stale} onClick={() => show({ kind: 'detail', run: r })}>
-                    <State status={r.status} />
-                    <time dateTime={r.started}>{utc(r.started)} UTC</time>
-                    <Clock run={r} />
-                    <span>{r.receipt ? `${count(r, 'verified')}/${count(r, 'files')}` : 'N/A'}</span>
-                  </button>
-                </li>
-              ))}
+              {runs.map((r) => {
+                const ms = duration(r);
+                return (
+                  <li key={r.id}>
+                    <button disabled={row.stale} onClick={() => show({ kind: 'detail', run: r })}>
+                      <State status={r.status} />
+                      <time dateTime={r.started}>{utc(r.started)} UTC</time>
+                      <span className="run-duration">
+                        <Clock run={r} />
+                        {ms !== undefined ? (
+                          <span
+                            aria-hidden
+                            className={r.status}
+                            style={{ width: `${(ms / longest) * 100}%` }}
+                          />
+                        ) : null}
+                      </span>
+                      <span>
+                        <span className="file-label">{t('Verified files')}: </span>
+                        {r.receipt ? `${count(r, 'verified')}/${count(r, 'files')}` : t('N/A')}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </>
         ) : (
@@ -239,13 +302,28 @@ function Detail({
   );
 }
 
+type NotebookFilter = 'all' | 'backup' | 'restore' | 'outside';
+const notebookKind = (row: CatalogRow) => (!row.book ? 'outside' : row.book.restore ? 'restore' : 'backup');
+
 function Catalog() {
   const { plan, gateway, inventory, busy, loading, refresh, refreshFailed, navigate } = useEditor();
   const t = useWords();
   const searchBox = useRef<HTMLInputElement>(null);
   const { rows, reading, catalog, selected, select, query, search, all, setAll, retryCatalog } =
     useNotebookCatalog();
-  const { matches, active, visible, start } = notebookPage(rows, all, query, selected);
+  const [kind, setKind] = useState<NotebookFilter>('all');
+  const scoped = notebookPage(rows, all, query, selected);
+  const counts = { backup: 0, restore: 0, outside: 0 };
+  for (const row of scoped.matches) counts[notebookKind(row)]++;
+  const { matches, active, visible, start } =
+    kind === 'all'
+      ? scoped
+      : notebookPage(
+          scoped.matches.filter((row) => notebookKind(row) === kind),
+          true,
+          '',
+          selected
+        );
   const workspace = useWorkspaceSchedules(active);
   const { byBook, now } = useScheduleView();
   const filter = t('Find a notebook');
@@ -304,7 +382,7 @@ function Catalog() {
     <div className="split notebook-catalog">
       <section className="master pane">
         <div className="view-heading">
-          <h2>Notebooks</h2>
+          <h2>{t('Notebooks')}</h2>
           <small>
             {plan.notebooks.length} {t('linked to this plan')}
           </small>
@@ -328,6 +406,17 @@ function Catalog() {
             aria-label={filter}
             placeholder={filter}
           />
+          <CountFilters<NotebookFilter>
+            label="Filter notebooks"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { id: 'all', label: 'All', count: scoped.matches.length },
+              { id: 'backup', label: 'Backups', count: counts.backup },
+              { id: 'restore', label: 'Restore tests', count: counts.restore },
+              { id: 'outside', label: 'Outside the plan', count: counts.outside },
+            ]}
+          />
         </div>
         {reading ? (
           <p className="hint" role="status">
@@ -348,7 +437,7 @@ function Catalog() {
         {matches.length > pageSize ? (
           <div className="catalog-pages">
             <span role="status">
-              {start + 1}–{start + visible.length} / {matches.length}
+              {start + 1} {t('to')} {start + visible.length} {t('of')} {matches.length}
             </span>
             <Button
               disabled={!start}
@@ -396,9 +485,17 @@ function Catalog() {
       ) : reading || catalog.failed ? null : (
         <div className="empty">
           <NotebookColor aria-hidden />
-          <h2>{query ? t('No matches') : t('No notebook in this scope')}</h2>
-          <Button onClick={() => (query ? search('') : navigate('Configuration'))}>
-            {query ? t('Clear search') : 'Configuration'}
+          <h2>{query || kind !== 'all' ? t('No matches') : t('No notebook in this scope')}</h2>
+          <Button
+            onClick={() => {
+              if (query || kind !== 'all') {
+                search('');
+                setKind('all');
+                searchBox.current?.focus();
+              } else navigate('Configuration');
+            }}
+          >
+            {kind !== 'all' ? t('Clear filters') : query ? t('Clear search') : t('Configuration')}
           </Button>
         </div>
       )}

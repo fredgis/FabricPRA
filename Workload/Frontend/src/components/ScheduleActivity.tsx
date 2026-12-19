@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@fluentui/react-components';
 import { CalendarClockColor } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
 import { utc } from '../model';
@@ -6,6 +7,35 @@ import { readOnlySchedules, reconcile, upcoming, type ScheduleRow } from '../sch
 import type { Run } from '../types';
 import { State, states } from './common';
 import './scheduling.css';
+
+export function CountFilters<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: T; label: string; count: number }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  const t = useWords();
+  return (
+    <div role="group" className="view-filters" aria-label={t(label)}>
+      {options.map((option) => (
+        <Button
+          key={option.id}
+          appearance="subtle"
+          size="small"
+          aria-pressed={value === option.id}
+          onClick={() => onChange(option.id)}
+        >
+          {t(option.label)} <b>{option.count}</b>
+        </Button>
+      ))}
+    </div>
+  );
+}
 
 /** The calendar and notebook details project the same observation. A failed refresh is not an empty list. */
 export function useScheduleView() {
@@ -48,19 +78,21 @@ export function RunStrip({
   const recent = runs.slice(0, compact ? 4 : 10).reverse();
   if (!recent.length) return null;
   return (
-    <ol className="run-strip" aria-label={t('Recent notebook runs, UTC')}>
+    <ol className={compact ? 'run-strip compact' : 'run-strip'} aria-label={t('Recent notebook runs, UTC')}>
       {recent.map((run) => {
         const label = `${run.book.name} · ${utc(run.started)} UTC · ${t(states[run.status])}`;
         const mark = (
           <>
             <State status={run.status} />
-            <time dateTime={run.started}>{utc(run.started).slice(11)}</time>
+            {!compact ? <time dateTime={run.started}>{utc(run.started).slice(11)}</time> : null}
           </>
         );
         return (
-          <li key={`${run.book.id}/${run.id}`}>
+          <li key={`${run.book.id}/${run.id}`} className={run.status}>
             {stale ? (
-              <span title={label}>{mark}</span>
+              <span role="img" aria-label={label} title={label}>
+                {mark}
+              </span>
             ) : (
               <button title={label} aria-label={label} onClick={() => show({ kind: 'detail', run })}>
                 {mark}
