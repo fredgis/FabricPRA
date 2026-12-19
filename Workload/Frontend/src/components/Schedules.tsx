@@ -1,15 +1,16 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Button, Input, Switch } from '@fluentui/react-components';
 import { Button as FabricButton } from '@fabric-msft/fabric-react';
 import {
   AddRegular,
   CalendarClockColor,
   CalendarDataBarColor,
+  ChevronLeftRegular,
+  ChevronRightRegular,
   ClockRegular,
   DeleteRegular,
   DraftsRegular,
   EditRegular,
-  NotebookColor,
   PauseCircleRegular,
   PlayCircleRegular,
   SearchRegular,
@@ -29,7 +30,15 @@ import { displayDuration, utc } from '../model';
 import type { Rule } from '../types';
 import { Feedback } from './common';
 import { useScheduleChange } from './ScheduleEditor';
-import { CountFilters, RunStrip, UpcomingRuns, useScheduleView } from './ScheduleActivity';
+import {
+  CountFilters,
+  NotebookLabel,
+  RunStrip,
+  UpcomingRuns,
+  useScheduleNotebooks,
+  useScheduleView,
+  type ScheduleNotebooks,
+} from './ScheduleActivity';
 
 const labels = {
   active: 'Active',
@@ -71,7 +80,7 @@ function Recurrence({ rule }: { rule: Rule }) {
   );
 }
 
-function ScheduleActions({ row }: { row: ScheduleRow }) {
+function ScheduleActions({ row, sourceId }: { row: ScheduleRow; sourceId?: string }) {
   const { plan, show, writable, canExecute, busy, dirty, inventory, loading, refreshFailed } = useEditor(),
     t = useWords();
   const submit = useScheduleChange();
@@ -94,6 +103,7 @@ function ScheduleActions({ row }: { row: ScheduleRow }) {
       {book && ['active', 'paused'].includes(status) ? (
         <Switch
           aria-label={`${t('Enable')} ${rule.name}`}
+          aria-describedby={sourceId}
           checked={status === 'active'}
           disabled={locked}
           onChange={(_, d) => void submit({ ...rule, enabled: d.checked })}
@@ -104,6 +114,7 @@ function ScheduleActions({ row }: { row: ScheduleRow }) {
         disabled={locked}
         icon={<EditRegular />}
         aria-label={`${t('Edit')} ${rule.name}`}
+        aria-describedby={sourceId}
         title={t('Edit')}
         onClick={() => show({ kind: 'edit', rule })}
       />
@@ -112,6 +123,7 @@ function ScheduleActions({ row }: { row: ScheduleRow }) {
         disabled={locked}
         icon={<DeleteRegular />}
         aria-label={`${t('Delete')} ${rule.name}`}
+        aria-describedby={sourceId}
         title={t('Delete')}
         onClick={() => show({ kind: 'delete', rule })}
       />
@@ -122,41 +134,30 @@ function ScheduleActions({ row }: { row: ScheduleRow }) {
 export function ScheduleRows({
   rows,
   now,
-  history = false,
+  notebooks,
   readOnly = false,
 }: {
   rows: ScheduleRow[];
   now: number;
-  history?: boolean;
+  notebooks?: ScheduleNotebooks;
   readOnly?: boolean;
 }) {
-  const { plan, inventory, refreshFailed } = useEditor(),
+  const { inventory, refreshFailed } = useEditor(),
     t = useWords();
+  const listId = useId();
   const date = new Intl.DateTimeFormat(t('en-GB'), {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',
   });
-  const runs = useMemo(() => {
-    const byBook = new Map<string, typeof inventory.runs>();
-    if (history)
-      for (const run of inventory.runs) {
-        const group = byBook.get(run.book.id) ?? [];
-        group.push(run);
-        byBook.set(run.book.id, group);
-      }
-    return byBook;
-  }, [history, inventory]);
   return (
     <ul className="master-list schedule-list">
-      {rows.map((row) => {
+      {rows.map((row, index) => {
         const { rule, status } = row;
-        const book =
-          inventory.available.find((b) => b.id === rule.notebookId) ??
-          plan.notebooks.find((b) => b.id === rule.notebookId);
-        const jobs = book && runs.get(book.id);
-        const stale = refreshFailed || (!!book && inventory.staleBooks?.includes(book.id));
+        const book = rule.notebookId ? notebooks?.get(rule.notebookId) : undefined;
+        const sourceId = book ? `${listId}-${index}` : undefined;
+        const stale = refreshFailed || (!!rule.notebookId && inventory.staleBooks?.includes(rule.notebookId));
         const next = status === 'active' ? nextTimes(rule, now, 1)[0] : undefined;
         const recurrence =
           status === 'unknown' || status === 'missing' || status === 'unsupported' ? undefined : rule;
@@ -170,7 +171,7 @@ export function ScheduleRows({
                 ? DraftsRegular
                 : WarningRegular;
         return (
-          <li key={`${rule.notebookId}/${rule.id}`} data-status={status}>
+          <li key={`${rule.notebookId}/${rule.id}`} data-status={status} style={book?.style}>
             <div className="rule-time">
               {next ? (
                 <time dateTime={next.toISOString()} title={`${utc(next.toISOString())} UTC`}>
@@ -201,23 +202,22 @@ export function ScheduleRows({
                   <Icon aria-hidden /> {t(label)}
                 </span>
               </div>
-              {history ? (
-                <div className="rule-source">
-                  {book ? <NotebookColor aria-hidden /> : null}
-                  {book?.name ?? rule.notebookId ?? t('Not assigned')}
+              {notebooks ? (
+                <div className="rule-source" id={sourceId}>
+                  {book ? <NotebookLabel name={book.name} /> : (rule.notebookId ?? t('Not assigned'))}
                 </div>
               ) : null}
               {'external' in row ? <small>{t('Fabric only · read-only')}</small> : null}
             </div>
             {recurrence && (next || recurrence.cadence !== 'Cron') ? <Recurrence rule={recurrence} /> : null}
             <div className="rule-footer">
-              {jobs?.length ? (
+              {book?.runs.length ? (
                 <div className="schedule-history">
                   <small>{stale ? t('Last known runs') : t('Notebook runs')}</small>
-                  <RunStrip runs={jobs} compact stale={stale} />
+                  <RunStrip runs={book.runs} compact stale={stale} />
                 </div>
               ) : null}
-              {!readOnly ? <ScheduleActions row={row} /> : null}
+              {!readOnly ? <ScheduleActions row={row} sourceId={sourceId} /> : null}
             </div>
           </li>
         );
@@ -226,13 +226,18 @@ export function ScheduleRows({
   );
 }
 
-function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
+const dayMs = 86400000;
+type Slot = { time: string; count: number; row: ScheduleRow; earlier: boolean };
+
+function Week({ rows, now, notebooks }: { rows: ScheduleRow[]; now: number; notebooks: ScheduleNotebooks }) {
   const { show, writable, canExecute, dirty, busy, inventory, loading } = useEditor(),
     t = useWords();
+  const [weekOffset, setWeekOffset] = useState(0);
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
-  const days = Array.from({ length: 7 }, (_, i) => new Date(today + i * 86400000));
+  const start = today + weekOffset * 7 * dayMs;
+  const days = Array.from({ length: 7 }, (_, i) => new Date(start + i * dayMs));
   const map = useMemo(() => {
-    const slots = new Map<string, Map<string, { time: string; count: number; row: ScheduleRow }>>();
+    const slots = new Map<string, Map<string, Slot>>();
     for (const row of rows) {
       if (row.status !== 'active' && row.status !== 'draft') continue;
       let rule = row.rule;
@@ -244,48 +249,111 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
           continue;
         }
       }
-      const id = `${rule.notebookId}/${rule.id}`;
-      for (const date of nextTimes(
-        rule,
-        now,
-        rule.cadence === 'Cron' ? Math.ceil(10080 / rule.minutes) : 7
-      )) {
-        if (+date >= today + 7 * 86400000) break;
-        const key = `${Math.floor((+date - today) / 86400000)}-${Math.floor(date.getUTCHours() / 3)}`;
-        const cell = slots.get(key) ?? new Map();
+      // nextTimes excludes its lower bound. Include UTC midnight without changing the rule's own bounds.
+      const limit = rule.cadence === 'Cron' ? Math.ceil(10080 / rule.minutes) : 7;
+      for (const date of nextTimes(rule, start - 1, limit)) {
+        if (+date >= start + 7 * dayMs) break;
+        const key = `${Math.floor((+date - start) / dayMs)}-${Math.floor(date.getUTCHours() / 3)}`;
+        const cell = slots.get(key) ?? new Map<string, Slot>();
+        const earlier = +date < now;
+        const id = `${rule.notebookId}/${rule.id}/${earlier}`;
         const entry = cell.get(id);
         if (entry) entry.count++;
-        else cell.set(id, { row, time: date.toISOString().slice(11, 16), count: 1 });
+        else cell.set(id, { row, time: date.toISOString().slice(11, 16), count: 1, earlier });
         slots.set(key, cell);
       }
     }
     return slots;
-  }, [today, rows, now]);
-  const format = new Intl.DateTimeFormat(t('en-GB'), {
+  }, [start, rows, now]);
+  const dateOptions: Intl.DateTimeFormatOptions = {
     month: 'short',
     day: 'numeric',
     timeZone: 'UTC',
-  });
+  };
+  const format = new Intl.DateTimeFormat(t('en-GB'), dateOptions);
+  const range = new Intl.DateTimeFormat(t('en-GB'), { ...dateOptions, year: 'numeric' });
+  const renderSlot = (day: Date, id: string, { time, row, count, earlier }: Slot) => {
+    const { rule } = row;
+    const book = rule.notebookId ? notebooks.get(rule.notebookId) : undefined;
+    const repeats = count > 1 ? ` ×${count}` : '';
+    const status = earlier ? t('Earlier planned') : t(labels[row.status]);
+    const label = [`${format.format(day)} ${time} UTC${repeats}`, rule.name, book?.name, status]
+      .filter(Boolean)
+      .join(' · ');
+    const content = (
+      <>
+        <strong>
+          {time}
+          {repeats}
+        </strong>
+        <span>{rule.name}</span>
+        {book ? <NotebookLabel name={book.name} /> : null}
+        {earlier ? <small className="earlier-planned">{status}</small> : null}
+        {'external' in row ? <small>{t('Not linked')}</small> : null}
+      </>
+    );
+    const className = `event ${row.status}`;
+    return !('external' in row) &&
+      writable &&
+      !dirty &&
+      !busy &&
+      (!rule.notebookId || (canExecute && !loading && canReadBook(inventory, rule.notebookId))) ? (
+      <button
+        className={className}
+        style={book?.style}
+        key={id}
+        aria-label={label}
+        onClick={() => show({ kind: 'edit', rule: row.rule })}
+      >
+        {content}
+      </button>
+    ) : (
+      <div className={className} style={book?.style} key={id}>
+        {content}
+      </div>
+    );
+  };
   return (
     <section className="week">
       <div className="view-heading">
-        <h2>
+        <h2 aria-live="polite" aria-atomic="true">
           <CalendarDataBarColor aria-hidden />
-          {format.format(days[0])} - {format.format(days[6])}
+          {range.formatRange(days[0], days[6])}
         </h2>
+        <div className="week-controls" role="group" aria-label={t('Calendar week')}>
+          <Button
+            icon={<ChevronLeftRegular />}
+            aria-label={t('Previous week')}
+            title={t('Previous week')}
+            onClick={() => setWeekOffset((value) => value - 1)}
+          />
+          <Button onClick={() => setWeekOffset(0)}>{t('Today')}</Button>
+          <Button
+            icon={<ChevronRightRegular />}
+            aria-label={t('Next week')}
+            title={t('Next week')}
+            onClick={() => setWeekOffset((value) => value + 1)}
+          />
+        </div>
         <div className="legend">
           <span className="key active">{t('Active')}</span>
           <span className="key draft">{t('Draft preview')}</span>
         </div>
       </div>
-      <UpcomingRuns rows={rows} now={now} />
-      <div className="week-viewport">
-        <table className="calendar" aria-label={t('Upcoming schedules, UTC')}>
+      <UpcomingRuns rows={rows} now={now} notebooks={notebooks} />
+      <div
+        className="week-viewport"
+        key={start}
+        tabIndex={0}
+        role="region"
+        aria-label={t('Schedule calendar')}
+      >
+        <table className="calendar" aria-label={t('Planned schedules, UTC')}>
           <thead>
             <tr>
               <th scope="col">UTC</th>
               {days.map((d) => (
-                <th scope="col" key={+d}>
+                <th scope="col" key={+d} aria-current={+d === today ? 'date' : undefined}>
                   {d.toLocaleDateString(t('en-GB'), { weekday: 'short', timeZone: 'UTC' })}
                   <b>{d.getUTCDate()}</b>
                 </th>
@@ -301,40 +369,9 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
                   return (
                     <td key={+d} data-day={format.format(d)}>
                       {cell
-                        ? Array.from(cell.values())
-                            .sort((a, b) => a.time.localeCompare(b.time))
-                            .map(({ time, row, count }) => {
-                              const id = `${row.rule.notebookId}/${row.rule.id}`;
-                              const content = (
-                                <>
-                                  <strong>
-                                    {time}
-                                    {count > 1 ? ` ×${count}` : null}
-                                  </strong>
-                                  <span>{row.rule.name}</span>
-                                  {'external' in row ? <small>{t('Not linked')}</small> : null}
-                                </>
-                              );
-                              return !('external' in row) &&
-                                writable &&
-                                !dirty &&
-                                !busy &&
-                                (!row.rule.notebookId ||
-                                  (canExecute && !loading && canReadBook(inventory, row.rule.notebookId))) ? (
-                                <button
-                                  className={`event ${row.status}`}
-                                  key={id}
-                                  aria-label={`${format.format(d)} ${time} UTC · ${row.rule.name} · ${t(labels[row.status])}`}
-                                  onClick={() => show({ kind: 'edit', rule: row.rule })}
-                                >
-                                  {content}
-                                </button>
-                              ) : (
-                                <div className={`event ${row.status}`} key={id}>
-                                  {content}
-                                </div>
-                              );
-                            })
+                        ? Array.from(cell)
+                            .sort(([, a], [, b]) => a.time.localeCompare(b.time))
+                            .map(([id, slot]) => renderSlot(d, id, slot))
                         : null}
                     </td>
                   );
@@ -344,7 +381,9 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
           </tbody>
         </table>
       </div>
-      <p className="pane-note">{t('Upcoming UTC times. Drafts are previews, not Fabric triggers.')}</p>
+      <p className="pane-note">
+        {t('Planned times in UTC, not execution history. Drafts are previews, not Fabric triggers.')}
+      </p>
     </section>
   );
 }
@@ -356,18 +395,18 @@ export default function Schedules() {
   const [status, setStatus] = useState<ScheduleFilter>('all');
   const searchBox = useRef<HTMLInputElement>(null);
   const { rows, unlinked, now } = useScheduleView();
+  const notebooks = useScheduleNotebooks();
   const incomplete =
     refreshFailed || plan.notebooks.some((b) => canSchedule(b) && !observedSchedules(inventory, b.id));
   const found = useMemo(() => {
     const query = filter.trim().toLocaleLowerCase();
     if (!query) return rows;
-    const names = new Map([...plan.notebooks, ...inventory.available].map((book) => [book.id, book.name]));
     return rows.filter(({ rule }) =>
-      [rule.name, rule.notebookId, rule.remoteId, names.get(rule.notebookId ?? '')].some((value) =>
+      [rule.name, rule.notebookId, rule.remoteId, notebooks.get(rule.notebookId ?? '')?.name].some((value) =>
         value?.toLocaleLowerCase().includes(query)
       )
     );
-  }, [rows, filter, inventory, plan]);
+  }, [rows, filter, notebooks]);
   const matches = useMemo(
     () => (status === 'all' ? found : found.filter((row) => row.status === status)),
     [found, status]
@@ -436,7 +475,7 @@ export default function Schedules() {
           </Feedback>
         ) : null}
         {matches.length ? (
-          <ScheduleRows rows={matches} now={now} history />
+          <ScheduleRows rows={matches} now={now} notebooks={notebooks} />
         ) : !incomplete && !loading ? (
           <div className="empty">
             <CalendarClockColor aria-hidden />
@@ -457,7 +496,7 @@ export default function Schedules() {
           </div>
         ) : null}
       </section>
-      <Week rows={matches} now={now} />
+      <Week rows={matches} now={now} notebooks={notebooks} />
     </div>
   );
 }

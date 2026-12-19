@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 
@@ -49,7 +49,7 @@ test('schedule status and search filter both the list and the week as triggers c
   await tab(page, 'Schedules');
   const filters = page.getByRole('group', { name: 'Filter schedules by status' });
   const list = page.locator('.master .schedule-list');
-  const week = page.getByRole('table', { name: 'Upcoming schedules, UTC' });
+  const week = page.getByRole('table', { name: 'Planned schedules, UTC' });
   const orders = list
     .getByRole('listitem')
     .filter({ has: page.getByRole('heading', { name: 'Order files' }) });
@@ -82,6 +82,132 @@ test('schedule status and search filter both the list and the week as triggers c
   await expect(page.getByRole('searchbox', { name: 'Find a schedule' })).toBeFocused();
   await expect(list.getByRole('heading')).toHaveCount(4);
   await expect(week.locator('.event.draft')).toHaveCount(1);
+});
+
+async function openSaturday(page: Page) {
+  await page.clock.setFixedTime(new Date('2026-12-19T18:06:00Z'));
+  await page.reload();
+  await tab(page, 'Schedules');
+}
+
+test('shows earlier planned slots on Saturday without adding them to Next runs', async ({ page }) => {
+  await openSaturday(page);
+  const saturday = page.locator('.calendar [data-day="19 Dec"] .event.active');
+  await expect(saturday).toHaveCount(2);
+  await expect(saturday).toContainText(['08:00', '18:00']);
+  await expect(saturday.locator('small')).toHaveText(['Earlier planned', 'Earlier planned']);
+  await expect(saturday.first()).toHaveAccessibleName(/19 Dec 08:00 UTC.*Earlier planned/);
+  await expect(page.locator('.calendar .event.draft')).toHaveCount(0);
+  const next = page.locator('.week .next-runs time');
+  const future = ['2026-12-20 08:00', '2026-12-20 18:00', '2026-12-21 08:00'];
+  await expect(next).toHaveText(future);
+  await page.getByRole('button', { name: 'Previous week' }).press('Enter');
+  await expect(page.locator('.calendar [data-day="12 Dec"] .event.active')).toHaveCount(2);
+  await expect(page.locator('.calendar .event.draft')).toHaveCount(0);
+  await expect(next).toHaveText(future);
+  await page.getByRole('button', { name: 'Today' }).press('Space');
+  await expect(saturday).toHaveCount(2);
+});
+
+test('includes UTC midnight and separates elapsed and future times in a shared interval cell', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T23:00:00Z'));
+  await tab(page, 'Schedules');
+  await page.getByRole('button', { name: 'New schedule' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Schedule name' }).fill('Hourly check');
+  await dialog.getByRole('combobox', { name: 'Notebook', exact: true }).selectOption({ index: 2 });
+  await dialog.getByRole('combobox', { name: 'Repeat' }).selectOption('Cron');
+  await dialog.getByLabel('Every (minutes)').fill('60');
+  await dialog.getByText('Start and end (UTC)').click();
+  await dialog.getByLabel('End', { exact: true }).fill('2026-12-19T21:00');
+  await dialog.getByRole('button', { name: 'Create schedule' }).click();
+  await expect(dialog).toHaveCount(0);
+  await tab(page, 'Notebooks');
+  await page.clock.setFixedTime(new Date('2026-12-19T18:06:00Z'));
+  await tab(page, 'Schedules');
+  await page.getByRole('searchbox', { name: 'Find a schedule' }).fill('Hourly check');
+  const saturday = page.locator('.calendar [data-day="19 Dec"]');
+  await expect(saturday.getByRole('button', { name: /00:00 UTC ×3.*Earlier planned/ })).toBeVisible();
+  const currentCell = saturday.filter({ hasText: '18:00' });
+  await expect(currentCell.locator('strong')).toHaveText(['18:00', '19:00 ×2']);
+  await expect(currentCell.getByRole('button').first()).toContainText('Earlier planned');
+  await expect(currentCell.getByRole('button').last()).not.toContainText('Earlier planned');
+  await expect(page.locator('.week .next-runs time').first()).toHaveText('2026-12-19 19:00');
+});
+
+test('bounds a Tue/Sat plan and distinguishes matching names by notebook across weeks and filters', async ({
+  page,
+}) => {
+  await openSaturday(page);
+  const books: string[] = [];
+  const dialog = page.getByRole('dialog');
+  for (const index of [1, 2]) {
+    await page.getByRole('button', { name: 'New schedule' }).click();
+    await dialog.getByRole('textbox', { name: 'Schedule name' }).fill('Weekly check');
+    const notebook = dialog.getByRole('combobox', { name: 'Notebook', exact: true });
+    await notebook.selectOption({ index });
+    books.push(await notebook.locator('option:checked').innerText());
+    await dialog.getByRole('combobox', { name: 'Repeat' }).selectOption('Weekly');
+    await dialog.getByLabel('Time (UTC)').fill('13:00');
+    await dialog.getByRole('checkbox', { name: 'Mon' }).uncheck();
+    await dialog.getByRole('checkbox', { name: 'Tue' }).check();
+    await dialog.getByRole('checkbox', { name: 'Sat' }).check();
+    await dialog.getByText('Start and end (UTC)').click();
+    await dialog.getByLabel('Not before').fill('2026-12-22T13:00');
+    await dialog.getByLabel('End', { exact: true }).fill('2026-12-26T13:00');
+    await dialog.getByRole('button', { name: 'Create schedule' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  const search = page.getByRole('searchbox', { name: 'Find a schedule' });
+  await search.fill('Weekly check');
+  const list = page.locator('.master .schedule-list');
+  const calendar = page.locator('.calendar');
+  const next = page.locator('.week .next-runs');
+  const colors = (area: Locator) =>
+    area
+      .locator('.notebook-dot')
+      .evaluateAll((dots) => dots.map((dot) => getComputedStyle(dot).backgroundColor));
+  await expect(list.locator('.notebook-label')).toHaveText(books);
+  await expect(list.getByRole('button', { name: 'Edit Weekly check' }).first()).toHaveAccessibleDescription(
+    books[0]
+  );
+  const accents = await colors(list);
+  expect(new Set(accents).size).toBe(2);
+  await expect(calendar.locator('[data-day="19 Dec"] .event')).toHaveCount(0);
+  await expect(calendar.locator('[data-day="22 Dec"] .notebook-label')).toHaveText(books);
+  expect(await colors(calendar)).toEqual(accents);
+  await expect(next.locator('.notebook-label')).toHaveText([...books, books[0]]);
+  expect(await colors(next)).toEqual([...accents, accents[0]]);
+
+  const advance = page.getByRole('button', { name: 'Next week' });
+  await advance.press('Enter');
+  await expect(advance).toBeFocused();
+  const saturday = calendar.locator('[data-day="26 Dec"] .event');
+  await expect(saturday.locator('strong')).toHaveText(['13:00', '13:00']);
+  await expect(calendar.locator('.event')).toHaveCount(2);
+  await expect(calendar.locator('[aria-current="date"]')).toHaveCount(0);
+  await expect(next.locator('time')).toHaveText(['2026-12-22 13:00', '2026-12-22 13:00', '2026-12-26 13:00']);
+  const borders = await saturday.evaluateAll((slots) =>
+    slots.map((slot) => getComputedStyle(slot).borderInlineStartColor)
+  );
+  expect(borders).toEqual(accents);
+  const tints = await saturday.evaluateAll((slots) =>
+    slots.map((slot) => getComputedStyle(slot).backgroundColor)
+  );
+  expect(new Set(tints).size).toBe(2);
+  await expect(next.getByRole('listitem').first()).toHaveCSS('background-color', tints[0]);
+  await search.fill(books[1]);
+  await expect(saturday.locator('.notebook-label')).toHaveText([books[1]]);
+  expect(await colors(saturday)).toEqual([accents[1]]);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(saturday).toHaveAccessibleName(`26 Dec 13:00 UTC · Weekly check · ${books[1]} · Active`);
+  await saturday.press('Enter');
+  const selected = dialog.getByRole('combobox', { name: 'Notebook' }).locator('option:checked');
+  await expect(selected).toHaveText(books[1]);
 });
 
 test('keeps external notebooks read-only and supports keyboard row expansion in both scopes', async ({

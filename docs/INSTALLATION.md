@@ -38,10 +38,10 @@ For **Azure portal > Storage browser**, select **Microsoft Entra user account**.
 
 ## 1. Host the frontend
 
-Download `FabricPRA-v0.6.zip` and `FabricPRA-v0.6.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.6). Put both files in the same directory, then run:
+Download `FabricPRA-v0.7.zip` and `FabricPRA-v0.7.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.7). Put both files in the same directory, then run:
 
 ```powershell
-$zip = 'FabricPRA-v0.6.zip'
+$zip = 'FabricPRA-v0.7.zip'
 $expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive $zip -DestinationPath FabricPRA
@@ -108,10 +108,10 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 ## 3. Activate in Fabric
 
 1. Sign in as Fabric admin. Open **OneLake catalog > Govern > Configurations > Workloads > Publish**.
-2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.5.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
+2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.6.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
 3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload. In the workspace, choose **New item > PRA recovery plan** and follow the [first backup guide](QUICKSTART.md).
 
-Each upload needs a higher package version. If `1.5.0` already exists, run `Package.ps1` with `-Version 1.5.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.6.0`, tag `v0.6`) from the Fabric package (`1.5.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
+Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.7.0`, tag `v0.7`) from the Fabric package (`1.6.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
 
 ## 4. Confirm the installation
 
@@ -119,6 +119,7 @@ Each upload needs a higher package version. If `1.5.0` already exists, run `Pack
 2. Expand your lakehouse and select just the disposable file and table. Enter the **account name only**, the container and the relative folder. Choose **Check access**, then **Save** and **Deploy**. The ribbon shows the deployment while you move between tabs. Skip the schedule for now. Verify that one notebook exists and no transfer started.
 3. Choose **Execute**. Refresh on **Executions** until the job finishes. Verify the manifest in storage and confirm the file and table counts in **Details**. A completed job without evidence is not a successful backup.
 4. Follow [Rehearse recovery](QUICKSTART.md#rehearse-recovery) in the separate workspace. Read the file and Delta rows back. Only enable schedules after this exercise succeeds.
+5. From the recovery network, use a separate authorized storage reader to open `<folder>/fabricpra/catalog/`. Follow a verified entry. Check that `RECOVERY.txt` and `recovery.json` identify the correct lakehouse, schema and path without opening FabricPRA. Check `metadataWarnings`: if Spark cannot read the plan settings or native triggers, the source map still exists but you must record those settings separately.
 
 ## Upgrade
 
@@ -126,9 +127,11 @@ Each upload needs a higher package version. If `1.5.0` already exists, run `Pack
 2. Publish the new `site` contents and check the three routes above. Reopen the existing plan. The initial tree has no checkmarks. Use **Load saved selection** to verify the saved sources, then check **Notebooks** and **Schedules**. Do not redeploy a notebook to make it appear in the tree.
 3. Check **Executions > Recovery scope**. If your previous editor saved a new notebook that has never run, the chart names the older backup it can measure. Choose the new notebook to see its actual state. Under **Manage alerts**, verify the backup and owner before enabling shared monitoring.
 4. If you use a private alert worker, update its checkout as well. Its approved destination must match the monitored notebook. For restore simulation, check `OneLake.Read.All` on the existing registration. Running `Register.ps1` with the same hostname declares this permission without granting tenant consent.
-5. To refresh the catalog description or screenshots, upload `1.5.0` as a new version of the same workload. The hosted editor can update without this catalog step. Do not uninstall the workload or recreate the items.
+5. To refresh the catalog description or screenshots, upload `1.6.0` as a new version of the same workload. The hosted editor can update without this catalog step. Do not uninstall the workload or recreate the items.
 
-The editor reads schema 2 plans and earlier receipts. It doesn't migrate backup data. Use [Edit existing](QUICKSTART.md#edit-an-existing-notebook) only when you want future runs of a particular notebook to use different sources or a different destination.
+6. To use the full journal reader and write manual recovery files, open **Configuration > Edit existing**. Choose a backup that isn't running. Select **Upgrade notebook** and review the ID, sources, destination and schedules. **Confirm update** replaces the generated code without starting a job. Check the next scheduled run and the catalog entry. If you prefer a parallel deployment, use **Notebooks > Prepare new version** instead.
+
+Updating the site alone does not change code inside existing notebooks. Keep the v0.7 reader when you start using the v0.7 generator. Plan schema 2 retains the previous deployment definitions for older receipts. An upgrade never renames, rewrites or deletes historical backup objects. Keep the mappings for any older points that lack recovery files while the original plan is still available.
 
 ## Optional background alerts
 
@@ -160,6 +163,7 @@ To also deliver mail while the editor is closed, first authorize a dedicated sen
 | No checkmarks after reopening | **New notebook** starts empty. Choose **Load saved selection** or **Edit existing** to inspect the saved sources. |
 | Missing RPO or RTO after deployment | Check the named recovery scope. A new notebook needs a verified backup before it has an RPO. A matching restore test supplies the RTO. |
 | Completed but unverified | Inspect the notebook output. FabricPRA needs the matching receipt, including the manifest digest. A missing exit value or an inaccessible job cannot prove protection. |
+| All files match but the point is Partial | Open the failed source's transfer evidence. An old notebook can write a complete journal and then read only its first 100 KiB. Retain the point and journal, upgrade the notebook and check the next backup. Never change the old manifest to make the row green. |
 | A schedule is missing or unlinked | Inspect the actual Fabric schedule and its owner before retrying. Repair stale links before enabling a replacement. |
 | Storage rejects a request | Check the operator's route, CORS, data role and ACLs separately from the Spark identity and private endpoints. |
 
@@ -172,6 +176,8 @@ The editor uses Fabric job history and a per-run ADLS manifest. Notebook `exitVa
 ## Privacy
 
 The demo uses memory-only samples. In Fabric, the plan stores paths, item links, schedules, objectives and an optional owner object ID. The editor can keep incident and acknowledgement timestamps under a hashed owner/plan key in local browser storage. Generated notebook code contains paths and configuration, not an access token. Manifests, object journals and exported reports may contain paths, object identifiers, counts, versions, checksums and status. Limit access to the site deployment, workspace, backup container and downloaded reports. Your hosting provider and Microsoft services can retain operational logs under their own policies.
+
+The ADLS catalog and recovery files contain operational names, paths, settings and a clean copy of the generated transfer cells. The metadata writer excludes notebook outputs, user-added cells and schedule owner records. Names and paths can still reveal confidential information. Keep recovery files in private storage alongside the backup. Never attach them to a public issue or commit them to source control.
 
 ## References
 

@@ -1,17 +1,18 @@
 import type { Cell, Deployment } from './types';
 
 export function journalCells(book: Deployment, code: string, io: string, recordPaths: string): Cell[] {
+  const portable = book.generator === '0.7.0';
   return [
     { title: 'Imports & configuration', code },
     {
       title: 'Inventories, Delta support and object journals',
-      code: `${io}\n\n${helpers(book.generator === '0.5.0')}`,
+      code: `${io}\n\n${helpers(book.generator !== '0.4.0', portable)}`,
     },
     {
       title: book.restore ? 'Check the recovery point and isolation' : 'Pin the recovery point',
-      code: prepare,
+      code: prepare(portable),
     },
-    { title: 'Transfer and verify each object', code: transfer },
+    { title: 'Transfer and verify each object', code: transfer(portable) },
     { title: 'Write the manifest and report', code: book.restore ? finish : recordPaths + finish },
   ];
 }
@@ -34,7 +35,42 @@ const nativeProtocol = String.raw`    reader, writer = details.get("minReaderVer
             any(name.startswith(("delta.constraints.", "delta.feature.")) for name in props) or
             str(props.get("delta.enableChangeDataFeed")).lower() == "true"):`;
 
-const helpers = (native: boolean) => String.raw`class EmptyInventory(Exception): pass
+const streamEvidence = String.raw`def _read_text(uri, limit):
+    fs, path = _fs(uri)
+    before = fs.getFileStatus(path)
+    length = before.getLen()
+    if length > limit:
+        raise ValueError("Evidence exceeds its size limit")
+    # A preview can stop at 100 KiB even when a larger byte count was requested.
+    stream = fs.open(path)
+    try:
+        text = jvm.org.apache.commons.io.IOUtils.toString(stream, "UTF-8")
+    finally:
+        stream.close()
+    after = fs.getFileStatus(path)
+    if len(text.encode("utf-8")) != length or length != after.getLen() or _tag(before) != _tag(after):
+        raise IOError("Incomplete or changed evidence")
+    return text
+
+def _write_text(uri, text, limit=16777216):
+    data = text.encode("utf-8")
+    if len(data) > limit:
+        raise ValueError("Evidence exceeds its size limit")
+    fs, path = _fs(uri)
+    fs.mkdirs(path.getParent())
+    stream = fs.create(path, False)
+    try:
+        stream.write(bytearray(data))
+    finally:
+        stream.close()
+    if _read_text(uri, limit) != text:
+        raise IOError("Evidence read-back mismatch")
+    return _hash(text)
+
+def _write(path, value):
+    return _write_text(path, _json(value), 1048576 if path.endswith("/manifest.json") else 16777216)`;
+
+const helpers = (native: boolean, portable: boolean) => String.raw`class EmptyInventory(Exception): pass
 class UnsupportedDelta(Exception): pass
 
 def _now():
@@ -104,14 +140,18 @@ ${native ? nativeProtocol : legacyProtocol}
         raise UnsupportedDelta("Unsupported Delta map or void type")
     return frame, selected, details.get("partitionColumns") or []
 
-def _write(path, value):
+${
+  portable
+    ? streamEvidence
+    : String.raw`def _write(path, value):
     text = _json(value)
     if len(text) > 1048576:
         raise ValueError("Evidence exceeds the one MiB limit")
     notebookutils.fs.mkdirs(path.rsplit("/", 1)[0])
     if notebookutils.fs.put(path, text, False) is False or notebookutils.fs.head(path, 1048576) != text:
         raise IOError("Evidence write or read-back failed")
-    return _hash(text)
+    return _hash(text)`
+}
 
 def _journal(i, item, rows, failed=False):
     return dict(format="fabricpra/journal/1", plan=PLAN["plan"], exercise=exercise,
@@ -122,7 +162,7 @@ def _journal(i, item, rows, failed=False):
 def _journal_path(i):
     return PLAN["root"] + "/" + exercise + "/journal/" + str(i) + ".json"`;
 
-const prepare = String.raw`started = _now()
+const prepare = (portable: boolean) => String.raw`started = _now()
 restore = PLAN["restore"]
 retry = PLAN["retry"]
 resume = restore and restore["resume"]
@@ -132,12 +172,20 @@ root = PLAN["root"] + "/" + point
 tasks = []
 checks = []
 pinned = {}
-prior = restore or retry
+prior = restore or retry${
+  portable
+    ? String.raw`
+onelake = notebookutils.conf.get("trident.onelake.endpoint").removeprefix("https://").rstrip("/")
+if restore:
+    target_root = "abfss://" + restore["workspace"] + "@" + onelake + "/" + restore["lakehouse"] + "/"
+    restore["destinations"] = [target_root + path for path in restore["destinations"]]`
+    : ''
+}
 if prior:
     if restore and (not restore.get("confirmedAt") or restore["workspace"].lower() == PLAN["workspace"].lower()):
         raise ValueError("A confirmed isolated target is required")
     origin = PLAN["root"] + "/" + prior["point"]
-    manifest = notebookutils.fs.head(origin + "/manifest.json", 1048576)
+    manifest = ${portable ? '_read_text' : 'notebookutils.fs.head'}(origin + "/manifest.json", 1048576)
     if _hash(manifest) != prior["digest"]:
         raise ValueError("Manifest changed")
     original = json.loads(manifest)
@@ -151,7 +199,7 @@ if prior:
 for i, item in enumerate(PLAN["sources"]):
     delta = item["kind"] == "delta"
     suffix = "/" + item["backupPath"]
-    src = "abfss://" + PLAN["workspace"] + "@onelake.dfs.fabric.microsoft.com/" + item["source"]
+    src = "abfss://" + PLAN["workspace"] + "@${portable ? '" + onelake + "' : 'onelake.dfs.fabric.microsoft.com'}/" + item["source"]
     dst = root + suffix
     if prior:
         ref = original["checks"][i]
@@ -159,7 +207,7 @@ for i, item in enumerate(PLAN["sources"]):
             raise ValueError("Source mapping changed")
         recorded = None
         if ref.get("journal"):
-            text = notebookutils.fs.head(origin + "/journal/" + str(i) + ".json", 1048576)
+            text = ${portable ? '_read_text' : 'notebookutils.fs.head'}(origin + "/journal/" + str(i) + ".json", ${portable ? 16777216 : 1048576})
             if _hash(text) != ref["journal"]:
                 raise ValueError("Backup object journal changed")
             recorded = json.loads(text)["files"]
@@ -183,7 +231,7 @@ for i, item in enumerate(PLAN["sources"]):
         dst = restore["destinations"][i]
         checkpoint = resume and resume["checkpoints"][i]
         if checkpoint:
-            text = notebookutils.fs.head(_journal_path(i), 1048576)
+            text = ${portable ? '_read_text' : 'notebookutils.fs.head'}(_journal_path(i), ${portable ? 16777216 : 1048576})
             data = _inventory(dst, restored_delta=delta)
             if _hash(text) != checkpoint or text != _json(_journal(i, item, data)):
                 raise ValueError("Changed or unauthorized recovery output")
@@ -195,7 +243,7 @@ for i, item in enumerate(PLAN["sources"]):
             raise FileExistsError("Unjournaled recovery target; start a new simulation")
     tasks.append((item, src, dst))`;
 
-const transfer = String.raw`if _exists(root):
+const transfer = (portable: boolean) => String.raw`if _exists(root):
     raise FileExistsError("Refusing to reuse a point or attempt")
 
 for i, (item, src, dst) in enumerate(tasks):
@@ -283,14 +331,19 @@ for i, (item, src, dst) in enumerate(tasks):
     except Exception as exc:
         check["errors"] += 1
         check["reason"] = stage + ": " + type(exc).__name__
-    if not restore and not check["ok"] and not reuse:
+    if not restore and not check["ok"] and not reuse${portable ? ' and stage != "Verify object journal"' : ''}:
         if expected:
             try:
                 check["journal"] = _write(_journal_path(i), _journal(i, item, expected, True))
                 check["retryable"] = True
             except Exception:
-                check["errors"] += 1
-                check["reason"] = "Source journal unavailable; run a new full backup"
+                ${
+                  portable
+                    ? `check["errors"] = max(1, check["errors"])
+                check["reason"] = check.get("reason", "Transfer incomplete") + "; source journal unavailable"`
+                    : `check["errors"] += 1
+                check["reason"] = "Source journal unavailable; run a new full backup"`
+                }
         elif "version" in check:
             check.setdefault("retryable", True)
     check["checkedAt"] = _now()

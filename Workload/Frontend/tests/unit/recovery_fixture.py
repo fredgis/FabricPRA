@@ -27,8 +27,18 @@ class Path(str):
 
 
 class Files:
+    def __init__(self):
+        self.directories = set()
+        for path in storage: self.track(path)
+
+    def track(self, path):
+        while '/' in path:
+            path = path.rsplit('/', 1)[0]
+            if path in self.directories: break
+            self.directories.add(path)
+
     def exists(self, path):
-        return path in storage or any(k.startswith(path + '/') for k in storage)
+        return path in storage or path in self.directories
 
     def listFiles(self, path, recursive):
         reads.append(path)
@@ -43,10 +53,20 @@ class Files:
     def open(self, path):
         return NS(value=storage[path], close=lambda: None)
 
+    def create(self, path, overwrite):
+        assert not overwrite and path not in storage
+        def write(data):
+            text = data.decode('utf-8')
+            if fault == 'damaged-journal' and path.endswith('/journal/0.json'):
+                text = text[:-1] + ']'
+            self.put(path, text, False)
+        return NS(write=write, close=lambda: None)
+
     def mkdirs(self, path): pass
 
     def put(self, path, text, overwrite):
         assert overwrite is False and path not in storage
+        self.track(path)
         storage[path] = text
         writes.append(path)
         if fault == 'interrupted' and path.endswith('/journal/0.json'):
@@ -55,6 +75,7 @@ class Files:
 
     def head(self, path, size):
         reads.append(path)
+        if fault == 'short-head': size = min(size, 102400)
         return storage[path][:size]
 
     def copy(self, source_fs, source, target_fs, target, remove, overwrite, conf):
@@ -62,6 +83,10 @@ class Files:
         reads.append('copy ' + source)
         if fault == 'omitted' and source.endswith('/48'): return True
         if fault == 'failed': return False
+        if source in storage:
+            self.put(target, storage[source], False)
+            if fault == 'changed': storage[source] = 'modified during transfer'
+            return True
         for key, value in list(storage.items()):
             if key == source or key.startswith(source + '/'):
                 self.put(target + key[len(source):], value, False)
@@ -70,11 +95,16 @@ class Files:
 
 
 fs = Files()
-notebookutils = NS(fs=fs, notebook=NS(exit=lambda text: output.update(receipt=json.loads(text))))
+notebookutils = NS(fs=fs, conf={'trident.onelake.endpoint':'https://onelake.dfs.fabric.microsoft.com'},
+                   runtime=NS(context={'currentWorkspaceName':'Sample workspace','currentWorkspaceId':PLAN['workspace'],
+                                       'currentNotebookName':'Orders','currentNotebookId':str(uuid.uuid4()),
+                                       'userName':'excluded-identity'}),
+                   notebook=NS(exit=lambda text: output.update(receipt=json.loads(text))))
 conf = {}
 jvm = NS(org=NS(apache=NS(
     hadoop=NS(fs=NS(Path=Path, FileUtil=fs)),
-    commons=NS(codec=NS(digest=NS(DigestUtils=NS(sha256Hex=lambda f: hashlib.sha256(f.value.encode()).hexdigest()))))
+    commons=NS(io=NS(IOUtils=NS(toString=lambda f, charset:f.value)),
+               codec=NS(digest=NS(DigestUtils=NS(sha256Hex=lambda f: hashlib.sha256(f.value.encode()).hexdigest()))))
 )))
 
 

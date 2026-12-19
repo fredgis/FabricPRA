@@ -11,6 +11,13 @@ export const expiredEvidence = (run: Run, now: number) =>
   run.receipt?.expiresAt !== undefined && !(Date.parse(run.receipt.expiresAt) > now);
 
 const sha = /^[a-f\d]{64}$/;
+export const journalFailure = (c: Check) =>
+  !c.ok &&
+  c.files > 0 &&
+  c.verified === c.files &&
+  !c.omitted &&
+  !!c.errors &&
+  /journal/i.test(c.reason ?? '');
 const amount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 

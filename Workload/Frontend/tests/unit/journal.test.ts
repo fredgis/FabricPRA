@@ -6,6 +6,7 @@ import type { Deployment } from '../../src/types';
 import {
   adls,
   execute,
+  file,
   fixtureFiles,
   fixturePlan,
   folder,
@@ -66,6 +67,92 @@ async function proof(result: SyntheticResult, book: Deployment, expected: string
 }
 
 describe('generated transfers', () => {
+  it('leaves a named, self-contained manual recovery package even when the source control plane is offline', async () => {
+    const copy = await deployment(fixturePlan());
+    const result = execute(copy, fixtureFiles());
+    await proof(result, copy, 'verified');
+    const { receipt, storage } = result;
+    const point = `${adls}/${receipt.point}`;
+    const guide = storage[`${point}/RECOVERY.txt`];
+    expect(guide).toContain('Files/retail/orders.csv');
+    expect(guide).toContain('Tables/dbo/stores');
+    expect(guide).toContain(receipt.hash);
+    const map = JSON.parse(storage[`${point}/recovery.json`]);
+    expect(map).toMatchObject({
+      format: 'fabricpra/recovery/1',
+      status: 'verified',
+      manifestSha256: receipt.hash,
+      point: receipt.point,
+      plan: { id: receipt.plan },
+      workspace: { name: 'Sample workspace' },
+      notebook: { name: 'Orders', signature: copy.signature },
+    });
+    expect(map.metadataWarnings.length).toBeGreaterThan(0);
+    expect(map.objects).toMatchObject([
+      { lakehouseName: 'Fixture', kind: 'file', sourcePath: file.path, backupPath: file.path },
+      { kind: 'delta', schema: 'dbo', name: 'stores', version: 0 },
+    ]);
+    const reference = storage[`${point}/notebook.ipynb`];
+    expect(await digest(reference)).toBe(map.notebook.sha256);
+    expect(JSON.parse(reference).cells.every((cell: { outputs: unknown[] }) => !cell.outputs.length)).toBe(
+      true
+    );
+    const index = Object.keys(storage).find((path) => path.includes('/fabricpra/catalog/'))!;
+    expect(index).toContain('Orders');
+    expect(storage[index]).toContain(`${receipt.plan}/${receipt.point}/RECOVERY.txt`);
+    expect(guide + storage[`${point}/recovery.json`]).not.toContain('excluded-identity');
+  });
+  it('does not count a journal mismatch as a second copy failure or overwrite its evidence', async () => {
+    const book = await deployment(fixturePlan([file]));
+    const result = execute(book, fixtureFiles(), 'damaged-journal');
+    await proof(result, book, 'partial');
+    expect(result.receipt.checks[0]).toMatchObject({
+      ok: false,
+      verified: 1,
+      errors: 1,
+      omitted: 0,
+      reason: expect.stringMatching(/object journal/i),
+    });
+    expect(result.writes.filter((n) => n.endsWith('/journal/0.json'))).toHaveLength(1);
+    expect(result.storage[`${adls}/${result.receipt.point}/RECOVERY.txt`]).toContain('PARTIAL');
+  });
+  it('checks large journals in full and reads them back during isolated recovery', async () => {
+    const plan = fixturePlan([folder]);
+    const book = await deployment(plan);
+    const paths = Object.fromEntries(
+      Array.from({ length: 5000 }, (_, i) => [
+        `${source(folder)}/part-${String(i).padStart(5, '0')}-chunk-00000000.json`,
+        'abc',
+      ])
+    );
+    const backup = execute(book, paths, 'short-head');
+    await proof(backup, book, 'verified');
+    const point = backup.receipt.point;
+    expect(backup.storage[`${adls}/${point}/journal/0.json`].length).toBeGreaterThan(524288);
+    const offline = Object.fromEntries(Object.entries(backup.storage).filter(([p]) => p.startsWith(adls)));
+    const test = await deployment(plan, {
+      target,
+      point,
+      digest: backup.receipt.hash,
+      confirmedAt: new Date().toISOString(),
+      attempt: sample(7),
+    });
+    const recovered = execute(test, offline, 'short-head');
+    await proof(recovered, test, 'verified');
+    expect(recovered.receipt.totals).toMatchObject({ verified: 5000, errors: 0, omitted: 0 });
+  }, 30000);
+  it('preserves v0.5 cells and signatures when the journal transport changes', async () => {
+    const plan = fixturePlan();
+    const old = await deployment(plan, undefined, 'named', { generator: '0.5.0' });
+    expect(old.signature).toBe('982679d003586f77544c3982f1e820016ed5a06394bcc077d3df82a74dc0b0e7');
+    expect(
+      await digest(
+        notebook(old, plan.itemId, plan.workspaceId)
+          .map((c) => c.code)
+          .join('\n')
+      )
+    ).toBe('16cf2028981f376b1ea8b5a243d610f3b4842bc6b917720dc22f1c53f447710a');
+  });
   it('supports the Fabric native deletion-vector protocol, but not unrelated features or changed legacy cells', async () => {
     const plan = fixturePlan();
     const original = await deployment(plan, undefined, 'named', { generator: '0.4.0' });

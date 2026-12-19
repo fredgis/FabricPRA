@@ -16,7 +16,7 @@ import { expiredEvidence, exerciseEnd, journaledCheck, matchesTotals } from './r
 import type { ExecutionQuery } from '../../contracts';
 
 export const workloadName = 'Org.PRAZoneManager';
-export const currentGenerator = '0.5.0';
+export const currentGenerator = '0.7.0';
 export const itemName = 'PRAZoneConfig';
 export const editorPath = '/PRAZoneConfig-editor';
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -119,7 +119,10 @@ export function validateGeneration(
   const { generator, retry, restore, sources, layout } = book;
   const resume = restore?.resume;
   if (
-    (generator !== undefined && generator !== '0.4.0' && generator !== currentGenerator) ||
+    (generator !== undefined &&
+      generator !== '0.4.0' &&
+      generator !== '0.5.0' &&
+      generator !== currentGenerator) ||
     (retry &&
       (!generator ||
         layout !== 'named' ||

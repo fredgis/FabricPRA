@@ -1,5 +1,7 @@
 import type { Cell, Deployment } from './types';
 import { journalCells } from './journalNotebook';
+import recoveryDocuments from './recoveryDocuments.py?raw';
+import captureMetadata from './captureMetadata.py?raw';
 import { exerciseId } from './recoveryEvidence';
 import {
   backupPaths,
@@ -148,6 +150,7 @@ export function notebook(book: Deployment, planId: string, workspaceId: string):
   validateGeneration(book);
   if (!uuid.test(workspaceId) || !uuid.test(planId)) throw new Error('Invalid Fabric context.');
   const d = book.destination;
+  const portable = book.generator === '0.7.0';
   const root =
     `abfss://${d.container}@${d.account}.dfs.core.windows.net/` +
     manifestPath(d, planId, planId).split('/').slice(0, -2).join('/');
@@ -158,11 +161,11 @@ export function notebook(book: Deployment, planId: string, workspaceId: string):
     if (!uuid.test(point) || !uuid.test(attempt) || !/^[a-f\d]{64}$/.test(digest))
       throw new Error('Invalid recovery point.');
     const dest = `abfss://${target.workspace.id}@onelake.dfs.fabric.microsoft.com/${target.lake.id}`;
-    const destinations = recoveryPaths(book.sources, target, exerciseId(book.restore)).map(
-      (path) => `${dest}/${path}`
-    );
+    const paths = recoveryPaths(book.sources, target, exerciseId(book.restore));
+    const destinations = portable ? paths : paths.map((path) => `${dest}/${path}`);
     restore = {
       workspace: target.workspace.id,
+      ...(portable ? { lakehouse: target.lake.id } : {}),
       point,
       digest,
       attempt,
@@ -179,17 +182,38 @@ export function notebook(book: Deployment, planId: string, workspaceId: string):
     workspace: workspaceId,
     root,
     signature: book.signature,
+    ...(portable ? { generator: book.generator } : {}),
     restore,
     ...(book.generator ? { retry: book.retry ?? null } : {}),
     sources: book.sources.map((s, i) => ({
       source: keyOf(s),
+      ...(portable ? { lakehouseName: s.lake.name } : {}),
       kind: s.kind,
       ...(named || book.generator ? { backupPath: paths[i] } : {}),
     })),
   };
   const encoded = JSON.stringify(spec, null, 2).replaceAll('"""', '\\u0022\\u0022\\u0022');
   const code = `import json, uuid, hashlib\nfrom datetime import datetime, timezone\nfrom delta.tables import DeltaTable\nimport notebookutils\n\njvm = spark._jvm\nconf = spark._jsc.hadoopConfiguration()\nPLAN = json.loads(r"""${encoded}""")`;
-  if (book.generator) return journalCells(book, code, `${io}\n\n${copyAndCompare}`, recordPaths);
+  if (book.generator) {
+    const cells = journalCells(book, code, `${io}\n\n${copyAndCompare}`, recordPaths);
+    if (portable && !book.restore) {
+      // Archive clean transfer cells, without outputs, user-added cells or a recursive copy of the publisher.
+      const reference = ipynb(cells);
+      const last = cells[cells.length - 1];
+      const exit = last.code.lastIndexOf('notebookutils.notebook.exit(');
+      if (exit < 0) throw new Error('The notebook has no receipt exit.');
+      last.code = [
+        last.code.slice(0, exit),
+        recoveryDocuments,
+        captureMetadata,
+        `_publish_recovery(PLAN, receipt, "${reference}")`,
+        last.code.slice(exit),
+      ]
+        .join('\n')
+        .replaceAll('\r\n', '\n');
+    }
+    return cells;
+  }
   return [
     { title: 'Imports & configuration', code },
     {

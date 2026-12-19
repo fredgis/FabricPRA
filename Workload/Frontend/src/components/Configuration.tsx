@@ -248,6 +248,7 @@ export default function Configuration() {
       canExecute,
       editing,
       editDirty,
+      upgradeAvailable,
       inventory,
     } = useEditor(),
     t = useWords();
@@ -398,7 +399,9 @@ export default function Configuration() {
                   ? t('Wait for this notebook to finish before updating it.')
                   : editDirty
                     ? t('Review the table and file changes before updating this notebook.')
-                    : t('Editing the existing notebook. Select or remove sources in OneLake.')
+                    : upgradeAvailable
+                      ? t('Upgrade the backup code without changing the selected sources or schedules.')
+                      : t('Editing the existing notebook. Select or remove sources in OneLake.')
                 : pending
                   ? t('You can deploy. Review the previous run before executing again.')
                   : linked
@@ -422,10 +425,10 @@ export default function Configuration() {
               <Button
                 appearance="primary"
                 icon={<ArrowUploadRegular />}
-                disabled={blocked || !editDirty || !!pending}
+                disabled={blocked || (!editDirty && !upgradeAvailable) || !!pending}
                 onClick={() => show({ kind: 'updateNotebook' })}
               >
-                {t('Update notebook')}
+                {upgradeAvailable && !editDirty ? t('Upgrade notebook') : t('Update notebook')}
               </Button>
             ) : (
               <FabricButton

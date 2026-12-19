@@ -14,6 +14,17 @@ async function executions(page: Page, query = '') {
   await expect(page.locator('.jobs tbody tr')).toHaveCount(12);
 }
 
+test('distinguishes verified bytes from a missing journal without enabling restore', async ({ page }) => {
+  await executions(page, '?journalError');
+  await page.getByRole('button', { name: 'Review copy', exact: true }).click();
+  await expect(dialog(page)).toContainText('48/48', { timeout: 1400 });
+  await expect(dialog(page)).toContainText('Journal not confirmed');
+  await expect(dialog(page)).toContainText('All files matched');
+  await expect(dialog(page)).not.toContainText('Missing or unsupported versions');
+  await expect(action(page, 'Test restore')).toHaveCount(0);
+  await expect(action(page, 'Retry failed items')).toHaveCount(0);
+});
+
 test('shows measured file differences and reviews only the failed source before retrying', async ({
   page,
 }) => {

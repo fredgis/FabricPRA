@@ -46,7 +46,8 @@ export async function readJournal(
     ? `abfss://${restore.target.workspace.id}@onelake.dfs.fabric.microsoft.com/${restore.target.lake.id}/` +
       recoveryPaths(book.sources, restore.target, exercise)[index]
     : backupPaths(book)[index];
-  if (text.length > 1048576) throw new Error('Oversized object journal.');
+  const limit = book.generator === '0.7.0' ? 16 * 1024 * 1024 : 1024 * 1024;
+  if (text.length > limit) throw new Error('Oversized object journal.');
   const hash = await digest(text);
   const { files } = JSON.parse(text) as { files: FileVersion[] };
   const expected = {

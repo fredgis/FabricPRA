@@ -1,6 +1,6 @@
 {
   "name": "pra-zone-manager-frontend",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Frontend for Backup for PRA Zone Manager workload",
   "scripts": {

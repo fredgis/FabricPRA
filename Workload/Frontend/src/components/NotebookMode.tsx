@@ -79,6 +79,7 @@ export function UpdateReview() {
     show,
     confirmUpdate,
     editDirty,
+    upgradeAvailable,
     busy,
     canExecute,
     refreshFailed,
@@ -90,7 +91,7 @@ export function UpdateReview() {
   const blocked =
     busy ||
     !canExecute ||
-    !editDirty ||
+    (!editDirty && !upgradeAvailable) ||
     !!pendingFor(basePlan, book.id) ||
     !canReadBook(inventory, book.id) ||
     refreshFailed;
@@ -154,13 +155,17 @@ export function UpdateReview() {
         {rules.map((r) => r.name).join(', ') || t('No linked schedule in this plan.')}
         <p>{t('Future runs on this notebook use the updated selection.')}</p>
       </div>
-      {!book.generator ? (
-        <p>{t('This upgrade enables named paths and object journals for future runs.')}</p>
+      {upgradeAvailable ? (
+        <p>
+          {t(
+            'Future runs will verify the full journal and write RECOVERY.txt, recovery.json and a clean copy of the transfer code. Existing points will not move.'
+          )}
+        </p>
       ) : null}
       <p>
         {follows
-          ? t('The plan’s default selection will follow this update.')
-          : t('The plan’s default selection will not change.')}
+          ? t('The saved selection will follow this update.')
+          : t('The saved selection will not change.')}
       </p>
     </Modal>
   );

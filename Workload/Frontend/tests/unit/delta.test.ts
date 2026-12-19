@@ -7,31 +7,37 @@ import type { Deployment, Plan } from '../../src/types';
 
 function destinations(plan: Plan, book: Deployment) {
   const cells = notebook(book, plan.itemId, plan.workspaceId);
-  const result = execFileSync(
-    'python',
-    [
-      '-c',
-      String.raw`
+  const result = execFileSync('python', ['-B', '-'], {
+    input: String.raw`
 import ast, hashlib, json, uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace as NS
 PLAN=json.loads(ast.parse(${JSON.stringify(cells[0].code)}).body[-1].value.args[0].value)
 folders=[]
-notebookutils=NS(fs=NS(mkdirs=folders.append))
+notebookutils=NS(fs=NS(mkdirs=folders.append),conf={'trident.onelake.endpoint':'onelake.dfs.fabric.microsoft.com'},
+                 runtime=NS(context={'currentWorkspaceId':PLAN['workspace'],'currentWorkspaceName':'Sample',
+                            'currentNotebookName':'Example','currentNotebookId':str(uuid.uuid4())}))
 ${cells[1].code}
 ${cells[2].code}
-checks=[{} for task in tasks]
+checks=[{'source':task[0]['source'],'ok':False,'verified':0,'files':0} for task in tasks]
 out={}
+def _write_text(*args): pass
+def _write(path, value):
+    out['manifest']=_json(value)
+    return _hash(out['manifest'])
 notebookutils.fs.put=lambda path, text, overwrite: out.update(manifest=text)
 notebookutils.fs.head=lambda *args: out['manifest']
 notebookutils.notebook=NS(exit=lambda payload: None)
 ${cells[4].code}
 print(json.dumps(dict(paths=[dst[len(root)+1:] for item,src,dst in tasks],folders=[p[len(root)+1:] for p in folders],checks=json.loads(out['manifest'])['checks'])))
 `,
-    ],
-    { encoding: 'utf8' }
-  );
-  return JSON.parse(result) as { paths: string[]; folders: string[]; checks: Array<{ backupPath?: string }> };
+    encoding: 'utf8',
+  });
+  return JSON.parse(result.trim().split('\n').at(-1)!) as {
+    paths: string[];
+    folders: string[];
+    checks: Array<{ backupPath?: string }>;
+  };
 }
 
 it('keeps original Files and Tables paths in the actual copy destinations and in the manifest', async () => {

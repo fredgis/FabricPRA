@@ -249,6 +249,28 @@ test('refreshes live execution state and starts B while A is monitored without r
   await expect(rows.nth(1)).toContainText('Verified');
 });
 
+test('upgrades an earlier generator on its existing notebook without changing the sources or trigger', async ({
+  page,
+}) => {
+  await open(page);
+  await button(page, 'Edit existing').click();
+  const picker = page.getByRole('combobox', { name: 'Backup notebook' });
+  await picker.selectOption({ index: 1 });
+  const existing = await picker.inputValue();
+  await expect(button(page, 'Upgrade notebook')).toBeEnabled({ timeout: 1600 });
+  await button(page, 'Upgrade notebook').click();
+  await expect(page.getByRole('dialog')).toContainText('RECOVERY.txt');
+  await expect(page.getByRole('dialog')).toContainText('Order files');
+  await button(page, 'Confirm update').click();
+  await expect(picker).toHaveValue(existing);
+  await expect(button(page, 'Update notebook')).toBeDisabled();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await tab(page, 'Schedules');
+  await expect(page.getByRole('switch', { name: 'Enable Order files' })).toBeChecked();
+  await tab(page, 'Executions');
+  await expect(page.locator('.jobs tbody tr')).toHaveCount(12);
+});
+
 test('prepares a named-layout notebook alongside its v0.2 original without moving the existing trigger', async ({
   page,
 }) => {
@@ -498,9 +520,19 @@ test('capture the built editor', async ({ page }) => {
   await expect(button(page, 'Continue')).toBeVisible();
   await capture('restore');
   await page.keyboard.press('Escape');
+  await open(page, '?journalError');
+  await tab(page, 'Executions');
+  await button(page, 'Review copy').click();
+  await expect(page.getByRole('dialog')).toContainText('Journal not confirmed');
+  await capture('journal-error');
+  await page.clock.setFixedTime(new Date('2026-02-28T19:00:00Z'));
+  await open(page);
   await tab(page, 'Schedules');
   await expect(page.locator('.calendar .event').first()).toBeVisible();
+  await expect(page.locator('.calendar .earlier-planned').first()).toBeVisible();
   await capture('schedules');
+  await page.clock.setFixedTime(new Date('2026-02-27T10:00:00Z'));
+  await open(page);
   await tab(page, 'Notebooks');
   await expect(page.getByText('Run history')).toBeVisible();
   await capture('notebooks');

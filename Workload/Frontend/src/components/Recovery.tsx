@@ -16,6 +16,7 @@ import {
   definitionKey,
   displayDuration,
   errorText,
+  manifestPath,
   metrics,
   objectives,
   pendingFor,
@@ -197,6 +198,22 @@ function Details({ run: selected }: { run: Run }) {
             <dd>
               <code>{receipt.point}</code>
             </dd>
+            {!restore ? (
+              <>
+                <dt>{t('ADLS point folder')}</dt>
+                <dd>
+                  <code>
+                    {manifestPath(run.book.destination, plan.itemId, receipt.point).slice(
+                      0,
+                      -'manifest.json'.length
+                    )}
+                  </code>
+                  {run.book.generator === '0.7.0' ? (
+                    <small>{t('Open RECOVERY.txt here for the manual recovery map.')}</small>
+                  ) : null}
+                </dd>
+              </>
+            ) : null}
             <dt>SHA-256</dt>
             <dd>
               <code>{receipt.hash}</code>

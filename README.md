@@ -1,12 +1,14 @@
 ![FabricPRA: OneLake backup and recovery for Microsoft Fabric](docs/images/banner.png)
 
-[![Release v0.6](https://img.shields.io/badge/release-v0.6-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.6)
+[![Release v0.7](https://img.shields.io/badge/release-v0.7-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.7)
 [![License: MIT](https://img.shields.io/badge/license-MIT-354954)](LICENSE)
 [![Microsoft Fabric](https://img.shields.io/badge/Microsoft_Fabric-Extensibility_Toolkit-117865)](https://learn.microsoft.com/fabric/extensibility-toolkit/extensibility-toolkit-overview)
 
 FabricPRA backs up OneLake files and Delta tables to Azure Data Lake Storage Gen2. Pick what to protect in your Fabric workspace, run a PySpark notebook and test the copy in a separate lakehouse. The execution history distinguishes a finished Spark job from a backup you can restore.
 
-[Open the demo](https://pra.asmdb.cloud/demo) · [Download v0.6](https://github.com/fredgis/FabricPRA/releases/download/v0.6/FabricPRA-v0.6.zip) · [Install in Fabric](docs/INSTALLATION.md) · [Make a backup](docs/QUICKSTART.md) · [Architecture](docs/ARCHITECTURE.md) · [How a workload works](docs/WORKLOAD.md)
+[Open the demo](https://pra.asmdb.cloud/demo) · [Download v0.7](https://github.com/fredgis/FabricPRA/releases/download/v0.7/FabricPRA-v0.7.zip) · [Install in Fabric](docs/INSTALLATION.md) · [Make a backup](docs/QUICKSTART.md) · [Architecture](docs/ARCHITECTURE.md) · [How a workload works](docs/WORKLOAD.md)
+
+**If the source workspace is unavailable**, open `<folder>/fabricpra/catalog/` in the backup container. Each entry identifies a backup by UTC date, outcome, workspace, plan and notebook. Follow the path to `RECOVERY.txt` for the original lakehouse names, table schemas and file destinations. You can [recover manually from ADLS](docs/QUICKSTART.md#recover-manually-from-adls) without the original site, Fabric plan or Cosmos DB. New backup notebooks write these files automatically. [Upgrade existing notebooks](docs/INSTALLATION.md#upgrade) to get them on future runs.
 
 The demo runs in your browser with sample data. It never connects to your tenant. Open **Executions** to see the example below, or [view the same screen in dark mode](docs/images/executions-dark.png).
 
@@ -34,7 +36,7 @@ In the editor, **Help > Open documentation** opens all four guides without a pop
 Use Node.js 22.12 or later. You don't need an Azure account for the demo.
 
 ```powershell
-git clone --branch v0.6 --depth 1 https://github.com/fredgis/FabricPRA.git
+git clone --branch v0.7 --depth 1 https://github.com/fredgis/FabricPRA.git
 Set-Location FabricPRA\Workload\Frontend
 npm ci
 npm run dev
@@ -44,7 +46,7 @@ Open [localhost:60006/demo](http://127.0.0.1:60006/demo). Try `?empty` for an em
 
 ### Install in your Fabric tenant
 
-Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.6). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Fabric workspace that can run Spark and a private ADLS Gen2 container. [Prepare storage and permissions](docs/INSTALLATION.md#before-you-start) first.
+Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.7). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Fabric workspace that can run Spark and a private ADLS Gen2 container. [Prepare storage and permissions](docs/INSTALLATION.md#before-you-start) first.
 
 1. Publish the **contents of `site`** to a dedicated host such as `pra.example.org`. Use one DNS label under your verified domain. Test `/demo` and `/close` over HTTPS.
 2. From the extracted folder, sign in to the target tenant and build your package. Replace the example hostname.
@@ -58,7 +60,7 @@ $appId = .\build\scripts\Register.ps1 -TenantId $tenant -Hostname $hostname
 .\build\scripts\Package.ps1 -AppId $appId -Hostname $hostname
 ```
 
-3. A Fabric admin opens **OneLake catalog > Govern > Configurations > Workloads > Publish**, uploads `build\out\Org.PRAZoneManager.1.5.0.nupkg`, selects the version and chooses **Add**. Confirm **Active in tenant**, then create a **PRA recovery plan** in your workspace.
+3. A Fabric admin opens **OneLake catalog > Govern > Configurations > Workloads > Publish**, uploads `build\out\Org.PRAZoneManager.1.6.0.nupkg`, selects the version and chooses **Add**. Confirm **Active in tenant**, then create a **PRA recovery plan** in your workspace.
 
 The public ZIP contains the website and packaging tools. Keep your generated Fabric package private. The editor needs no App Service, Cosmos DB or client secret. [Installation and upgrades](docs/INSTALLATION.md)
 
@@ -87,6 +89,8 @@ Your backup keeps paths such as `Files/retail/orders.csv` and `Tables/dbo/stores
 | [![UTC calendar with active triggers and a draft](docs/images/schedules.png)](docs/images/schedules.png) | [![Linked notebook, trigger and run history](docs/images/notebooks.png)](docs/images/notebooks.png) |
 | **Set targets and export evidence** | **Keep the previous windows in view** |
 | [![Objectives, exercise freshness and reporting](docs/images/objectives.png)](docs/images/objectives.png) | [![Restore simulation layered over the copy detail and objectives](docs/images/overlays.png)](docs/images/overlays.png) |
+
+In **Schedules**, the colored dot follows a notebook from the list to its calendar slots and next runs. **Earlier planned** marks a slot that has passed, not a successful run. Check Executions for the result.
 
 The screenshots show the running demo. To try a restore, open **Recovery objectives > View copy > Test restore**. Press **Esc** to step back without losing your unsaved targets, table filters or scroll position.
 

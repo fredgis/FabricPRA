@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Button } from '@fluentui/react-components';
 import { CalendarClockColor } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
@@ -7,6 +7,61 @@ import { readOnlySchedules, reconcile, upcoming, type ScheduleRow } from '../sch
 import type { Run } from '../types';
 import { State, states } from './common';
 import './scheduling.css';
+
+const palette = [
+  'Blue',
+  'Pumpkin',
+  'Grape',
+  'Forest',
+  'Cornflower',
+  'Magenta',
+  'Brass',
+  'Steel',
+  'Lilac',
+  'Brown',
+  'Teal',
+  'Purple',
+];
+
+export function useScheduleNotebooks() {
+  const { plan, inventory } = useEditor();
+  return useMemo(() => {
+    const names = new Map([...plan.notebooks, ...inventory.available].map((b) => [b.id, b.name]));
+    const ids = new Set([...plan.notebooks.map((b) => b.id), ...Object.keys(inventory.schedules)]);
+    const notebooks = new Map<string, { name: string; style: CSSProperties; runs: Run[] }>();
+    // Resolve palette collisions against the full set, never the filtered or reordered rows.
+    const used = new Set<number>();
+    for (const id of [...ids].sort()) {
+      let hash = 0;
+      for (const c of id) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) >>> 0;
+      let index = hash % palette.length;
+      while (used.has(index)) index = (index + 1) % palette.length;
+      used.add(index);
+      if (used.size === palette.length) used.clear();
+      const accent = `var(--colorPalette${palette[index]}BorderActive)`;
+      const cycle = Math.floor(notebooks.size / palette.length);
+      const color = cycle ? `color-mix(in srgb, ${accent} ${100 / (cycle + 1)}%, var(--ink))` : accent;
+      notebooks.set(id, {
+        name: names.get(id) ?? id,
+        style: { '--notebook-color': color } as CSSProperties,
+        runs: [],
+      });
+    }
+    for (const run of inventory.runs) notebooks.get(run.book.id)?.runs.push(run);
+    return notebooks;
+  }, [plan.notebooks, inventory]);
+}
+
+export type ScheduleNotebooks = ReturnType<typeof useScheduleNotebooks>;
+
+export function NotebookLabel({ name }: { name: string }) {
+  return (
+    <span className="notebook-label" title={name}>
+      <span className="notebook-dot" aria-hidden />
+      {name}
+    </span>
+  );
+}
 
 export function CountFilters<T extends string>({
   label,
@@ -105,7 +160,15 @@ export function RunStrip({
   );
 }
 
-export function UpcomingRuns({ rows, now }: { rows: ScheduleRow[]; now: number }) {
+export function UpcomingRuns({
+  rows,
+  now,
+  notebooks,
+}: {
+  rows: ScheduleRow[];
+  now: number;
+  notebooks?: ScheduleNotebooks;
+}) {
   const t = useWords();
   const next = upcoming(rows, now);
   if (!next.length) return null;
@@ -115,12 +178,16 @@ export function UpcomingRuns({ rows, now }: { rows: ScheduleRow[]; now: number }
         <CalendarClockColor aria-hidden /> {t('Next runs')} · UTC
       </span>
       <ol>
-        {next.map(({ date, rule }) => (
-          <li key={`${rule.notebookId}/${rule.id}/${+date}`}>
-            <time dateTime={date.toISOString()}>{utc(date.toISOString())}</time>
-            <small title={rule.name}>{rule.name}</small>
-          </li>
-        ))}
+        {next.map(({ date, rule }) => {
+          const book = rule.notebookId ? notebooks?.get(rule.notebookId) : undefined;
+          return (
+            <li key={`${rule.notebookId}/${rule.id}/${+date}`} style={book?.style}>
+              <time dateTime={date.toISOString()}>{utc(date.toISOString())}</time>
+              <small title={rule.name}>{rule.name}</small>
+              {book ? <NotebookLabel name={book.name} /> : null}
+            </li>
+          );
+        })}
       </ol>
     </div>
   );

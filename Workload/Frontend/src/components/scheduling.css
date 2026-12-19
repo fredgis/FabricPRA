@@ -459,8 +459,20 @@ html[data-theme='dark'] .run-strip .state.failed {
   gap: 4px;
   flex-wrap: nowrap;
 }
-.rule-source svg {
-  font-size: 18px;
+.calendar-view .notebook-label {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  color: var(--secondary);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.notebook-dot {
+  flex: 0 0 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--notebook-color);
 }
 .rule-repeat {
   grid-column: 2;
@@ -529,8 +541,52 @@ html[data-theme='dark'] .run-strip .state.failed {
 .calendar-view .week {
   min-width: 0;
 }
+.calendar-view .week > .view-heading {
+  padding-block: 12px;
+}
+.week-controls {
+  display: flex;
+  gap: 4px;
+}
+.calendar-view .week-viewport {
+  outline-offset: -2px;
+}
+@media (min-width: 768px) {
+  .calendar-view .calendar td {
+    height: 44px;
+  }
+  .calendar-view .calendar .event {
+    padding: 4px 6px;
+    scroll-margin-block-start: 60px;
+  }
+}
+.calendar-view .calendar thead th:nth-child(2):not([aria-current]) {
+  color: var(--secondary);
+  background: var(--paper);
+}
+.calendar-view .key.active::before {
+  border-color: var(--secondary);
+  border-inline-start-width: 3px;
+  background: var(--wash);
+}
+.calendar-view .calendar .event.active,
+.calendar-view .week .next-runs li,
+.calendar-view .schedule-list [data-status='active'] .rule-time {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--notebook-color, var(--brand)) 12%, var(--paper));
+}
+.calendar-view .calendar .event.active,
+.calendar-view .week .next-runs li {
+  border-inline-start: 3px solid var(--notebook-color, var(--brand));
+}
+.calendar-view .calendar button.event.active:hover {
+  border-color: var(--notebook-color, var(--brand));
+}
 .calendar-view .calendar .event small {
   display: block;
+}
+.calendar-view .earlier-planned {
+  font-weight: 600;
 }
 :is(.notebook-catalog, .calendar-view) .next-runs {
   display: flex;
@@ -563,6 +619,13 @@ html[data-theme='dark'] .run-strip .state.failed {
   padding-inline-start: 8px;
   min-width: 0;
 }
+.calendar-view .week .next-runs li {
+  padding: 4px 8px;
+  border-radius: var(--borderRadiusMedium);
+}
+.calendar-view .next-runs .notebook-label {
+  font-size: 12px;
+}
 :is(.notebook-catalog, .calendar-view) .next-runs small {
   display: block;
   white-space: nowrap;
@@ -572,6 +635,19 @@ html[data-theme='dark'] .run-strip .state.failed {
 }
 .notebook-catalog .book-detail .next-runs small {
   white-space: normal;
+}
+@media (forced-colors: active) {
+  .notebook-dot {
+    border: 4px solid CanvasText;
+  }
+  .calendar-view .calendar .event.active,
+  .calendar-view .week .next-runs li {
+    border-inline-start-color: CanvasText;
+  }
+  .calendar-view .calendar [aria-current='date'],
+  .calendar-view .earlier-planned {
+    text-decoration: underline;
+  }
 }
 @media (max-width: 767px) {
   .notebook-catalog .book-detail.pane {

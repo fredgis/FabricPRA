@@ -4,7 +4,13 @@ import { ArrowRepeatAllRegular, DeleteRegular } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
 import { recoveryPaths } from '../model';
 import type { CleanupReview } from '../operations';
-import { cleanupEligible, exerciseId, expiredEvidence, retryEligible } from '../recoveryEvidence';
+import {
+  cleanupEligible,
+  exerciseId,
+  expiredEvidence,
+  journalFailure,
+  retryEligible,
+} from '../recoveryEvidence';
 import type { Deployment, Run } from '../types';
 import { Feedback } from './common';
 
@@ -170,7 +176,13 @@ export function RecoveryActions({
           {t('Retry failed items')}
         </Button>
       ) : (
-        <Feedback>{t('Missing or unsupported versions require a new full backup.')}</Feedback>
+        <Feedback>
+          {receipt?.checks.some(journalFailure)
+            ? t(
+                'Keep this point for inspection. Run the updated backup notebook to create a new verified point.'
+              )
+            : t('Missing or unsupported versions require a new full backup.')}
+        </Feedback>
       )}
       {!run.book.retry &&
       plan.notebooks.some((b) => b.id === run.book.id && b.signature === run.book.signature) ? (
