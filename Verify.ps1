@@ -1,10 +1,19 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$SkipInstall, [switch]$Browser)
+param([switch]$SkipInstall, [switch]$Browser,[switch]$KeepReferencePackage)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$versions = Get-Content (Join-Path $PSScriptRoot 'build\versions.json') -Raw | ConvertFrom-Json
+foreach ($area in 'Frontend','Backend') {
+    foreach ($manifest in 'package.json','package-lock.json') {
+        if ((Get-Content (Join-Path $PSScriptRoot "Workload\$area\$manifest") -Raw | ConvertFrom-Json -AsHashtable).version -ne $versions.product) {
+            throw "$area/$manifest does not match build/versions.json."
+        }
+    }
+}
+if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF -ne "refs/tags/v$(([version]$versions.product).ToString(2))") { throw 'Tag and product version disagree.' }
 & (Join-Path $PSScriptRoot 'build\scripts\Build.ps1') -SkipInstall:$SkipInstall -Browser:$Browser
-$testId = [guid]::NewGuid()
+$testId = [guid]'00000000-0000-4000-8000-000000000001'
 $file = & (Join-Path $PSScriptRoot 'build\scripts\Package.ps1') -AppId $testId -Hostname 'pra.example.test' -OutputDirectory (Join-Path $PSScriptRoot 'build\check')
 $zip = [IO.Compression.ZipFile]::OpenRead($file)
 try {
@@ -16,5 +25,10 @@ try {
     try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
     $cloud = $manifest.WorkloadManifestConfiguration.Workload.RemoteServiceConfiguration.CloudServiceConfiguration
     if ($cloud.AADFEApp.AppId -ne $testId -or $cloud.Endpoints.ServiceEndpoint.Url -ne 'https://pra.example.test') { throw 'Deployment inputs were not applied.' }
-} finally { $zip.Dispose(); Remove-Item -LiteralPath $file }
+    if ($manifest.WorkloadManifestConfiguration.Workload.Version -ne $versions.fabric) { throw 'Unexpected package version.' }
+    if ((Get-FileHash -LiteralPath $file).Hash -ne (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]) { throw 'Package digest mismatch.' }
+} finally {
+    $zip.Dispose()
+    if (!$KeepReferencePackage) { Remove-Item -LiteralPath $file,"$file.sha256" }
+}
 & (Join-Path $PSScriptRoot 'build\scripts\Bundle.ps1')

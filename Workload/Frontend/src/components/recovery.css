@@ -1,0 +1,122 @@
+.sheet .integrity-summary {
+  padding: 12px;
+  background: var(--wash);
+  border-radius: 6px;
+}
+.sheet .integrity-summary .section-title {
+  margin: 0 0 8px;
+}
+.sheet .integrity-summary .attention svg {
+  color: currentColor;
+}
+.sheet .integrity-track {
+  height: 6px;
+  background: repeating-linear-gradient(
+    120deg,
+    var(--caution) 0 2px,
+    var(--colorStatusWarningBackground1) 2px 5px
+  );
+  border-radius: 2px;
+  overflow: hidden;
+}
+.sheet .integrity-summary .integrity-track {
+  height: 12px;
+}
+.sheet .integrity-track span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+.sheet .integrity-counts,
+.sheet .run-journal li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.sheet .integrity-counts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sheet .integrity-summary .integrity-counts {
+  margin-block-start: 8px;
+  justify-content: space-between;
+}
+.sheet .transfer-list,
+.sheet .run-journal ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.sheet .transfer-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+.sheet .transfer-list li:first-child {
+  padding-top: 0;
+}
+.sheet .transfer-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.sheet .transfer-heading svg {
+  font-size: 20px;
+}
+.sheet .transfer-location,
+.sheet .transfer-list time,
+.sheet .run-journal time,
+.sheet .integrity-proof {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.sheet .transfer-location svg {
+  vertical-align: middle;
+  color: var(--brand);
+}
+.sheet .integrity-proof summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+  width: fit-content;
+  padding-block: 4px;
+}
+.sheet .integrity-proof code {
+  display: block;
+  margin-block-start: 4px;
+}
+.sheet .run-journal ol {
+  margin-block-start: 8px;
+}
+.sheet .run-journal li {
+  border-inline-start: 2px solid var(--line);
+  padding: 4px 0 4px 12px;
+}
+.sheet .transfer-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.sheet .transfer-review li {
+  overflow-wrap: anywhere;
+}
+.sheet .transfer-review .fui-Input {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (forced-colors: active) {
+  .sheet .integrity-track {
+    border: 1px solid CanvasText;
+  }
+  .sheet .integrity-track span {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

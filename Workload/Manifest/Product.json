@@ -13,7 +13,7 @@
         "introduction": "Select a source and inspect the generated PySpark notebook.",
         "description": "Run a small backup, inspect its integrity receipt and practice an isolated restore.",
         "image": "assets/banner.png",
-        "link": "https://github.com/fredgis/FabricPRA/blob/v0.3/docs/QUICKSTART.md"
+        "link": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/docs/QUICKSTART.md"
       }
     ],
     "newSection": { "customActions": [] },
@@ -48,12 +48,12 @@
       { "mediaType": 0, "source": "assets/notebooks.png" }
     ],
     "supportLink": {
-      "documentation": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.3/docs/DEPLOYMENT.md" },
-      "certification": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.3/docs/DEPLOYMENT.md#scope" },
+      "documentation": { "url": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/docs/DEPLOYMENT.md" },
+      "certification": { "url": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/docs/DEPLOYMENT.md#scope" },
       "help": { "url": "https://github.com/fredgis/FabricPRA/issues" },
-      "privacy": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.3/docs/DEPLOYMENT.md#privacy" },
-      "terms": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.3/LICENSE" },
-      "license": { "url": "https://github.com/fredgis/FabricPRA/blob/v0.3/LICENSE" }
+      "privacy": { "url": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/docs/DEPLOYMENT.md#privacy" },
+      "terms": { "url": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/LICENSE" },
+      "license": { "url": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/LICENSE" }
     }
   }
 }

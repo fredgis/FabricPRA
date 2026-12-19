@@ -92,7 +92,14 @@ describe('source and proof boundaries', () => {
     expect([count(partial, 'verified'), count(partial, 'files')]).toEqual([47, 48]);
     expect(receiptStatus(partial.receipt!, partial.book, plan.itemId)).toBe('partial');
     const date = partial.started.slice(0, 10);
-    expect(filterRuns(runs, partial.id, 'partial', date, date)).toEqual([partial]);
+    expect(
+      filterRuns(runs, {
+        search: partial.id,
+        status: 'partial',
+        from: date,
+        until: new Date(Date.parse(date) + 86400000).toISOString(),
+      })
+    ).toEqual([partial]);
     expect(metrics([partial]).latest).toBeUndefined();
     expect(metrics(runs.filter((r) => r.status === 'running')).rate).toBeNull();
     expect(objectives(plan, runs, demoTime)).toMatchObject({ age: 7200000, elapsed: 1380000 });

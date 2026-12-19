@@ -11,6 +11,8 @@ import type {
   Status,
   Target,
 } from './types';
+import { expiredEvidence, exerciseEnd, journaledCheck, matchesTotals } from './recoveryEvidence';
+import type { ExecutionQuery } from '../../contracts';
 
 export const workloadName = 'Org.PRAZoneManager';
 export const itemName = 'PRAZoneConfig';
@@ -109,6 +111,41 @@ export function checkTarget(plan: Pick<Plan, 'workspaceId'>, target: Target) {
   }
 }
 
+export function validateGeneration(
+  book: Pick<Deployment, 'generator' | 'retry' | 'restore' | 'sources' | 'layout'>
+) {
+  const { generator, retry, restore, sources, layout } = book;
+  const resume = restore?.resume;
+  if (
+    (generator !== undefined && generator !== '0.4.0') ||
+    (retry &&
+      (!generator ||
+        layout !== 'named' ||
+        restore ||
+        !uuid.test(retry.point) ||
+        !sha.test(retry.signature) ||
+        !sha.test(retry.digest))) ||
+    (restore?.confirmedAt !== undefined &&
+      (!generator ||
+        typeof restore.confirmedAt !== 'string' ||
+        !Number.isFinite(Date.parse(restore.confirmedAt)))) ||
+    (resume &&
+      (!generator ||
+        !restore?.confirmedAt ||
+        !uuid.test(resume.exercise) ||
+        resume.exercise === restore.attempt ||
+        !Array.isArray(resume.checkpoints) ||
+        resume.checkpoints.length !== sources.length ||
+        !resume.checkpoints.every((v) => v === null || (typeof v === 'string' && sha.test(v))))) ||
+    (generator &&
+      restore &&
+      (restore.point === restore.attempt ||
+        restore.point === resume?.exercise ||
+        sources.some((s) => s.lake.id.toLowerCase() === restore.target.lake.id.toLowerCase())))
+  )
+    throw new Error('Invalid retry or isolated recovery link.');
+}
+
 export function validatePlan(plan: Plan, ctx: Context) {
   if (plan.schema !== 2 || plan.itemId !== ctx.itemId || plan.workspaceId !== ctx.workspace.id)
     throw new Error('This definition belongs to a different item or version. Rebind it before use.');
@@ -118,7 +155,11 @@ export function validatePlan(plan: Plan, ctx: Context) {
     !Array.isArray(plan.notebooks) ||
     !Array.isArray(plan.rules) ||
     !plan.destination ||
-    ![plan.rpo, plan.rto].every((n) => Number.isSafeInteger(n) && n > 0)
+    ![plan.rpo, plan.rto].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 5256000) ||
+    ![plan.maxExerciseDays, plan.evidenceRetentionDays].every(
+      (n) => n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 3650)
+    ) ||
+    (plan.objectiveOwner !== undefined && !uuid.test(plan.objectiveOwner))
   )
     throw new Error('The saved plan is invalid.');
   for (const book of plan.notebooks) {
@@ -132,12 +173,14 @@ export function validatePlan(plan: Plan, ctx: Context) {
     if (book.restore) {
       checkTarget(plan, book.restore.target);
       if (
+        (book.generator && !book.restore.confirmedAt) ||
         ![book.restore.point, book.restore.attempt].every((id) => uuid.test(id)) ||
         !sha.test(book.restore.digest)
       )
         throw new Error('Invalid recovery link.');
     }
     validateSelection(book);
+    validateGeneration(book);
   }
   if (plan.sources.length) validateSources(plan.sources);
   const { account, container, prefix } = plan.destination;
@@ -164,7 +207,7 @@ export function validatePlan(plan: Plan, ctx: Context) {
       typeof rule.enabled !== 'boolean' ||
       !!rule.remoteId !== !!rule.notebookId ||
       (rule.remoteId && !uuid.test(rule.remoteId)) ||
-      (rule.notebookId && !plan.notebooks.some((b) => !b.restore && b.id === rule.notebookId))
+      (rule.notebookId && !plan.notebooks.some((b) => !b.restore && !b.retry && b.id === rule.notebookId))
     )
       throw new Error('Invalid schedule link.');
   }
@@ -202,25 +245,31 @@ export function backupPaths({ sources, layout }: Pick<Deployment, 'sources' | 'l
 export async function deployment(
   plan: Plan,
   restore?: Deployment['restore'],
-  layout: BackupLayout = 'named'
+  sourceLayout?: BackupLayout,
+  { generator, retry }: Pick<Deployment, 'generator' | 'retry'> = sourceLayout ? {} : { generator: '0.4.0' }
 ): Promise<Deployment> {
+  const layout = sourceLayout ?? 'named';
   const selection = {
     sources: [...plan.sources].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1)),
     destination: normalize(plan.destination),
   };
   validateSelection(selection);
   if (restore) checkTarget(plan, restore.target);
+  validateGeneration({ ...selection, layout, generator, retry, restore });
   // Generator versions are independent of the site version: never re-sign a deployed notebook.
-  const identity =
-    layout === 'named'
+  const identity = generator
+    ? [generator, definitionKey(plan), restore, layout, backupPaths({ ...selection, layout }), retry]
+    : layout === 'named'
       ? ['0.3.0', definitionKey(plan), restore, backupPaths({ ...selection, layout })]
       : ['0.2.0', definitionKey(plan), restore];
   const signature = await digest(JSON.stringify(identity));
   return {
     ...selection,
     ...(layout === 'named' ? { layout } : {}),
+    ...(generator ? { generator } : {}),
+    ...(retry ? { retry } : {}),
     id: '',
-    name: `PRA_${restore ? 'Test_' : ''}${signature.slice(0, 16)}`,
+    name: `PRA_${restore ? 'Test_' : retry ? 'Retry_' : ''}${signature.slice(0, 16)}`,
     signature,
     workspaceId: restore?.target.workspace.id ?? plan.workspaceId,
     restore,
@@ -252,8 +301,11 @@ export function receiptStatus(r: Receipt, book: Deployment, itemId: string): Sta
     r.signature !== book.signature ||
     r.plan !== itemId ||
     !Number.isFinite(Date.parse(r.asOf)) ||
+    (r.expiresAt !== undefined &&
+      (typeof r.expiresAt !== 'string' || !Number.isFinite(Date.parse(r.expiresAt)))) ||
     r.operation !== (book.restore ? 'test' : 'backup') ||
     (book.restore && r.point !== book.restore.attempt) ||
+    (book.generator && book.restore && (!r.confirmedAt || r.confirmedAt !== book.restore.confirmedAt)) ||
     !Array.isArray(r.checks) ||
     r.checks.length !== book.sources.length ||
     !r.checks.length
@@ -268,6 +320,8 @@ export function receiptStatus(r: Receipt, book: Deployment, itemId: string): Sta
       typeof c.ok !== 'boolean' ||
       ![c.files, c.verified, c.bytes].every((n) => Number.isSafeInteger(n) && n >= 0) ||
       c.verified > c.files ||
+      (book.generator && !journaledCheck(c, book.sources[idx].kind)) ||
+      (c.ok && (c.errors || c.omitted)) ||
       (c.ok &&
         (!c.files ||
           c.files !== c.verified ||
@@ -278,13 +332,18 @@ export function receiptStatus(r: Receipt, book: Deployment, itemId: string): Sta
       return 'unverified';
   }
 
+  if ((book.generator || r.totals) && !matchesTotals(r)) return 'unverified';
   if (r.checks.every((c) => c.ok)) return 'verified';
   return r.checks.some((c) => c.verified > 0) ? 'partial' : 'failed';
 }
 
 /** Match Python's sort_keys=True, ensure_ascii=True encoding of the manifest. */
 export async function receiptHash(receipt: Omit<Receipt, 'hash'>) {
-  const canonical = JSON.stringify(receipt, (_, value) =>
+  return canonicalHash(receipt);
+}
+
+export async function canonicalHash(input: unknown) {
+  const canonical = JSON.stringify(input, (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(
           Object.keys(value)
@@ -296,8 +355,16 @@ export async function receiptHash(receipt: Omit<Receipt, 'hash'>) {
   return digest(canonical);
 }
 
-export const count = (r: Run, what: 'verified' | 'files' | 'bytes') =>
-  r.receipt?.checks.reduce((total, c) => total + c[what], 0);
+export function count(r: Run, what: 'verified' | 'files' | 'bytes' | 'omitted' | 'errors') {
+  if (!r.receipt) return;
+  let total = 0;
+  for (const check of r.receipt.checks) {
+    const value = check[what];
+    if (value === undefined || !Number.isSafeInteger(value + total)) return;
+    total += value;
+  }
+  return total;
+}
 /** A finished job releases the execution lock even if its backup is unverified. */
 export function reconcilePending(plan: Plan, runs: Run[]): Plan {
   const request = plan.pending;
@@ -314,14 +381,14 @@ export function reconcilePending(plan: Plan, runs: Run[]): Plan {
   return { ...plan, pending: undefined };
 }
 
-export function metrics(runs: Run[]) {
+export function metrics(runs: Run[], now = Date.now()) {
   const copies = runs.filter((r) => !r.book.restore);
   const finished = copies.filter((r) => ['verified', 'partial', 'failed'].includes(r.status));
   const successes = finished
     .filter((r) => r.status === 'verified' && r.receipt)
     .sort((a, b) => Date.parse(b.receipt!.asOf) - Date.parse(a.receipt!.asOf));
   return {
-    latest: successes[0],
+    latest: successes.filter((run) => !expiredEvidence(run, now))[0],
     finished: finished.length,
     successful: successes.length,
     rate: finished.length ? Math.round((1000 * successes.length) / finished.length) / 10 : null,
@@ -335,18 +402,24 @@ export const duration = (run: Run) =>
   run.ended ? Math.max(0, Date.parse(run.ended) - Date.parse(run.started)) : undefined;
 export const utc = (v: string) => new Date(v).toISOString().slice(0, 16).replace('T', ' ');
 
-export function filterRuns(runs: Run[], q: string, status: string, start: string, end: string) {
-  const since = start ? Date.parse(`${start}T00:00:00Z`) : -Infinity;
-  const until = end ? Date.parse(`${end}T00:00:00Z`) + 86400000 : Infinity;
-  const search = q.trim().toLowerCase();
+export function filterRuns(runs: Run[], query: ExecutionQuery, names?: ReadonlyMap<string, string>) {
+  const since = query.from ? Date.parse(query.from) : -Infinity;
+  const until = query.until ? Date.parse(query.until) : Infinity;
+  const search = query.search?.trim().toLowerCase();
   return runs.filter(
     (r) =>
-      (!status || status === r.status) &&
+      (!query.workspaceId || query.workspaceId === r.book.workspaceId) &&
+      (!query.notebookId || query.notebookId === r.book.id) &&
+      (!query.status || query.status === r.status) &&
       Date.parse(r.started) >= since &&
       Date.parse(r.started) < until &&
-      [r.book.name, r.book.id, r.id, ...r.book.sources.map((s) => `${s.lake.name}/${s.path}`)].some((v) =>
-        v.toLowerCase().includes(search)
-      )
+      (!search ||
+        r.id.toLowerCase() === search ||
+        r.book.id.toLowerCase() === search ||
+        r.receipt?.point.toLowerCase() === search ||
+        r.book.name.toLowerCase().includes(search) ||
+        names?.get(r.book.id)?.includes(search) ||
+        r.book.sources.some((s) => `${s.lake.name}/${s.path}`.toLowerCase().includes(search)))
   );
 }
 
@@ -357,7 +430,7 @@ export function objectives(plan: Plan, runs: Run[], now: number) {
       !r.book.restore &&
       definitionKey({ ...plan, sources: r.book.sources, destination: r.book.destination }) === current
   );
-  const { latest } = metrics(copies);
+  const { latest } = metrics(copies, now);
   const age = latest?.receipt ? now - Date.parse(latest.receipt.asOf) : undefined;
   const exercise = latest?.receipt
     ? runs
@@ -367,10 +440,17 @@ export function objectives(plan: Plan, runs: Run[], now: number) {
             r.receipt &&
             r.book.restore?.point === latest.receipt?.point &&
             r.book.restore?.digest === latest.receipt?.hash &&
-            r.ended
+            r.ended &&
+            !expiredEvidence(r, now)
         )
         .sort((a, b) => Date.parse(b.ended!) - Date.parse(a.ended!))[0]
     : undefined;
-  const elapsed = exercise ? duration(exercise) : undefined;
-  return { latest, exercise, age: age !== undefined && age >= 0 ? age : undefined, elapsed };
+  const end = exercise?.ended ? Date.parse(exerciseEnd(exercise)!) : undefined;
+  const stale = end !== undefined && now - end > (plan.maxExerciseDays ?? 30) * 86400000;
+  const start = exercise ? Date.parse(exercise.book.restore?.confirmedAt ?? exercise.started) : undefined;
+  const elapsed =
+    !stale && start !== undefined && end !== undefined && end >= start && end <= now
+      ? end - start
+      : undefined;
+  return { latest, exercise, age: age !== undefined && age >= 0 ? age : undefined, elapsed, stale };
 }

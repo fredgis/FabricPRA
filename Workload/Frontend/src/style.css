@@ -22,7 +22,7 @@ body {
 }
 html[data-theme='dark'] {
   color-scheme: dark;
-  background: #1f1f1f;
+  background: var(--colorNeutralBackground1);
 }
 button,
 input,
@@ -53,23 +53,22 @@ svg {
   --secondary: var(--colorNeutralForeground2);
   --brand: var(--colorBrandForeground1);
   --soft: var(--colorBrandBackground2);
-  --good: #116b41;
-  --caution: #8b4a00;
-  --bad: #b42318;
-  --info: #185c97;
+  --good: var(--colorStatusSuccessForeground1);
+  --caution: var(--colorStatusWarningForeground2);
+  --bad: var(--colorStatusDangerForeground1);
+  --info: var(--colorPaletteBlueForeground2);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-[data-theme='dark'] :is(.surface, .sheet) {
-  --good: #8be6b8;
-  --caution: #ffcb84;
-  --bad: #ffaeac;
-  --info: #95caff;
-}
-.surface {
+/* Fluent copies the provider class onto each portal. Only the editor paints the canvas. */
+.surface:not([data-portal-node]) {
   min-height: 100dvh;
 }
+.surface[data-portal-node] {
+  background: transparent;
+}
 .workbench {
+  isolation: isolate;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -94,7 +93,7 @@ h2 {
 h2 {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
 h2 svg {
   font-size: 22px;
@@ -161,20 +160,43 @@ small,
   flex-wrap: wrap;
 }
 .ribbon {
-  min-height: 46px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  min-height: 44px;
   background: var(--wash);
-  padding: 6px 16px;
+  padding: 4px 16px;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
 .ribbon .actions,
 .preferences {
-  gap: 2px;
+  gap: 4px;
+  min-width: 0;
+}
+.workbench .ribbon .fui-Button,
+.workbench .ribbon fabric-button {
+  min-height: 32px;
+  height: 32px;
+  white-space: nowrap;
+}
+.ribbon [slot='start'] {
+  font-size: 18px;
+}
+.ribbon [role='tablist'] {
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid var(--line);
+}
+.ribbon [role='tab'] {
+  padding: 4px 8px;
+  font-size: var(--fontSizeBase300);
 }
 .ribbon .identity {
   border-inline-end: 1px solid var(--line);
   padding-inline-end: 16px;
   min-width: 0;
+  max-width: 30%;
 }
 .preferences {
   margin-left: auto;
@@ -344,7 +366,7 @@ details summary {
   font-size: 19px;
 }
 .source-icon.folder {
-  color: #b9780b;
+  color: var(--colorPaletteMarigoldForeground1);
 }
 .pane-note {
   padding: 14px 18px;
@@ -354,44 +376,6 @@ details summary {
   overflow: auto;
   padding: 0 20px 12px;
   flex: 1;
-}
-.flow {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 1fr 0.6fr 1fr 0.6fr 1fr;
-  background: var(--wash);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  gap: 5px;
-  padding: 12px;
-}
-.flow div {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.flow svg {
-  font-size: 32px;
-}
-.flow > span {
-  display: block;
-  height: 1px;
-  border-bottom: 1.5px dashed var(--brand);
-  position: relative;
-  top: -10px;
-}
-.flow > span::after {
-  position: absolute;
-  right: 0;
-  top: -3px;
-  width: 6px;
-  height: 6px;
-  content: '';
-  border-block-start: 1.5px solid var(--brand);
-  border-inline-end: 1.5px solid var(--brand);
-  transform: rotate(45deg);
 }
 .sources-title {
   margin: 14px 0 6px;
@@ -620,35 +604,95 @@ details summary {
 .unverified {
   color: var(--secondary);
 }
+body:has(.workbench[inert]) {
+  overflow: hidden;
+}
+.fui-DialogSurface__backdrop.panel-scrim,
+.fui-DialogSurface__backdrop:has(+ .sheet) {
+  background: color-mix(in srgb, var(--colorBackgroundOverlay) 44%, transparent);
+  backdrop-filter: blur(2.5px);
+  touch-action: none;
+}
+.panel-scrim.covered {
+  visibility: hidden;
+}
 .sheet.fui-DialogSurface {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 40px);
   color: var(--ink);
   background: var(--paper);
+  box-shadow: var(--shadow28);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+.sheet .fui-DialogBody {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 92px);
+}
+.sheet .fui-DialogTitle {
+  font-size: var(--fontSizeBase500);
+  overflow-wrap: anywhere;
 }
 .sheet .fui-DialogContent {
   display: flex;
   flex-direction: column;
-  gap: 15px;
-  padding-block: 6px;
+  min-width: 0;
+  gap: 16px;
+  padding-block: 8px;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }
 .sheet .fui-DialogContent > * {
   flex-shrink: 0;
+  min-width: 0;
 }
 .sheet .fui-DialogActions {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
   flex-wrap: wrap;
 }
 .sheet.side-sheet {
-  width: min(540px, 100vw);
+  width: min(560px, calc(100vw - 12px * var(--depth, 0)));
   height: 100dvh;
   max-height: 100dvh;
   margin: 0 0 0 auto;
   border-radius: 0;
+  border-inline-start: 1px solid var(--line);
+  translate: calc(-1 * var(--behind, 0) * clamp(12px, 8vw, 112px)) 0;
 }
 .side-sheet .fui-DialogBody {
   height: 100%;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: 100%;
+}
+@media (max-height: 359px) {
+  .sheet .fui-DialogBody {
+    height: auto;
+    max-height: none;
+    grid-template-rows: auto auto auto;
+  }
+  .sheet .fui-DialogContent {
+    overflow: visible;
+  }
+  .ribbon {
+    position: static;
+  }
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .fui-DialogSurface__backdrop.panel-scrim,
+  .fui-DialogSurface__backdrop:has(+ .sheet) {
+    backdrop-filter: none;
+    background: var(--colorBackgroundOverlay);
+  }
+}
+@media (forced-colors: active) {
+  .sheet.fui-DialogSurface {
+    border: 2px solid CanvasText;
+  }
+  :focus-visible {
+    outline-color: Highlight;
+  }
 }
 .view-heading {
   padding: 18px 24px;
@@ -966,47 +1010,6 @@ table {
 .jobs tbody tr:focus-within {
   background: var(--wash);
 }
-.executions {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 0 24px 16px;
-  border-block: 1px solid var(--line);
-  padding-block: 15px;
-}
-.metrics > div {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-inline: 26px;
-  border-inline-start: 1px solid var(--line);
-}
-.metrics > div:first-child {
-  padding-inline-start: 0;
-  border: 0;
-}
-.metrics svg {
-  font-size: 32px;
-}
-.metrics dd {
-  font-size: 26px;
-  line-height: 32px;
-  font-weight: 600;
-}
-.metrics small {
-  margin-left: 5px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-.points {
-  display: flex;
-  gap: 12px;
-  margin-inline: 24px;
-}
 .point {
   display: flex;
   align-items: center;
@@ -1032,61 +1035,6 @@ table {
 .point > .fui-Button {
   margin-inline-start: auto;
   white-space: nowrap;
-}
-.toolbar {
-  padding: 18px 24px;
-  gap: 12px;
-}
-.toolbar > .fui-Input {
-  width: 260px;
-}
-.toolbar .fui-Field {
-  grid-template-columns: auto 1fr;
-  align-items: center;
-}
-.toolbar .fui-Label {
-  padding: 0 6px 0 0;
-}
-.toolbar > .muted {
-  margin-left: auto;
-}
-.executions > .problem {
-  padding: 0 24px 10px;
-}
-.table-scroll {
-  overflow: auto;
-  padding-inline: 24px;
-}
-.jobs {
-  font-size: 13px;
-  white-space: nowrap;
-}
-.jobs th {
-  background: var(--wash);
-  color: var(--secondary);
-}
-.jobs td,
-.jobs th {
-  padding: 12px 14px;
-  border-block-end: 1px solid var(--line);
-}
-.jobs .book-name {
-  max-width: 234px;
-}
-.duration {
-  min-width: 62px;
-  position: relative;
-}
-.duration i {
-  display: block;
-  height: 3px;
-  position: absolute;
-  bottom: -4px;
-  background: var(--colorCompoundBrandBackground);
-  border-radius: 1px;
-}
-.executions .pane-note {
-  border: 0;
 }
 .facts {
   display: grid;
@@ -1165,15 +1113,6 @@ table {
   background: var(--ink);
 }
 @media (max-height: 800px) and (min-width: 1001px) {
-  .flow {
-    padding: 7px;
-  }
-  .flow div {
-    gap: 1px;
-  }
-  .flow svg {
-    font-size: 25px;
-  }
   .sources li {
     min-height: 27px;
   }
@@ -1196,14 +1135,6 @@ table {
   }
 }
 @media (max-width: 1200px) {
-  .metrics > div {
-    padding-inline: 14px;
-    gap: 10px;
-  }
-  .metrics small {
-    display: block;
-    margin-left: 0;
-  }
   .builder-body,
   .builder-foot,
   .pane-heading {
@@ -1266,24 +1197,13 @@ table {
   .ribbon .identity {
     border: none;
     padding: 0;
+    max-width: 48%;
   }
   .ribbon {
     padding: 6px 12px;
   }
   .context-hint {
     display: none;
-  }
-  .points {
-    flex-direction: column;
-  }
-  .toolbar {
-    gap: 8px;
-  }
-  .metrics > div {
-    padding-inline: 8px;
-  }
-  .metrics svg {
-    font-size: 24px;
   }
 }
 @media (max-width: 767px) {
@@ -1382,24 +1302,6 @@ table {
     font-size: 18px;
     max-width: 100%;
   }
-  .points,
-  .metrics {
-    margin-inline: 12px;
-  }
-  .metrics {
-    grid-template-columns: 1fr 1fr;
-    gap: 14px 0;
-  }
-  .metrics > div:nth-child(odd) {
-    border: none;
-    padding: 0;
-  }
-  .metrics dd {
-    font-size: 21px;
-  }
-  .metrics small {
-    white-space: normal;
-  }
   .point {
     flex-wrap: wrap;
   }
@@ -1412,19 +1314,6 @@ table {
   }
   .point .text-button {
     text-align: left;
-  }
-  .toolbar {
-    padding-inline: 12px;
-  }
-  .toolbar > .fui-Field {
-    min-width: 0;
-    max-width: 100%;
-  }
-  .toolbar > .fui-Input {
-    width: 100%;
-  }
-  .table-scroll {
-    padding-inline: 12px;
   }
   .jobs,
   .jobs tbody {
@@ -1532,21 +1421,13 @@ table {
   }
   .ribbon .identity {
     width: 100%;
-  }
-  .ribbon .preferences {
-    order: 4;
+    max-width: none;
   }
   .fields {
     grid-template-columns: 1fr;
   }
   .builder-foot .actions {
     gap: 5px;
-  }
-  .metrics > div {
-    gap: 6px;
-  }
-  .metrics svg {
-    font-size: 20px;
   }
   .nav [role='tab'] {
     font-size: 11px;

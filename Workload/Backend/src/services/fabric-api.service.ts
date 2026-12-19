@@ -1,4 +1,4 @@
-import { ClientSecretCredential } from '@azure/identity';
+import { ClientSecretCredential, DefaultAzureCredential } from '@azure/identity';
 import { RecurrenceConfig, FabricNotebookItem, FabricSchedule } from '../types';
 import { logger } from './logger';
 
@@ -11,6 +11,7 @@ export class FabricApiError extends Error {
   constructor(
     message: string,
     public readonly statusCode: number,
+    public readonly retryAfterMs?: number
   ) {
     super(message);
     this.name = 'FabricApiError';
@@ -71,6 +72,8 @@ export interface FabricJobInstance {
   status: string;
   startTimeUtc?: string;
   endTimeUtc?: string;
+  exitValue?: string;
+  properties?: { exitValue?: string };
   failureReason?: { errorCode?: string; message?: string } | null;
 }
 
@@ -83,16 +86,20 @@ interface FabricJobInstancesResponse {
 // ── Service ──────────────────────────────────────────────────────────────────
 
 export class FabricApiService {
-  private credential: ClientSecretCredential;
+  private credential: ClientSecretCredential | DefaultAzureCredential;
 
   constructor() {
+    if (process.env.FABRIC_IDENTITY === 'entra') {
+      this.credential = new DefaultAzureCredential();
+      return;
+    }
     const tenantId = process.env.FABRIC_TENANT_ID;
     const clientId = process.env.FABRIC_CLIENT_ID;
     const clientSecret = process.env.FABRIC_CLIENT_SECRET;
 
     if (!tenantId || !clientId || !clientSecret) {
       throw new Error(
-        'FABRIC_TENANT_ID, FABRIC_CLIENT_ID, and FABRIC_CLIENT_SECRET environment variables are required',
+        'FABRIC_TENANT_ID, FABRIC_CLIENT_ID, and FABRIC_CLIENT_SECRET environment variables are required'
       );
     }
 
@@ -110,13 +117,18 @@ export class FabricApiService {
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const token = await this.getAccessToken();
-    const url = `${FABRIC_API_BASE_URL}${path}`;
+    const url = new URL(`${FABRIC_API_BASE_URL}${path}`);
+    if (url.origin !== 'https://api.fabric.microsoft.com' || !url.pathname.startsWith('/v1/'))
+      throw new Error('Unexpected Fabric API origin');
 
     const response = await fetch(url, {
       method,
+      redirect: 'error',
+      signal: AbortSignal.timeout(45000),
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        'x-ms-fabric-skill': 'search-consumption-cli',
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -127,16 +139,13 @@ export class FabricApiService {
         throw new FabricApiError(
           `Fabric API rate limit exceeded. Retry after ${retryAfter}s`,
           429,
+          Math.max(1, Number(retryAfter) || 60) * 1000
         );
       }
       if (response.status === 404) {
         throw new FabricApiError('Fabric resource not found (item may have been deleted)', 404);
       }
-      const errorBody = await response.text().catch(() => '');
-      throw new FabricApiError(
-        `Fabric API error ${response.status}: ${errorBody}`,
-        response.status,
-      );
+      throw new FabricApiError(`Fabric API error ${response.status}`, response.status);
     }
 
     // 204 No Content — no body to parse
@@ -153,10 +162,7 @@ export class FabricApiService {
    * Maps a frontend RecurrenceConfig (cron / daily / weekly) to the Fabric
    * REST API schedule configuration payload.
    */
-  mapRecurrenceToFabric(
-    recurrence: RecurrenceConfig,
-    enabled = true,
-  ): FabricSchedulePayload {
+  mapRecurrenceToFabric(recurrence: RecurrenceConfig, enabled = true): FabricSchedulePayload {
     const localTimeZoneId = recurrence.localTimeZoneId ?? 'UTC';
     const startDateTime = recurrence.startDateTime ?? new Date().toISOString().slice(0, 19);
     const endDateTime = recurrence.endDateTime;
@@ -231,7 +237,7 @@ export class FabricApiService {
     workspaceId: string,
     itemId: string,
     recurrence: RecurrenceConfig,
-    enabled = true,
+    enabled = true
   ): Promise<string> {
     const payload = this.mapRecurrenceToFabric(recurrence, enabled);
     const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules`;
@@ -249,16 +255,13 @@ export class FabricApiService {
     itemId: string,
     fabricScheduleId: string,
     recurrence?: Partial<RecurrenceConfig>,
-    enabled?: boolean,
+    enabled?: boolean
   ): Promise<void> {
     const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules/${fabricScheduleId}`;
     const payload: Partial<FabricSchedulePayload> = {};
 
     if (recurrence && Object.keys(recurrence).length > 0) {
-      const full = this.mapRecurrenceToFabric(
-        recurrence as RecurrenceConfig,
-        enabled ?? true,
-      );
+      const full = this.mapRecurrenceToFabric(recurrence as RecurrenceConfig, enabled ?? true);
       payload.configuration = full.configuration;
     }
     if (enabled !== undefined) {
@@ -273,11 +276,7 @@ export class FabricApiService {
   /**
    * Deletes a Fabric schedule.
    */
-  async deleteSchedule(
-    workspaceId: string,
-    itemId: string,
-    fabricScheduleId: string,
-  ): Promise<void> {
+  async deleteSchedule(workspaceId: string, itemId: string, fabricScheduleId: string): Promise<void> {
     const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/RunNotebook/schedules/${fabricScheduleId}`;
     await this.request<void>('DELETE', path);
     logger.info(`Fabric schedule ${fabricScheduleId} deleted`);
@@ -299,25 +298,57 @@ export class FabricApiService {
    * Lists job instances for a Fabric notebook item.
    * Used by SyncService to reconcile execution statuses.
    */
-  async listJobInstances(workspaceId: string, itemId: string): Promise<FabricJobInstance[]> {
+  async listJobInstances(
+    workspaceId: string,
+    itemId: string,
+    onPage?: (items: FabricJobInstance[], next?: string) => Promise<void>,
+    cursor?: string
+  ): Promise<FabricJobInstance[]> {
     const path = `/workspaces/${workspaceId}/items/${itemId}/jobs/instances`;
-    logger.info(`Listing job instances for item ${itemId} in workspace ${workspaceId}`);
-    const result = await this.request<FabricJobInstancesResponse>('GET', path);
-    return result.value ?? [];
+    const all: FabricJobInstance[] = [];
+    const seen = new Set<string>();
+    do {
+      if (cursor && seen.has(cursor)) throw new FabricApiError('Repeated job continuation', 502);
+      if (cursor) seen.add(cursor);
+      const result = await this.request<FabricJobInstancesResponse>(
+        'GET',
+        path + (cursor ? '?continuationToken=' + encodeURIComponent(cursor) : '')
+      );
+      if (!Array.isArray(result.value)) throw new FabricApiError('Missing job list', 502);
+      cursor = result.continuationToken ?? undefined;
+      if (onPage) await onPage(result.value, cursor);
+      else all.push(...result.value);
+    } while (cursor);
+    return all;
+  }
+
+  async jobDetail(workspaceId: string, itemId: string, instance: string) {
+    return this.request<FabricJobInstance>(
+      'GET',
+      `/workspaces/${workspaceId}/notebooks/${itemId}/jobs/execute/instances/${encodeURIComponent(instance)}?beta=true`
+    );
   }
 
   /**
    * Lists items of a given type in a Fabric workspace.
    * Defaults to type='Notebook'.
    */
-  async listWorkspaceItems(
-    workspaceId: string,
-    type = 'Notebook',
-  ): Promise<FabricNotebookItem[]> {
-    const path = `/workspaces/${workspaceId}/items?type=${encodeURIComponent(type)}`;
-    logger.info(`Listing workspace items of type ${type} in workspace ${workspaceId}`);
-    const result = await this.request<{ value: FabricNotebookItem[] }>('GET', path);
-    return result.value ?? [];
+  async listWorkspaceItems(workspaceId: string, type = 'Notebook'): Promise<FabricNotebookItem[]> {
+    const path = `/workspaces/${workspaceId}/items?type=${encodeURIComponent(type)}&recursive=true`;
+    const all: FabricNotebookItem[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      if (cursor && seen.has(cursor)) throw new FabricApiError('Repeated item continuation', 502);
+      if (cursor) seen.add(cursor);
+      const page: { value: FabricNotebookItem[]; continuationToken?: string } = await this.request(
+        'GET',
+        path + (cursor ? '&continuationToken=' + encodeURIComponent(cursor) : '')
+      );
+      all.push(...page.value);
+      cursor = page.continuationToken;
+    } while (cursor);
+    return all;
   }
 
   /**

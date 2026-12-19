@@ -1,0 +1,268 @@
+.notebook-catalog,
+.calendar-view {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+:is(.notebook-catalog, .calendar-view) .master > * {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (min-width: 1001px) {
+  .notebook-catalog .master .catalog-results,
+  .calendar-view .master .schedule-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+}
+:is(.notebook-catalog, .calendar-view) .master > .view-heading {
+  padding: 16px 16px 8px;
+}
+:is(.notebook-catalog, .calendar-view) .master .tree-search {
+  padding: 0 16px 12px;
+  gap: 8px;
+}
+:is(.notebook-catalog, .calendar-view) .master-list > li {
+  padding: 12px 16px;
+}
+:is(.notebook-catalog, .calendar-view) .rule-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+:is(.notebook-catalog, .calendar-view) .rule-status svg {
+  font-size: 16px;
+}
+:is(.notebook-catalog, .calendar-view) .rule-source time {
+  display: block;
+  color: var(--ink);
+}
+:is(.notebook-catalog, .calendar-view) .rule-source:empty {
+  display: none;
+}
+.notebook-catalog .catalog-pages,
+.notebook-catalog .notebook-heading,
+.notebook-catalog .notebook-next,
+.notebook-catalog .notebook-recent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.notebook-catalog .catalog-pages {
+  padding: 0 16px 8px;
+  justify-content: end;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.notebook-catalog .notebook-heading {
+  flex-wrap: nowrap;
+  align-items: start;
+}
+.notebook-catalog .catalog-results > h3 {
+  padding: 12px 16px;
+  color: var(--secondary);
+}
+.notebook-catalog .catalog-results .item-button {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  font-weight: 600;
+  grid-template-columns: minmax(0, 1fr);
+  width: auto;
+  min-width: 0;
+  flex: 1;
+}
+.notebook-catalog .catalog-results .item-button:hover .book-name {
+  text-decoration: underline;
+}
+.notebook-catalog .catalog-results small {
+  display: block;
+  margin: 0;
+  font-weight: 400;
+}
+.notebook-catalog .catalog-results .current {
+  background: var(--soft);
+  border-inline-start: 3px solid var(--colorCompoundBrandStroke);
+  padding-inline-start: 13px;
+}
+.notebook-catalog .notebook-next,
+.notebook-catalog .notebook-recent {
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.notebook-catalog .notebook-next:empty {
+  display: none;
+}
+.notebook-catalog .notebook-expansion {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.notebook-catalog .book-detail.pane {
+  padding-inline: 20px;
+  gap: 16px;
+}
+.notebook-catalog .book-detail > * {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.notebook-catalog .book-detail .view-heading {
+  padding-top: 16px;
+}
+.notebook-catalog .book-detail .view-heading h2 {
+  min-width: 0;
+  max-width: 100%;
+}
+.notebook-catalog .book-detail .book-name span {
+  white-space: normal;
+}
+.notebook-catalog .book-facts {
+  padding: 12px 16px;
+  gap: 12px 24px;
+}
+.notebook-catalog .book-detail .schedule-list > li {
+  padding: 8px 4px;
+}
+.notebook-catalog .book-detail .history button {
+  padding: 12px 4px;
+}
+.notebook-catalog .book-detail .history button:disabled {
+  color: var(--secondary);
+}
+.trigger-target {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--colorCompoundBrandStroke);
+  overflow-wrap: anywhere;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip {
+  display: flex;
+  list-style: none;
+  padding: 0;
+  overflow-x: auto;
+  max-width: 100%;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip > li {
+  position: relative;
+  flex: 0 0 44px;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip > li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  inset-inline-start: calc(50% + 10px);
+  width: calc(100% - 20px);
+  height: 1px;
+  background: var(--colorNeutralStroke1);
+  pointer-events: none;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip :is(button, li > span) {
+  display: grid;
+  width: 100%;
+  grid-template-rows: 20px 16px;
+  justify-items: center;
+  align-items: center;
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  outline-offset: -2px;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip .state {
+  font-size: 0;
+  gap: 0;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip time {
+  color: var(--secondary);
+  font-size: 12px;
+}
+:is(.notebook-catalog, .calendar-view) .run-strip button:hover {
+  background: var(--colorNeutralBackground1Hover);
+}
+.notebook-catalog .book-detail .run-strip {
+  margin-bottom: 8px;
+}
+.notebook-catalog .book-detail .run-strip > li {
+  flex: 1 0 56px;
+  max-width: 100px;
+}
+.calendar-view .schedule-history {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block-start: 4px;
+}
+.calendar-view .schedule-history > small {
+  flex: 1 0 100px;
+}
+.calendar-view .week {
+  min-width: 0;
+}
+.calendar-view .calendar .event small {
+  display: block;
+}
+:is(.notebook-catalog, .calendar-view) .next-runs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+.calendar-view .week .next-runs {
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--line);
+}
+:is(.notebook-catalog, .calendar-view) .next-runs svg {
+  font-size: 20px;
+}
+:is(.notebook-catalog, .calendar-view) .next-runs ol {
+  flex: 1 1 420px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+:is(.notebook-catalog, .calendar-view) .next-runs li {
+  border-inline-start: 2px solid var(--colorCompoundBrandStroke);
+  padding-inline-start: 8px;
+  min-width: 0;
+}
+:is(.notebook-catalog, .calendar-view) .next-runs small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+@media (max-width: 767px) {
+  .notebook-catalog .book-detail.pane {
+    padding-inline: 12px;
+  }
+  .calendar-view .week .next-runs {
+    padding-inline: 12px;
+  }
+  :is(.notebook-catalog, .calendar-view) .master-list > li {
+    padding-inline: 12px;
+  }
+  .notebook-catalog .catalog-results {
+    overflow: auto;
+    max-height: 320px;
+  }
+  .notebook-catalog .catalog-results .books {
+    max-height: none;
+    overflow: visible;
+  }
+  .notebook-catalog .catalog-results .current {
+    padding-inline-start: 9px;
+  }
+}

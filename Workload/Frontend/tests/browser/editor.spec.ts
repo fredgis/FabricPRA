@@ -262,9 +262,20 @@ test('capture the built editor', async ({ page }) => {
   await expect(button(page, 'Review copy')).toBeVisible();
   await capture('executions');
   await button(page, 'Recovery objectives').click();
-  await expect(button(page, 'Refresh RPO/RTO')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Refresh RPO/RTO' })).toBeVisible();
   await capture('objectives');
+  await button(page, 'View copy').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Test restore' }).click();
+  await expect(page.locator('.sheet[inert]')).toHaveCount(2);
+  await capture('overlays');
   await page.keyboard.press('Escape');
+  await expect(
+    page.getByRole('dialog', { name: 'Execution details' }).getByRole('button', { name: 'Test restore' })
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'View copy')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await button(page, 'Review copy').click();
   await expect(page.getByRole('dialog')).toContainText('47/48');
   await capture('details');

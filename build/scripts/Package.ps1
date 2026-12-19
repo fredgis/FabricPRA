@@ -10,6 +10,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $manifest = Join-Path $root 'Workload\Manifest'
+$versions = Get-Content (Join-Path $root 'build\versions.json') -Raw | ConvertFrom-Json
 $name = 'Org.PRAZoneManager'
 $type = 'PRAZoneConfig'
 if ($AppId -eq [guid]::Empty) { throw 'Enter the application (client) ID, not a placeholder.' }
@@ -20,12 +21,15 @@ if ($Hostname -notmatch '^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63
 $workloadXml = Get-Content (Join-Path $manifest 'WorkloadManifest.xml') -Raw
 [xml]$workload = $workloadXml
 $w = $workload.WorkloadManifestConfiguration.Workload
-if (!$Version) { $Version = $w.Version }
+if ($w.Version -ne $versions.fabric -or $workload.WorkloadManifestConfiguration.SchemaVersion -ne $versions.manifestSchema) { throw 'Workload version and build/versions.json disagree.' }
+if (!$Version) { $Version = $versions.fabric }
+if ([version]$Version -lt [version]$versions.fabric) { throw 'Fabric package downgrade refused.' }
 $w.Version = $Version
 $cloud = $w.RemoteServiceConfiguration.CloudServiceConfiguration
 $cloud.AADFEApp.AppId = $AppId.ToString()
 $cloud.Endpoints.ServiceEndpoint.Url = "https://$($Hostname.ToLowerInvariant())"
-$json = Get-Content (Join-Path $manifest 'Product.json') -Raw
+$tag = 'v' + ([version]$versions.product).ToString(2)
+$json = (Get-Content (Join-Path $manifest 'Product.json') -Raw).Replace('{releaseTag}', $tag)
 $product = $json | ConvertFrom-Json
 $itemJson = Get-Content (Join-Path $manifest "items\$type\${type}Item.json") -Raw
 $item = $itemJson | ConvertFrom-Json
@@ -33,7 +37,10 @@ $itemXml = Get-Content (Join-Path $manifest "items\$type\${type}Item.xml") -Raw
 $be = ([xml]$itemXml).ItemManifestConfiguration.Item
 if ($w.WorkloadName -cne $name -or $w.HostingType -cne 'FERemote' -or $be.Workload.WorkloadName -cne $name -or
     $be.TypeName -cne "$name.$type" -or $item.name -cne $type -or $item.editor.path -cne '/PRAZoneConfig-editor' -or
-    $product.createExperience.cards[0].itemType -cne $type -or $product.version -ne $item.version) {
+    $product.createExperience.cards[0].itemType -cne $type -or $product.version -ne $item.version -or
+    $item.version -ne $versions.uxContract -or ([xml]$itemXml).ItemManifestConfiguration.SchemaVersion -ne $versions.manifestSchema -or
+    $item.icon.name -ne $item.activeIcon.name -or $item.createItemDialogConfig.onCreationSuccess.action -ne 'item.onCreationSuccess' -or
+    $item.createItemDialogConfig.onCreationFailure.action -ne 'item.onCreationFailure') {
     throw 'Workload, item, editor and creation card must agree.'
 }
 $entries = [ordered]@{
@@ -96,4 +103,6 @@ try {
     } finally { $zip.Dispose() }
     [IO.File]::WriteAllBytes($target, $stream.ToArray())
 } finally { $stream.Dispose() }
+$checksum = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+"$checksum  $([IO.Path]::GetFileName($target))" | Set-Content -LiteralPath "$target.sha256" -Encoding ascii
 Write-Output $target

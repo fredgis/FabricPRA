@@ -91,7 +91,8 @@ it('keeps identically named files separate across lakehouses, including duplicat
 it('checks restored Delta data and log files without opening transient OneLake Iceberg sidecars', async () => {
   const demo = await DemoGateway.create();
   const plan = await demo.load();
-  const book = plan.notebooks.find((b) => b.restore)!;
+  const { target, point, digest, attempt } = plan.notebooks.find((b) => b.restore)!.restore!;
+  const book = await deployment(plan, { target, point, digest, attempt }, 'named');
   const cells = notebook(book, plan.itemId, plan.workspaceId);
   const result = execFileSync(
     'python',

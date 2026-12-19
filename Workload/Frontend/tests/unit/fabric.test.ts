@@ -75,6 +75,42 @@ it('polls a create operation without resubmitting the notebook', async () => {
   expect(fetch.mock.calls[2][0].pathname).toBe(`/v1/operations/${op}/result`);
 });
 
+it('stops a throttled history read when the editor changes workspace', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockResolvedValue(response(null, 429, { 'Retry-After': '8' }));
+  vi.stubGlobal('fetch', fetch);
+  const controller = new AbortController();
+  const history = client().pages('workspaces', controller.signal);
+  await vi.advanceTimersByTimeAsync(20);
+  controller.abort();
+  await expect(history).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('requires write access on the isolated workspace and lakehouse before a recovery request', async () => {
+  const demo = await DemoGateway.create(),
+    plan = await demo.load();
+  const { runs } = await demo.inventory(plan);
+  const test = runs.find((r) => r.book.restore)!;
+  const { target, attempt } = test.book.restore!;
+  const { gateway, fetch, permission, update } = await host(true, plan.workspaceId, plan.itemId);
+  const preflight = () => gateway.verifyRestore(metrics(runs).latest, target, attempt);
+  permission.getPermissionsOfWorkspace = vi
+    .fn()
+    .mockResolvedValueOnce({ permissions: 3 })
+    .mockResolvedValueOnce({ permissions: 1 });
+  await expect(preflight()).rejects.toThrow(/recovery workspace/);
+  permission.getPermissionsOfWorkspace = async () => ({ permissions: 3 });
+  permission.getPermissionsOfItem = vi
+    .fn()
+    .mockResolvedValueOnce({ permissions: 3 })
+    .mockResolvedValueOnce({ permissions: 1 });
+  await expect(preflight()).rejects.toThrow(/recovery lakehouse/);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(update).not.toHaveBeenCalled();
+});
+
 it('reads both levels of a schema-enabled lakehouse and follows OneLake continuation headers', async () => {
   const fetch = vi
     .fn()
@@ -114,7 +150,10 @@ async function host(write: boolean, workspaceId: string = workspace, planId: str
       getItemDefinition: async () => ({ definition }),
       updateItemDefinition: update,
     },
-    permission: { getPermissionsOfItem: async () => ({ permissions: write ? 3 : 1 }) },
+    permission: {
+      getPermissionsOfItem: async () => ({ permissions: write ? 3 : 1 }),
+      getPermissionsOfWorkspace: async () => ({ permissions: write ? 3 : 1 }),
+    },
   };
   const fetch = vi.fn().mockResolvedValueOnce(response({ id: workspaceId, displayName: 'Workspace' }));
   vi.stubGlobal('fetch', fetch);
@@ -122,8 +161,63 @@ async function host(write: boolean, workspaceId: string = workspace, planId: str
     sdk as unknown as WorkloadClientAPI,
     new URL(`https://pra.example.test/?itemId=${planId}`)
   );
-  return { gateway, update, fetch };
+  return { gateway, update, fetch, permission: sdk.permission };
 }
+
+it('keeps a readable plan but blocks a job if workspace permissions cannot be confirmed', async () => {
+  const { gateway, permission, fetch } = await host(true);
+  permission.getPermissionsOfWorkspace = async () => {
+    throw new Error('Unavailable');
+  };
+  await expect(gateway.refreshPermissions()).resolves.toMatchObject({
+    canRead: true,
+    canWrite: true,
+    canExecute: false,
+  });
+  await expect(gateway.deleteSchedule(crypto.randomUUID(), crypto.randomUUID())).rejects.toThrow(
+    /Workspace write/
+  );
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('keeps all authorized instances before filtering and preserves only transient observations', async () => {
+  const demo = await DemoGateway.create(),
+    plan = await demo.load();
+  const book = plan.notebooks[0];
+  plan.notebooks = [book];
+  plan.rules = [];
+  const { gateway, fetch, permission, update } = await host(true, plan.workspaceId, plan.itemId);
+  const jobs = Array.from({ length: 221 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    itemId: book.id,
+    invokeType: 'Scheduled',
+    status: 'InProgress',
+    startTimeUtc: new Date(Date.UTC(2026, 1, 1, 0, i)).toISOString(),
+  }));
+  fetch
+    .mockResolvedValueOnce(response({ type: 'Notebook', id: book.id, displayName: 'Renamed' }))
+    .mockResolvedValueOnce(response({ value: jobs.slice(0, 180), continuationToken: 'next' }))
+    .mockResolvedValueOnce(response({ value: [] }))
+    .mockResolvedValueOnce(response({ value: [jobs[0], ...jobs.slice(180)] }));
+  const ok = await gateway.inventory(plan);
+  expect(ok.available[0].name).toBe('Renamed');
+  expect(ok.runs[0].book).toEqual(plan.notebooks[0]);
+  expect(ok.runs).toHaveLength(221);
+  expect(ok.runs[0].invokeType).toBe('Scheduled');
+  expect(ok.lastSeen?.[book.id]).toBeTruthy();
+  fetch.mockRejectedValue(new TypeError('Offline'));
+  const stale = await gateway.inventory(plan);
+  expect(stale.staleBooks).toEqual([book.id]);
+  expect(stale.runs).toHaveLength(221);
+  expect(stale.lastSeen).toEqual(ok.lastSeen);
+  fetch.mockImplementation(async () => response(null, 403));
+  expect((await gateway.inventory(plan)).runs).toEqual([]);
+  permission.getPermissionsOfItem = async () => ({ permissions: 1 });
+  await expect(gateway.save(plan)).rejects.toThrow(/read-only/i);
+  permission.getPermissionsOfItem = async () => ({ permissions: 0 });
+  await expect(gateway.inventory(plan)).rejects.toThrow(/access/);
+  expect(update).not.toHaveBeenCalled();
+});
 
 it('preserves other item parts, round-trips UTF-8 and refuses stale or read-only writes', async () => {
   const { gateway, update } = await host(true);
@@ -183,14 +277,34 @@ it.each(['named', 'indexed'] as const)(
     receipt.hash = await digest(manifest);
     const reads: string[] = [];
     const fetch = vi.fn(async (url: URL, init: RequestInit) => {
-      if (url.hostname === 'api.fabric.microsoft.com')
-        return response({ id: target.lake.id, properties: { defaultSchema: target.schema } });
+      if (url.hostname === 'api.fabric.microsoft.com') {
+        if (url.pathname.endsWith('/shortcuts')) return response({ value: [] });
+        if (url.pathname.endsWith(target.workspace.id))
+          return response({ id: target.workspace.id, displayName: target.workspace.name });
+        return response({
+          id: target.lake.id,
+          displayName: target.lake.name,
+          properties: { defaultSchema: target.schema },
+        });
+      }
       if (url.pathname.endsWith('/manifest.json')) return new Response(manifest);
+      if (url.searchParams.get('resource') === 'filesystem') {
+        const directory = url.searchParams.get('directory')!;
+        const check = receipt.checks.find((c, i) => directory.endsWith('/' + (c.backupPath ?? `data/${i}`)))!;
+        return response({
+          paths: Array.from({ length: check.files }, (_, i) => ({
+            name: `${directory}/${i ? `part-${i}.parquet` : '_delta_log/00000000000000000000.json'}`,
+            contentLength: i ? 0 : check.bytes,
+          })),
+        });
+      }
       expect(init.method).toBe('HEAD');
       if (url.hostname === 'onelake.dfs.fabric.microsoft.com')
-        return response(null, url.pathname.endsWith('/Files') ? 200 : 404);
+        return response(null, /\/(Files|Tables\/dbo)$/.test(url.pathname) ? 200 : 404);
+      if (url.pathname.endsWith('/' + plan.itemId)) return response(null);
+      if (!url.pathname.includes(receipt.point + '/')) return response(null, 404);
       reads.push(url.pathname.split(receipt.point + '/')[1]);
-      return response(null);
+      return response(null, 200, { 'Content-Length': String(receipt.checks[0].bytes) });
     });
     vi.stubGlobal('fetch', fetch);
     const api = new OneLakeClient(client(), plan.workspaceId);

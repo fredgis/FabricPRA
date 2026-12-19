@@ -3,11 +3,27 @@ import { editorPath, uuid, workloadName } from './model';
 
 export async function initialize() {
   const client = createWorkloadClient();
+  const opening = new Map<string, Promise<unknown>>();
   client.action.onAction(async ({ action, data }) => {
+    if (action === 'pra.openObjectives') {
+      const itemId = (data as { itemId?: string })?.itemId;
+      if (!itemId || !uuid.test(itemId)) return { succeeded: false };
+      await client.page.open({
+        workloadName,
+        route: { path: `${editorPath}/${itemId}`, queryParams: { view: 'objectives' } },
+      });
+      return { succeeded: true };
+    }
     if (action === 'item.onCreationSuccess') {
       const itemId = (data as { item?: { objectId?: string } })?.item?.objectId;
       if (itemId && uuid.test(itemId)) {
-        await client.page.open({ workloadName, route: { path: `${editorPath}/${itemId}` } });
+        const request =
+          opening.get(itemId) ??
+          client.page
+            .open({ workloadName, route: { path: `${editorPath}/${itemId}` } })
+            .finally(() => opening.delete(itemId));
+        opening.set(itemId, request);
+        await request;
         return { succeeded: true };
       }
     }

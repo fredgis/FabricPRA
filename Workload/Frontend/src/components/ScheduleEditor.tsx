@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -12,16 +12,70 @@ import {
 import { CalendarClockColor, CheckmarkCircleColor } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
 import { errorText, utc } from '../model';
-import { blankRule, changeSchedule, previewTimes, reconcile, weekdays } from '../schedules';
+import {
+  blankRule,
+  canReadBook,
+  canSchedule,
+  changeSchedule,
+  previewTimes,
+  reconcile,
+  ScheduleRepair,
+  weekdays,
+} from '../schedules';
 import type { Rule } from '../types';
 import { BookName, Feedback, Modal } from './common';
+import './scheduling.css';
+
+const messages: Record<string, string> = {
+  'Enter a time in HH:mm format.': 'Saisissez une heure au format HH:mm.',
+  'Select one or more weekdays.': 'Choisissez au moins un jour de la semaine.',
+  'Choose an interval in minutes.': 'Choisissez un intervalle de 1 à 5 270 400 minutes.',
+  'The schedule has expired.': 'Aucune date à venir. Vérifiez la période de validité.',
+  'Unsupported recurrence.': 'Cette répétition n’est pas prise en charge.',
+  'Enter a schedule name (1 to 100 characters).': 'Saisissez un nom de 1 à 100 caractères.',
+  'Choose a linked backup notebook.': 'Choisissez un notebook de sauvegarde lié au plan.',
+  'No permission to modify Fabric triggers.': 'Vous ne pouvez pas modifier les déclencheurs Fabric.',
+  'Schedule no longer matches this plan.': 'L’horaire ne correspond plus à ce plan.',
+  'Schedule no longer exists.': 'L’horaire n’existe plus.',
+  'A schedule change is already in progress.': 'Une modification de la planification est déjà en cours.',
+  'Fabric did not confirm this change. Refresh before retrying.':
+    'Fabric n’a pas confirmé cette modification. Actualisez avant de réessayer.',
+  'Unexpected Fabric schedule ID.': 'ID d’horaire Fabric inattendu.',
+  'Deletion not confirmed. Check Fabric before retrying.':
+    'Suppression non confirmée. Vérifiez l’horaire dans Fabric avant de réessayer.',
+  'Reload the plan first.': 'Rechargez le plan avant de continuer.',
+  'A matching Fabric schedule already exists. Review it before continuing.':
+    'Un horaire Fabric identique existe déjà. Vérifiez-le avant de continuer.',
+  'Schedule creation is unconfirmed. Retry the same change. If still unresolved, review the target in Fabric.':
+    'Création non confirmée. Réessayez la même opération. Si le doute persiste, vérifiez la cible dans Fabric.',
+  'Schedule reconciliation required. Check both notebooks in Fabric before retrying.':
+    'Vérifiez les horaires des deux notebooks dans Fabric avant de réessayer.',
+  'The new schedule is saved. Review the old trigger in Fabric.':
+    'Le nouvel horaire est enregistré. Vérifiez l’ancien déclencheur dans Fabric.',
+  'Linked schedule is unavailable. Check Fabric before making changes.':
+    'L’horaire lié est indisponible. Vérifiez-le dans Fabric avant toute modification.',
+  'Deleted in Fabric. Reload the plan and reconcile the remaining link.':
+    'Horaire supprimé dans Fabric. Rechargez le plan et vérifiez le lien restant.',
+};
 
 export function useScheduleChange() {
-  const { gateway, plan, perform, refresh, commit, notify, setPanel, dirty, writable } = useEditor(),
+  const {
+      gateway,
+      plan,
+      perform,
+      refresh,
+      commit,
+      notify,
+      setPanel,
+      dirty,
+      writable,
+      canExecute,
+      refreshFailed,
+    } = useEditor(),
     t = useWords();
   return (rule: Rule, remove = false) =>
     perform(t('Updating schedule', 'Mise à jour de la planification'), async () => {
-      if (!writable || dirty || (await gateway.load()).revision !== plan.revision)
+      if (!writable || dirty || (!!rule.notebookId && (!canExecute || refreshFailed)))
         throw new Error(t('Reload the plan first.', 'Rechargez le plan.'));
       try {
         commit(await changeSchedule(gateway, plan, rule, remove));
@@ -38,6 +92,13 @@ export function useScheduleChange() {
                 ? t('Sample schedule updated.', 'Horaire de démo mis à jour.')
                 : t('Schedule confirmed by Fabric.', 'Horaire confirmé par Fabric.'),
         });
+      } catch (error) {
+        if (error instanceof ScheduleRepair && error.saved) {
+          commit(error.saved);
+          setPanel(undefined);
+        }
+        const detail = errorText(error);
+        throw new Error(t(detail, messages[detail] ?? detail));
       } finally {
         await refresh();
       }
@@ -46,9 +107,11 @@ export function useScheduleChange() {
 
 const dayFR = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 export default function ScheduleEditor() {
-  const { busy, panel, show, plan, inventory, writable, gateway } = useEditor(),
+  const { busy, dirty, panel, show, plan, inventory, writable, gateway, canExecute, loading, refreshFailed } =
+      useEditor(),
     t = useWords();
   const submit = useScheduleChange();
+  const issueId = useId();
   const book = panel?.kind === 'edit' || panel?.kind === 'deployed' ? panel.book : undefined;
   const editing = panel?.kind === 'edit' ? panel.rule : undefined;
   const [mode, setMode] = useState(panel?.kind === 'edit' && panel.assign ? 'assign' : 'new');
@@ -60,10 +123,25 @@ export default function ScheduleEditor() {
         notebookId: book?.id,
       }
   );
-  const candidates = reconcile(plan, inventory).rows.filter(
-    (r) => r.status === 'draft' || (['active', 'paused'].includes(r.status) && r.rule.notebookId !== book?.id)
+  const linked = plan.notebooks.filter(
+    (b) =>
+      canExecute &&
+      !refreshFailed &&
+      canSchedule(b) &&
+      canReadBook(inventory, b.id) &&
+      !!inventory.schedules[b.id]
   );
-  const [existing, choose] = useState(candidates[0]?.rule.id ?? '');
+  const names = new Map([...plan.notebooks, ...inventory.available].map((n) => [n.id, n.name]));
+  const name = (id: string) => names.get(id) ?? id;
+  const candidates = reconcile(plan, inventory).rows.filter(
+    (r) =>
+      r.status === 'draft' ||
+      (['active', 'paused'].includes(r.status) &&
+        r.rule.notebookId !== book?.id &&
+        linked.some((b) => b.id === r.rule.notebookId))
+  );
+  const [selection, choose] = useState('');
+  const existing = selection || candidates[0]?.rule.id || '';
   const cancel = (
     <Button disabled={busy} onClick={() => show()}>
       {panel?.kind === 'deployed' ? t('Skip', 'Passer') : t('Cancel', 'Annuler')}
@@ -78,7 +156,12 @@ export default function ScheduleEditor() {
             {cancel}
             <Button
               appearance="primary"
-              disabled={!writable || busy}
+              disabled={
+                !writable ||
+                busy ||
+                dirty ||
+                (!!panel.rule.remoteId && (loading || !linked.some((b) => b.id === panel.rule.notebookId)))
+              }
               onClick={() => void submit(panel.rule, true)}
             >
               {t('Delete schedule', 'Supprimer')}
@@ -89,6 +172,11 @@ export default function ScheduleEditor() {
         <b>{panel.rule.name}</b>
         {panel.rule.remoteId ? (
           <>
+            {panel.rule.notebookId ? (
+              <p>
+                RunNotebook · {name(panel.rule.notebookId)} · {panel.rule.notebookId}
+              </p>
+            ) : null}
             <p>
               {t(
                 'This removes the trigger, not its notebook or past recovery points.',
@@ -116,16 +204,24 @@ export default function ScheduleEditor() {
         : t('New schedule', 'Nouvelle planification');
   const current = assign ? chosen : editing;
   const previous = plan.notebooks.find((n) => n.id === current?.notebookId);
-  const linked = plan.notebooks.filter((b) => !b.restore && inventory.available.some((n) => n.id === b.id));
   const missing = !!rule.notebookId && !linked.some((b) => b.id === rule.notebookId);
   let next: Date[] = [],
     issue = '';
   try {
     next = previewTimes({ ...rule, name: rule.name || 'Preview' });
   } catch (e) {
-    issue = errorText(e);
+    const detail = errorText(e);
+    issue = t(detail, messages[detail] ?? detail);
   }
-  const disabled = busy || !writable || !rule.name.trim() || !!issue || missing || (assign && !chosen);
+  const disabled =
+    busy ||
+    dirty ||
+    !writable ||
+    !rule.name.trim() ||
+    !!issue ||
+    missing ||
+    (!!rule.notebookId && loading) ||
+    (assign && !chosen);
   const cta = assign
     ? t('Assign schedule', 'Affecter')
     : !rule.notebookId
@@ -182,18 +278,40 @@ export default function ScheduleEditor() {
             {candidates.map(({ rule: r }) => (
               <option key={r.id} value={r.id}>
                 {r.name}
+                {candidates.some(({ rule: other }) => other.id !== r.id && other.name === r.name)
+                  ? ` · ${r.id}`
+                  : ''}
               </option>
             ))}
           </Select>
         </Field>
       ) : (
         <>
-          <Field label={t('Schedule name', 'Nom de la planification')} required>
+          <Field
+            label={t('Schedule name', 'Nom de la planification')}
+            required
+            hint={
+              !draft.name.trim()
+                ? t('Name this schedule before saving.', 'Nommez cet horaire avant l’enregistrement.')
+                : undefined
+            }
+          >
             <Input value={draft.name} maxLength={100} onChange={(_, d) => update({ name: d.value })} />
           </Field>
           {!book ? (
-            <Field label="Notebook">
+            <Field
+              label="Notebook"
+              hint={
+                !canExecute
+                  ? t(
+                      'Local drafts only. Workspace write access is required.',
+                      'Brouillons uniquement. Un accès en écriture à l’espace est requis.'
+                    )
+                  : undefined
+              }
+            >
               <Select
+                disabled={!canExecute}
                 value={draft.notebookId ?? ''}
                 onChange={(_, d) => update({ notebookId: d.value || undefined })}
               >
@@ -202,7 +320,10 @@ export default function ScheduleEditor() {
                 ) : null}
                 {linked.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.name}
+                    {name(b.id)}
+                    {linked.some((other) => other.id !== b.id && name(other.id) === name(b.id))
+                      ? ` · ${b.id}`
+                      : ''}
                   </option>
                 ))}
               </Select>
@@ -220,22 +341,42 @@ export default function ScheduleEditor() {
               </Select>
             </Field>
             {draft.cadence === 'Cron' ? (
-              <Field required label={t('Every (minutes)', 'Toutes les (minutes)')}>
+              <Field
+                required
+                label={t('Every (minutes)', 'Toutes les (minutes)')}
+                hint={t(
+                  'Fixed intervals only. One-time runs and CRON expressions are not supported.',
+                  'Intervalle fixe uniquement. Les exécutions uniques et expressions CRON ne sont pas prises en charge.'
+                )}
+              >
                 <Input
                   type="number"
                   min={1}
+                  max={5270400}
+                  aria-invalid={!!issue}
+                  aria-describedby={issue ? issueId : undefined}
                   value={String(draft.minutes || '')}
                   onChange={(_, d) => update({ minutes: Number(d.value) })}
                 />
               </Field>
             ) : (
               <Field required label={t('Time (UTC)', 'Heure (UTC)')}>
-                <Input type="time" value={draft.time} onChange={(_, d) => update({ time: d.value })} />
+                <Input
+                  type="time"
+                  value={draft.time}
+                  onChange={(_, d) => update({ time: d.value })}
+                  aria-invalid={!draft.time}
+                  aria-describedby={!draft.time ? issueId : undefined}
+                />
               </Field>
             )}
           </div>
           {draft.cadence === 'Weekly' ? (
-            <fieldset className="weekdays">
+            <fieldset
+              className="weekdays"
+              aria-invalid={!draft.days.length}
+              aria-describedby={!draft.days.length ? issueId : undefined}
+            >
               <legend>{t('Weekdays', 'Jours de la semaine')}</legend>
               {[1, 2, 3, 4, 5, 6, 0].map((i) => (
                 <Checkbox
@@ -289,10 +430,21 @@ export default function ScheduleEditor() {
       )}
       {previous && previous.id !== rule.notebookId ? (
         <Feedback>
-          {t('Replaces the trigger on', 'Remplace le déclencheur de')} {previous.name}.
+          {t('Replaces the trigger on', 'Remplace le déclencheur de')} {name(previous.id)} · {previous.id}.
         </Feedback>
       ) : null}
-      {missing ? (
+      {rule.notebookId ? (
+        <div className="trigger-target">
+          <b>RunNotebook · {name(rule.notebookId)}</b>
+          <small>
+            {gateway.context.workspace.name} · {rule.notebookId}
+          </small>
+          <small>
+            {t('Plan', 'Plan')} · {plan.itemId}
+          </small>
+        </div>
+      ) : null}
+      {missing && !loading ? (
         <Feedback error>
           {t(
             'Notebook unavailable. Refresh the inventory.',
@@ -301,7 +453,9 @@ export default function ScheduleEditor() {
         </Feedback>
       ) : null}
       {issue ? (
-        <Feedback error>{issue}</Feedback>
+        <div id={issueId}>
+          <Feedback error>{issue}</Feedback>
+        </div>
       ) : (
         <div className="occurrences">
           <h3>

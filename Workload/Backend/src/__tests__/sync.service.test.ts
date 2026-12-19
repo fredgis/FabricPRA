@@ -2,6 +2,7 @@
 // All external I/O (CosmosDB, Fabric API) is mocked.
 
 import { SyncService } from '../services/sync.service';
+import { createHash, randomUUID } from 'node:crypto';
 import { CosmosDbService } from '../services/cosmos.service';
 import { FabricApiService, FabricApiError } from '../services/fabric-api.service';
 import { Execution, CopyJob } from '../types';
@@ -14,7 +15,7 @@ jest.mock('../services/cosmos.service');
 // only mock the FabricApiService constructor.
 jest.mock('../services/fabric-api.service', () => {
   const actual = jest.requireActual<typeof import('../services/fabric-api.service')>(
-    '../services/fabric-api.service',
+    '../services/fabric-api.service'
   );
   return {
     ...actual,
@@ -35,6 +36,7 @@ function makeExecution(overrides: Partial<Execution> = {}): Execution {
     id: 'exec-1',
     jobId: 'job-1',
     notebookId: 'notebook-1',
+    fabricJobInstanceId: 'fi-1',
     status: 'running',
     startedAt: new Date('2024-01-01T10:00:00Z').toISOString(),
     logs: [],
@@ -69,8 +71,24 @@ describe('SyncService', () => {
     jest.clearAllMocks();
 
     // Build typed mocks from the auto-mocked constructors
-    cosmos = new (CosmosDbService as jest.MockedClass<typeof CosmosDbService>)() as jest.Mocked<CosmosDbService>;
-    fabric = new (FabricApiService as jest.MockedClass<typeof FabricApiService>)() as jest.Mocked<FabricApiService>;
+    cosmos = new (CosmosDbService as jest.MockedClass<
+      typeof CosmosDbService
+    >)() as jest.Mocked<CosmosDbService>;
+    cosmos.claim.mockImplementation(async (workspaceId, id, owner) => ({
+      id,
+      workspaceId,
+      owner,
+      expires: Date.now() + 120000,
+      kind: 'sync-cursor',
+    }));
+    cosmos.checkpoint.mockImplementation(async (c, continuation) => ({ ...c, continuation }));
+    cosmos.listJobs.mockResolvedValue([]);
+    cosmos.getExecution.mockResolvedValue(null);
+    cosmos.createExecution.mockImplementation(async (e) => e);
+    cosmos.createAuditEntry.mockImplementation(async (e) => e);
+    fabric = new (FabricApiService as jest.MockedClass<
+      typeof FabricApiService
+    >)() as jest.Mocked<FabricApiService>;
 
     svc = new SyncService(cosmos, fabric);
   });
@@ -149,6 +167,74 @@ describe('SyncService', () => {
   // ── reconcile: no running executions ──────────────────────────────────────
 
   describe('reconcile', () => {
+    it('matches the manifest counters including omissions and never promotes an inconsistent journal', async () => {
+      const workspaceId = randomUUID(),
+        book = randomUUID(),
+        plan = randomUUID(),
+        signature = 'a'.repeat(64);
+      cosmos.listAllExecutions.mockResolvedValue({ items: [], total: 0 });
+      fabric.listWorkspaceItems = jest
+        .fn()
+        .mockResolvedValue([
+          { id: book, workspaceId, displayName: 'Daily', description: `FabricPRA/2 ${plan} ${signature}` },
+        ]);
+      const when = '2026-03-29T00:00:00.000Z';
+      const counts = { bytes: 47, errors: 0, files: 48, omitted: 1, verified: 47 };
+      const evidence = (omitted: number) => {
+        const payload = {
+          asOf: when,
+          checks: [
+            {
+              bytes: 47,
+              checkedAt: when,
+              errors: 0,
+              files: 48,
+              ok: false,
+              omitted: 1,
+              source: 'lake/Files/example',
+              verified: 47,
+            },
+          ],
+          format: 'fabricpra/2',
+          operation: 'backup',
+          plan,
+          point: randomUUID(),
+          signature,
+          totals: { ...counts, omitted },
+        };
+        const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+        return JSON.stringify({ ...payload, hash });
+      };
+      fabric.listJobInstances.mockResolvedValue(
+        [1, 0].map((n) => ({
+          id: randomUUID(),
+          itemId: book,
+          jobType: 'RunNotebook',
+          invokeType: 'Scheduled',
+          status: 'Completed',
+          startTimeUtc: when,
+          endTimeUtc: when,
+          exitValue: evidence(n),
+        }))
+      );
+      await new SyncService(cosmos, fabric, [workspaceId]).reconcile();
+      const observed = cosmos.createExecution.mock.calls.map(([row]) => row);
+      expect(observed[0]).toMatchObject({ integrity: 'partial', summary: counts });
+      expect(observed[1].integrity).toBe('unverified');
+    });
+
+    it('reports a failed workspace after completing other workspaces without logging provider errors', async () => {
+      const first = '00000000-0000-4000-8000-000000000001',
+        second = '00000000-0000-4000-8000-000000000002';
+      cosmos.listAllExecutions
+        .mockRejectedValueOnce(new Error('Private tenant details'))
+        .mockResolvedValue({ items: [], total: 0 });
+      fabric.listWorkspaceItems = jest.fn().mockResolvedValue([]);
+      const worker = new SyncService(cosmos, fabric, [first, second]);
+      await expect(worker.reconcile()).rejects.toThrow('1 reconciliation scope failed');
+      expect(fabric.listWorkspaceItems).toHaveBeenCalledWith(second);
+    });
+
     it('does nothing when there are no running executions', async () => {
       cosmos.listAllExecutions = jest.fn().mockResolvedValue({ items: [], total: 0 });
 
@@ -198,7 +284,7 @@ describe('SyncService', () => {
     });
 
     it('updates execution to "failed" and stores error when Fabric reports Failed', async () => {
-      const exec = makeExecution();
+      const exec = makeExecution({ fabricJobInstanceId: 'fi-2' });
       cosmos.listAllExecutions = jest.fn().mockResolvedValue({ items: [exec], total: 1 });
       cosmos.getJobById = jest.fn().mockResolvedValue(makeJob());
       fabric.listJobInstances = jest.fn().mockResolvedValue([
@@ -273,7 +359,7 @@ describe('SyncService', () => {
     });
 
     it('appends a log entry for each reconciliation', async () => {
-      const exec = makeExecution();
+      const exec = makeExecution({ fabricJobInstanceId: 'fi-log' });
       cosmos.listAllExecutions = jest.fn().mockResolvedValue({ items: [exec], total: 1 });
       cosmos.getJobById = jest.fn().mockResolvedValue(makeJob());
       fabric.listJobInstances = jest.fn().mockResolvedValue([
@@ -299,7 +385,7 @@ describe('SyncService', () => {
     // ── Audit entries ──────────────────────────────────────────────────────
 
     it('writes a reconcile audit entry after updating an execution', async () => {
-      const exec = makeExecution();
+      const exec = makeExecution({ fabricJobInstanceId: 'fi-audit' });
       cosmos.listAllExecutions = jest.fn().mockResolvedValue({ items: [exec], total: 1 });
       cosmos.getJobById = jest.fn().mockResolvedValue(makeJob());
       fabric.listJobInstances = jest.fn().mockResolvedValue([
@@ -324,14 +410,14 @@ describe('SyncService', () => {
           actor: 'SyncService',
           jobId: 'job-1',
           details: expect.objectContaining({ fromStatus: 'running', toStatus: 'completed' }),
-        }),
+        })
       );
     });
 
     // ── Orphan detection ──────────────────────────────────────────────────
 
     it('logs orphan Fabric instances and writes an audit entry', async () => {
-      const exec = makeExecution();
+      const exec = makeExecution({ fabricJobInstanceId: 'fi-known' });
       cosmos.listAllExecutions = jest.fn().mockResolvedValue({ items: [exec], total: 1 });
       cosmos.getJobById = jest.fn().mockResolvedValue(makeJob());
       fabric.listJobInstances = jest.fn().mockResolvedValue([
@@ -362,10 +448,29 @@ describe('SyncService', () => {
 
       // Should write an orphan audit entry
       const orphanAuditCall = (cosmos.createAuditEntry as jest.Mock).mock.calls.find(
-        (call) => call[0].action === 'sync.orphan_detected',
+        (call) => call[0].action === 'sync.orphan_detected'
       );
       expect(orphanAuditCall).toBeDefined();
       expect(orphanAuditCall[0].details.fabricInstanceId).toBe('fi-orphan');
+    });
+
+    it('never guesses an instance by start time, even when two jobs start together', async () => {
+      const exec = makeExecution({ fabricJobInstanceId: undefined });
+      cosmos.listAllExecutions.mockResolvedValue({ items: [exec], total: 1 });
+      cosmos.getJobById.mockResolvedValue(makeJob());
+      fabric.listJobInstances.mockResolvedValue(
+        ['one', 'two'].map((id) => ({
+          id,
+          itemId: 'notebook-1',
+          jobType: 'RunNotebook',
+          invokeType: 'Manual',
+          status: 'Completed',
+          startTimeUtc: exec.startedAt,
+        }))
+      );
+      await svc.reconcile();
+      expect(cosmos.updateExecution).not.toHaveBeenCalled();
+      expect(exec.status).toBe('running');
     });
 
     // ── Exponential backoff ───────────────────────────────────────────────

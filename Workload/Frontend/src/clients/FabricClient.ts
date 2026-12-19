@@ -1,13 +1,33 @@
 import type { WorkloadClientAPI } from '@ms-fabric/workload-client';
-import { uuid } from '../model';
+import { digest, uuid, validateDestination } from '../model';
+import type { Destination } from '../types';
+import type { OperationFailure } from '../../../contracts';
+import { testFileUrl } from './TransferJournal';
 
 const root = 'https://api.fabric.microsoft.com/v1/';
-export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export const wait = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, ms);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
 
-export class RequestError extends Error {
+export class RequestError extends Error implements OperationFailure {
+  get error() {
+    return this.message;
+  }
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    readonly reference: string = crypto.randomUUID(),
+    readonly code = `http_${status}`
   ) {
     super(message);
   }
@@ -49,14 +69,16 @@ export function jobId(response: Response, workspaceId: string, notebookId: strin
 
 export class FabricClient {
   private readonly active = new Map<string, Promise<string>>();
+  actor?: string;
   constructor(private readonly client: WorkloadClientAPI) {}
 
-  private token(storage: boolean) {
+  private token(storage: boolean, shortcuts = false) {
     const scopes = storage
       ? ['https://storage.azure.com/user_impersonation']
-      : ['Workspace.Read.All', 'Item.ReadWrite.All', 'Item.Execute.All'].map(
-          (s) => 'https://api.fabric.microsoft.com/' + s
-        );
+      : (shortcuts
+          ? ['OneLake.Read.All']
+          : ['Workspace.Read.All', 'Item.ReadWrite.All', 'Item.Execute.All']
+        ).map((s) => 'https://api.fabric.microsoft.com/' + s);
     const key = scopes.join(' ');
     const pending = this.active.get(key);
     if (pending) return pending;
@@ -64,6 +86,8 @@ export class FabricClient {
       .acquireFrontendAccessToken({ scopes })
       .then((r) => {
         if (!r.token) throw new Error('Fabric sign-in required.');
+        if (!storage && r.localAccountId && uuid.test(r.localAccountId))
+          this.actor = r.localAccountId.toLowerCase();
         return r.token;
       })
       .finally(() => this.active.delete(key));
@@ -71,7 +95,13 @@ export class FabricClient {
     return request;
   }
 
-  async request(path: string, method = 'GET', body?: unknown): Promise<Response> {
+  async request(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    signal?: AbortSignal,
+    testFile?: { exercise: string; ifMatch: string }
+  ): Promise<Response> {
     const url = new URL(path, root);
     const storage =
       url.hostname === 'onelake.dfs.fabric.microsoft.com' ||
@@ -84,15 +114,25 @@ export class FabricClient {
       (!storage && !url.href.startsWith(root))
     )
       throw new Error('Unexpected API origin.');
+    if (
+      storage &&
+      method.toUpperCase() === 'DELETE' &&
+      (!testFile || !testFileUrl(url, testFile.exercise) || !/^"[a-z\d_.:-]+"$/i.test(testFile.ifMatch))
+    )
+      throw new Error('Only conditional, non-recursive test file deletion is supported.');
     for (let i = 0; ; i++) {
-      const token = await this.token(storage);
+      signal?.throwIfAborted();
+      const token = await this.token(storage, url.pathname.endsWith('/shortcuts'));
+      signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(45000);
       const res = await fetch(url, {
         method,
         redirect: 'error',
         credentials: 'omit',
-        signal: AbortSignal.timeout(45000),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
         headers: {
           Authorization: `Bearer ${token}`,
+          ...(testFile ? { 'If-Match': testFile.ifMatch } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           ...(storage ? { 'x-ms-version': '2023-11-03' } : { 'x-ms-fabric-skill': 'search-consumption-cli' }),
         },
@@ -101,7 +141,7 @@ export class FabricClient {
       if (res.ok) return res;
       const transient = res.status === 429 || res.status >= 500;
       if (transient && ['GET', 'HEAD'].includes(method) && i < 2 && retryDelay(res) <= 30) {
-        await wait(1000 * Math.max(retryDelay(res), 2 ** i));
+        await wait(1000 * Math.max(retryDelay(res), 2 ** i), signal);
         continue;
       }
       const detail =
@@ -114,21 +154,57 @@ export class FabricClient {
               : 'Refresh before retrying.';
       throw new RequestError(
         res.status,
-        `${storage ? 'Storage' : 'Fabric'} returned ${res.status}. ${detail}`
+        `${storage ? 'Storage' : 'Fabric'} returned ${res.status}. ${detail}`,
+        res.headers.get('x-ms-request-id') ?? res.headers.get('requestId') ?? undefined
       );
     }
   }
 
-  async get<T>(path: string): Promise<T> {
-    return (await this.request(path)).json();
+  async get<T>(path: string, signal?: AbortSignal): Promise<T> {
+    return (await this.request(path, 'GET', undefined, signal)).json();
   }
 
-  async pages<T>(path: string): Promise<T[]> {
+  async putReport(destination: Destination, planId: string, body: string, days: number) {
+    validateDestination(destination);
+    id(planId);
+    if (!Number.isSafeInteger(days) || days < 1 || days > 3650) throw new Error('Invalid report retention.');
+    const hash = await digest(body);
+    const key = [destination.prefix, 'fabricpra', planId, 'reports', `${hash}.json`]
+      .filter(Boolean)
+      .join('/');
+    const url = `https://${destination.account}.blob.core.windows.net/${destination.container}/${key.split('/').map(encodeURIComponent).join('/')}`;
+    const headers = { Authorization: `Bearer ${await this.token(true)}`, 'x-ms-version': '2023-11-03' };
+    const options = { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(45000) } as const;
+    const response = await fetch(url, {
+      ...options,
+      method: 'PUT',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+        'x-ms-blob-type': 'BlockBlob',
+        'x-ms-expiry-option': 'RelativeToNow',
+        'x-ms-expiry-time': String(days * 86400000),
+      },
+      body,
+    });
+    if (!response.ok && ![409, 412].includes(response.status))
+      throw new RequestError(
+        response.status,
+        `Archive failed (${response.status}). Check Blob permissions and CORS.`
+      );
+    const check = await fetch(url, { ...options, headers });
+    if (!check.ok || (await digest(await check.text())) !== hash)
+      throw new Error('Archive read-back failed.');
+    return key;
+  }
+
+  async pages<T>(path: string, signal?: AbortSignal): Promise<T[]> {
     const all: T[] = [];
     const url = new URL(path, root);
     const seen = new Set<string>();
     for (;;) {
-      const page = await this.get<{ value: T[]; continuationToken?: string }>(url.href);
+      const page = await this.get<{ value: T[]; continuationToken?: string }>(url.href, signal);
       if (!Array.isArray(page.value)) throw new Error('Fabric returned an incomplete listing.');
       all.push(...page.value);
       if (!page.continuationToken) return all;

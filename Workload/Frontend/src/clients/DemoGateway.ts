@@ -11,6 +11,7 @@ import {
   validateSelection,
 } from '../model';
 import { asNative, blankRule } from '../schedules';
+import { cleanupEligible, exerciseId, retryEligible, transferTotals } from '../recoveryEvidence';
 import type {
   Context,
   Deployment,
@@ -64,7 +65,8 @@ async function simulatedRun(
   n: number,
   minutes: number,
   length: number,
-  status: Run['status']
+  status: Run['status'],
+  original?: Receipt
 ): Promise<Run> {
   const started = at(minutes);
   const run: Run = { id: sampleId(200 + n), started, book, status };
@@ -82,11 +84,13 @@ async function simulatedRun(
     plan: plan.itemId,
     point: book.restore?.attempt ?? sampleId(400 + n),
     operation: book.restore ? 'test' : 'backup',
-    asOf: started,
+    asOf: original?.asOf ?? started,
+    ...(book.restore?.confirmedAt ? { confirmedAt: book.restore.confirmedAt } : {}),
     checks: await Promise.all(
       book.sources.map(async (s, i) => {
         const files = s.kind === 'file' ? 1 : ([1, 7, 6, 9, 25][i] ?? 4);
         const ok = !(status === 'partial' && i === book.sources.length - 1);
+        const hash = original?.checks[i]?.digest ?? (await digest(`sample-${n}-${i}`));
         return {
           source: keyOf(s),
           backupPath: paths?.[i],
@@ -95,12 +99,26 @@ async function simulatedRun(
           bytes: (ok ? files : files - 1) * (i + 1) * 2983121,
           ok,
           version: s.kind === 'delta' ? 28 + i : undefined,
-          digest: ok ? await digest(`sample-${n}-${i}`) : undefined,
+          digest: ok ? hash : undefined,
           reason: ok ? undefined : 'File inventory changed',
+          ...(book.generator
+            ? {
+                checkedAt: run.ended,
+                errors: 0,
+                omitted: ok ? 0 : 1,
+                journal: ok
+                  ? (book.restore?.resume?.checkpoints[i] ?? (await digest(`journal-${n}-${i}`)))
+                  : undefined,
+                fingerprint: s.kind === 'delta' ? undefined : hash,
+                retryable: !ok && !book.restore,
+                reused: !!book.restore?.resume?.checkpoints[i] || (!!book.retry && !!original?.checks[i]?.ok),
+              }
+            : {}),
         };
       })
     ),
   };
+  if (book.generator) body.totals = transferTotals(body.checks);
   run.receipt = { ...body, hash: await receiptHash(body) };
   return run;
 }
@@ -115,34 +133,40 @@ export class DemoGateway implements Gateway {
   readonly context: Context = {
     itemId: sampleId(1),
     workspace: { id: sampleId(2), name: 'Retail analytics' },
+    actor: sampleId(99),
+    canRead: true,
     canWrite: true,
   };
   private plan = emptyPlan(this.context);
   private jobs: Run[] = [];
   private readonly schedules: Record<string, NativeSchedule[]> = {};
   private readonly submissions = new Map<string, number>();
+  private readonly cleaned = new Set<string>();
 
   static async create(options = new URLSearchParams()) {
     const demo = new DemoGateway();
     demo.context.canWrite = !options.has('readonly');
+    demo.context.canExecute = demo.context.canWrite;
     if (options.has('empty')) return demo;
     const plan = demo.plan;
     plan.destination = { account: 'retailrecovery', container: 'backup-zone', prefix: 'pra' };
     plan.sources = sources;
     const copies = await Promise.all(
       [sources, [sources[4]], sources.slice(0, 3)].map(async (selection, i) => ({
-        ...(await deployment({ ...plan, sources: selection }, undefined, i === 1 ? 'indexed' : 'named')),
+        ...(await deployment({ ...plan, sources: selection }, undefined, i === 1 ? 'indexed' : undefined)),
         id: sampleId(10 + i),
       }))
     );
     const primary = copies[0];
     const complete = await simulatedRun(plan, primary, 2, -120, 12, 'verified');
+    const interrupted = options.has('interrupted');
     const exercise = {
       ...(await deployment(plan, {
         target: { workspace: recovery, lake: lab, schema: lab.schema },
         point: complete.receipt!.point,
         digest: complete.receipt!.hash,
         attempt: sampleId(73),
+        confirmedAt: at(-99),
       })),
       id: sampleId(13),
     };
@@ -151,7 +175,7 @@ export class DemoGateway implements Gateway {
       ...(await Promise.all([
         ...copies.map((b, i) => simulatedRun(plan, b, i + 9, -4 - i * 3, 0, 'running')),
         simulatedRun(plan, primary, 1, -60, 9, 'partial'),
-        simulatedRun(plan, exercise, 8, -99, 23, 'verified'),
+        simulatedRun(plan, exercise, 8, -99, 23, interrupted ? 'partial' : 'verified', complete.receipt),
         complete,
         simulatedRun(plan, copies[1], 3, -185, 6, 'failed'),
         ...[0, 1, 2, 3, 4].map((i) =>
@@ -183,6 +207,19 @@ export class DemoGateway implements Gateway {
   async load() {
     return structuredClone(this.plan);
   }
+  async refreshPermissions() {
+    return { ...this.context };
+  }
+  async listNotebooks() {
+    return [
+      ...this.plan.notebooks.filter((b) => !b.restore).map(({ id, name }) => ({ id, name, managed: true })),
+      { id: sampleId(60), name: 'Retail forecast', managed: false },
+      { id: sampleId(61), name: 'PRA_finance_archive', managed: true },
+    ];
+  }
+  async confirmMissing() {
+    return false;
+  }
   async save(plan: Plan) {
     validatePlan(plan, this.context);
     if (!this.context.canWrite) throw new Error('Read-only plan.');
@@ -209,7 +246,17 @@ export class DemoGateway implements Gateway {
       const elapsed = Date.now() - time;
       if (elapsed > 4000) {
         const start = (Date.parse(run.started) - demoTime) / 60000;
-        const result = await simulatedRun(plan, run.book, 100 + this.jobs.length, start, 0, 'verified');
+        const prior = run.book.retry ?? run.book.restore;
+        const original = prior && this.jobs.find((j) => j.receipt?.hash === prior.digest)?.receipt;
+        const result = await simulatedRun(
+          plan,
+          run.book,
+          100 + this.jobs.length,
+          start,
+          4 / 60,
+          'verified',
+          original
+        );
         Object.assign(run, result, {
           id: jobId,
           started: run.started,
@@ -220,6 +267,10 @@ export class DemoGateway implements Gateway {
     }
     return structuredClone({
       runs: this.jobs,
+      notebookStates: Object.fromEntries(plan.notebooks.map((b) => [b.id, 'available' as const])),
+      lastSeen: Object.fromEntries(
+        plan.notebooks.map((b) => [b.id, new Date(this.sampleTime).toISOString()])
+      ),
       available: plan.notebooks.map(({ id, name }) => ({ id, name })),
       schedules: Object.fromEntries(plan.notebooks.map((b) => [b.id, this.schedules[b.id] ?? []])),
       problems: [],
@@ -253,9 +304,10 @@ export class DemoGateway implements Gateway {
     return [recovery];
   }
   async lakes(workspace: string) {
+    if (workspace === this.context.workspace.id) return [lake, second].map((l) => ({ ...l, schema: 'dbo' }));
     return workspace === recovery.id ? [lab] : [];
   }
-  async verifyRestore(run: Run, target: Target) {
+  async verifyRestore(run: Run, target: Target, _attempt?: string, previous?: Run) {
     checkTarget(this.plan, target);
     if (
       !run.receipt ||
@@ -264,5 +316,32 @@ export class DemoGateway implements Gateway {
       target.lake.id !== lab.id
     )
       throw new Error('Invalid sample recovery point.');
+    if (previous?.book.restore) {
+      const result = this.jobs.find((j) => j.id === previous.id);
+      if (!result?.receipt || this.cleaned.has(exerciseId(previous.book.restore)))
+        throw new Error('No matching sample checkpoints.');
+      return result.receipt.checks.map((c) => (c.ok ? (c.journal ?? null) : null));
+    }
+  }
+  async verifyRetry(run: Run) {
+    if (
+      !retryEligible(run) ||
+      !this.jobs.some((j) => j.id === run.id && j.receipt?.hash === run.receipt?.hash)
+    )
+      throw new Error('No sample versions are available. Start a full backup.');
+  }
+  async cleanupTest(run: Run, confirmedExercise?: string) {
+    if (
+      !this.context.canWrite ||
+      !this.context.canExecute ||
+      !run.book.restore ||
+      !cleanupEligible(run) ||
+      !this.jobs.some((j) => j.id === run.id && j.receipt?.hash === run.receipt?.hash)
+    )
+      throw new Error('No matching sample test.');
+    const attempt = exerciseId(run.book.restore);
+    if (this.cleaned.has(attempt) || (confirmedExercise !== undefined && confirmedExercise !== attempt))
+      throw new Error('Sample outputs changed or no longer exist.');
+    if (confirmedExercise === attempt) this.cleaned.add(attempt);
   }
 }
