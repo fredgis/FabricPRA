@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  currentGenerator,
   definitionKey,
   errorText,
   normalize,
@@ -139,6 +140,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     !!editing &&
     definitionKey(previewPlan) !==
       definitionKey({ ...basePlan, sources: editing.sources, destination: editing.destination });
+  const upgradeAvailable = !!editing && editing.generator !== currentGenerator;
   const dirty = saved !== draft || editDirty;
   useEffect(() => {
     modified(dirty || busy);
@@ -387,7 +389,8 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   };
   const confirmUpdate = () =>
     perform('Updating notebook', async () => {
-      if (!editing || !edit || !editDirty) throw new Error('Choose a notebook and review the changes.');
+      if (!editing || !edit || (!editDirty && !upgradeAvailable))
+        throw new Error('Choose a notebook and review the changes.');
       const next = await commands.updateNotebook(basePlan, editing, edit.selection);
       const book = next.notebooks.find((b) => b.id === editing.id)!;
       commit(next);
@@ -428,6 +431,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     loadSelection,
     editing,
     editDirty,
+    upgradeAvailable,
     editNotebook,
     confirmUpdate,
     update,

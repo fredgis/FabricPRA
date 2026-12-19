@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <WorkloadManifestConfiguration SchemaVersion="2.0.0">
   <Workload WorkloadName="Org.PRAZoneManager" HostingType="FERemote">
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <RemoteServiceConfiguration>
       <CloudServiceConfiguration>
         <Cloud>Public</Cloud>

@@ -2,6 +2,8 @@
 
 Try the [sample plan](https://pra.asmdb.cloud/demo) before you run a real notebook. The screenshots in this guide use that plan. For a first run in your own tenant, [install the workload](INSTALLATION.md) and pick one disposable file and one small Delta table in a test lakehouse.
 
+If you have lost the original workspace, skip to [Recover manually from ADLS](#recover-manually-from-adls). You need read access to the backup container and a separate recovery environment, not the original workload.
+
 ## Configure a plan
 
 In your workspace, choose **New item > PRA recovery plan** and name it. Configuration opens in **New notebook** mode with nothing checked, even if you reopen a plan that already has notebooks. The empty tree does not mean your previous backup disappeared.
@@ -47,7 +49,9 @@ To deploy a separate notebook, choose **New notebook**, select its sources and c
 
 New backups use `<folder>/fabricpra/<plan-id>/<point-id>/Files/` and `Tables/`. For example, the file `Files/check/message.txt` retains its full path, and the Delta table `Tables/dbo/stores` retains its schema, table name and `_delta_log` directory.
 
-A v0.2 notebook keeps writing `data/0`, `data/1`, etc. A v0.3 notebook keeps its named paths. Journals are available from v0.4 and the native Fabric deletion-vector profile from v0.5. To upgrade **without changing the old notebook**, choose **Notebooks > Prepare new version**. This copies the sources and destination into an editable draft. Review the configuration and choose **Deploy**. Run and verify a backup before explicitly moving the existing trigger using **Assign existing**. Skip scheduling if you want to keep the old trigger untouched. Do not move or rename existing backup objects.
+A v0.2 notebook keeps writing `data/0`, `data/1`, etc. A v0.3 notebook uses named paths. Journals are available from v0.4 and the native Fabric deletion-vector profile from v0.5. Generator 0.7 reads large journals in full and writes a manual recovery map.
+
+To keep the same notebook ID and schedules, choose **Edit existing > Upgrade notebook**, review the proposed change and confirm. To try the new generator on a separate notebook, choose **Notebooks > Prepare new version** and then **Deploy**. Verify a new backup before moving the existing trigger with **Assign existing**. Neither choice moves old points.
 
 ## Run once
 
@@ -64,6 +68,12 @@ Select **Execute** and confirm. Once Fabric accepts the request, open **Notebook
 
 **Retry failed items** is offered when the original versions can be identified. Review the failed sources before confirming. A retry writes a new point, reuses verified data and keeps the original data time. If a source changed or the required Delta version is gone, start a new full backup instead.
 
+### All files matched, but the result is Partial
+
+A file count tells you how many files matched. Each source also needs a complete verification journal. If Spark cannot confirm the journal it wrote, the point stays **Partial** even when the file count is complete. Errors count failed checks, not necessarily missing files. Open **Transfer evidence** on that source. Preserve its files and original receipt. Check the next backup with the updated generator rather than editing the manifest.
+
+![A complete file count with a separate journal warning](images/journal-error.png)
+
 ## Read the charts
 
 ![RPO and RTO gauges, target markers and the filtered execution table](images/executions.png)
@@ -79,6 +89,22 @@ Read each bar against the vertical target marker. RPO is the age of the latest v
 **Refresh** and **Refresh RPO/RTO** reload the receipts without starting a job. **View > Show trends** plots the age of verified copies and the duration of matching restore tests.
 
 ![The RPO history changes only when a newer verified snapshot becomes available](images/trends.png)
+
+## Recover manually from ADLS
+
+Use this procedure if you cannot open the original Fabric site or plan. Keep the original backup read-only. Start on a recovery network that can reach storage, with an identity that does not rely on the missing workspace.
+
+1. In the backup container, open `<folder>/fabricpra/catalog/`. Each text file names the UTC data time, result, workspace, plan and notebook. Choose a **VERIFIED** entry for the sources you need. A later **PARTIAL** point does not replace it. A retry can have the same data time as the original run, so check the point ID as well.
+2. Follow the entry's **Open** path from `fabricpra/`. The first GUID identifies the original plan. The second identifies one backup point. If the catalog is missing, look for `RECOVERY.txt` directly inside each point. Keep the whole directory, including the manifest and journals.
+3. Read `RECOVERY.txt` and `recovery.json`. Match `point`, `asOf` and the source list to the copy you chose. Compare `manifest.json` with `manifestSha256` and an independently retained receipt when available. For example, run `Get-FileHash .\manifest.json -Algorithm SHA256` on a downloaded copy. Stop if the digest differs. For an annotated historical point, `capturedAt` dates the inventory, not the data.
+4. Create empty lakehouses on the recovery site. Record how each `lakehouseId` maps to its new lakehouse. Create any required schemas before loading tables. The old GUIDs are references, not the IDs of the new workspace.
+5. For each file or folder, copy `backupPath` from the point into `sourcePath` in the mapped lakehouse. Preserve the hierarchy. For a folder, compare the relative file names, lengths and SHA-256 digests with its journal. A destination copy will have its own ETags. Never merge streaming checkpoints into an active stream. Confirm the stream's offsets and configuration before restart.
+6. For each table, read `backupPath` as a Delta snapshot, including `_delta_log`. Write into a **new** table at the listed schema and name. Do not select the original source version when reading the snapshot. That version describes the original lakehouse, while the independent snapshot starts at version zero. Compare schema and rows before switching consumers.
+7. Review `notebook.ipynb` as a reference for future **backups**. It is not a restore script. Rebind paths and workspace IDs, grant access to the recovery identity and recreate triggers disabled. Check the schedule time zone and any `metadataWarnings` before enabling triggers. Test a backup and a restore on the recovery site first.
+
+For example, a mapping can say `data/1` in ADLS belongs to `SalesLake/Tables/sales/orders`. Copying the folder into a lakehouse as `data/1` would lose the table's meaning. Use the recorded lakehouse, schema and name. Never infer the table from the folder number or the notebook's current source list.
+
+If an older point has no recovery map, retain its matching plan revision and original receipt. You may still be able to read the data, but the old GUIDs alone cannot recover the friendly names. Neither the map nor the workload recreates a tenant, roles, reports, connections or semantic models.
 
 ## Rehearse recovery
 
@@ -104,7 +130,9 @@ The owner receives Fabric notifications while the editor is open. **Acknowledge*
 
 ## Schedule the next backup
 
-In **Schedules**, check the times and weekday markers on the left. The status counts reflect your search. **Active**, **Paused** and **Draft** narrow the list and the same seven-day calendar. A paused schedule has no upcoming run. A draft on the calendar is a preview, not a live Fabric trigger.
+In **Schedules**, the dot next to each notebook matches its calendar slots and **Next runs**. Use the notebook name to distinguish two rules with the same title. The status counts reflect your search. **Active**, **Paused** and **Draft** filter both the list and the seven-day calendar. A paused rule has no upcoming run. Drafts only show what a proposed schedule would do.
+
+The grid starts at midnight UTC. **Earlier planned** means the time has passed, not that a job ran or succeeded. Check **Executions** for the result. **Next runs** lists future departures only. Use **Previous week**, **Today** and **Next week** to change the dates. If a Tuesday/Saturday rule starts next Tuesday, its first Saturday belongs to the next week.
 
 ![Status counts, active weekdays and the next scheduled times in the UTC calendar](images/schedules.png)
 

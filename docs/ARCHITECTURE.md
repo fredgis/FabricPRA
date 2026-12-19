@@ -13,7 +13,7 @@ For a missing or unexpected result, start with [which backup the gauges describe
 | Boundary | Reads | Writes |
 | --- | --- | --- |
 | Browser inside Fabric | Plan, authorized inventory, jobs, manifests and journals | Plan and notebook definitions, native triggers, optional shared incident state, requested archives or reviewed test cleanup |
-| Backup Spark job | Selected OneLake files, folders and pinned Delta snapshots | A new ADLS point with object journals and a manifest |
+| Backup Spark job | Selected OneLake files, folders and pinned Delta snapshots; available plan and trigger settings | A new ADLS point with journals, manifest, recovery files and one catalog entry |
 | Recovery Spark job | Verified backup, previous checkpoints and the isolated target | New objects in a different workspace and a separate receipt |
 | Optional private workers | Authorized Fabric history and configured policies | Cosmos operational history or the shared incident inbox |
 
@@ -33,7 +33,7 @@ There are two network paths to check when storage is private. The operator's bro
 | Recovery point | ADLS Gen2 | The copied data, object journals and manifest follow the account's storage policies. Losing job history does not delete them. |
 | Evidence and incidents | Local download, optional ADLS archive or shared inbox | Report expiry and backup retention are separate. Without a shared inbox, the editor only keeps acknowledgements in the current browser. |
 
-The editor does not rebuild a missing Fabric plan by scanning storage. Preserve the Fabric item and notebook links. The portable selection file is for creating another configuration; it omits job IDs, live links and credentials.
+For an ordinary retry, keep the Fabric item and notebook links. In a disaster, [recover the data directly from ADLS](QUICKSTART.md#recover-manually-from-adls). The recovery files describe the point without querying Fabric. They differ from **Export plan**, which prepares a selection for another workspace and omits job IDs, live links and credentials.
 
 ## Plan and job identity
 
@@ -66,6 +66,8 @@ If the creation response never arrives, retry the same change in the same editor
 For example, select `Files/check/message.txt` and `Tables/dbo/stores` in one lakehouse and set the folder to `pra`. The container then holds the following paths. Angle brackets stand for identifiers, not literal folder names.
 
 ```text
+pra/fabricpra/catalog/
+  <UTC>__<outcome>__<workspace>__<plan>__<notebook>__<point-id>.txt
 pra/fabricpra/<plan-id>/
   <point-id>/
     Files/check/message.txt
@@ -74,6 +76,9 @@ pra/fabricpra/<plan-id>/
     journal/0.json
     journal/1.json
     manifest.json
+    RECOVERY.txt
+    recovery.json
+    notebook.ipynb
   <test-attempt-id>/manifest.json
   reports/<report-sha256>.json
   alerts/<scope-sha256>.json
@@ -83,7 +88,26 @@ When several lakehouses contribute sources, the next directory below `Files` or 
 
 `manifest.json` records the ordered source keys, counts, verified bytes, digests, Delta versions and outcome. Spark reads the file back, hashes the exact text and returns the receipt **with** the hash as the notebook exit value. The stored manifest does not contain its own hash. The reader checks the hash, counts, source order, operation, plan and deployment signature. SHA-256 detects inconsistency. It is not an independent signature of who wrote the data.
 
-Deployments without `layout` retain the v0.2 generator and `data/<index>` paths. A named layout without `generator` identifies v0.3. Updating the site does not rewrite old notebooks or points. Starting with v0.4, notebooks write `journal/<index>.json` per object. The receipt contains each journal hash and separate totals for files, verified files, bytes, errors and omissions. The verifier derives expected paths from the deployment, not from an arbitrary manifest path. Each journal or manifest is limited to 1 MiB.
+Deployments without `layout` retain the v0.2 generator and `data/<index>` paths. A named layout without `generator` identifies v0.3. Starting with v0.4, notebooks write `journal/<index>.json` per object. The receipt contains each journal hash and separate totals for files, verified files, bytes, errors and omissions. The verifier derives expected paths from the deployment, not from an arbitrary manifest path.
+
+### Reading the complete journal
+
+A file count measures the data transfer. An object check also requires a readable journal. A folder with thousands of small files can produce a larger journal than a single large data file. In an earlier generator, the Spark file preview could return only the first 100 KiB even when the caller asked for more. The notebook compared that prefix with the whole journal, then tried to record a second journal at the same path. Two errors could therefore describe one failed check, not two missing files.
+
+Generator 0.7 reads the full Hadoop stream and checks its length and available ETag. It refuses to overwrite evidence. A failed journal check retains its original cause and cannot promote the point. Manifests have a 1 MiB limit. The current per-object journal limit is 16 MiB, up from 1 MiB in earlier generators. The restore and resume paths use the same reader.
+
+### How a point describes itself
+
+The notebook writes `manifest.json` and checks its hash before publishing recovery files. It takes the source paths and lakehouse names from the deployed selection, reads the workspace and notebook identity from the Spark context and requests the current plan settings and native schedules. If those extra reads fail, `metadataWarnings` lists the gap. A missing schedule listing does not prove there were no schedules.
+
+| File | How to use it on the recovery site |
+| --- | --- |
+| `RECOVERY.txt` | Read the outcome and the mapping from each stored path to the original lakehouse and relative path. It includes a short recovery checklist. |
+| `recovery.json` | Match `plan.id`, `point`, `asOf`, `manifestSha256` and the notebook signature. Each object identifies its lakehouse, kind, schema, original path, stored path, Delta source version when applicable and checks. Schedules describe the capture time. |
+| `notebook.ipynb` | Inspect the generated backup cells without user-added cells or outputs. The reference omits the recovery publisher so it cannot recursively embed itself. It is not a restore notebook. |
+| `catalog/*.txt` | Pick a point by UTC data time, status and notebook without opening every GUID directory. Each file references exactly one point. Parallel runs never update a shared index file. |
+
+`origin: backfill` identifies older copies annotated later. In that case, `capturedAt` describes when the settings were inventoried, not when the data was backed up. Additional checks recorded in `independentCheck` never replace the original receipt or change the original result. If a catalog entry is missing, start from the point directory. Keep its files together and verify them against a separate trusted copy of the receipt when available.
 
 ### Files and folders
 
@@ -148,7 +172,7 @@ Reports can be downloaded or archived at `reports/<sha256>.json` under the plan 
 | RPO is visible but RTO is missing | Exact point ID, hash and test date | The latest verified copy may never have been tested. Test that copy, or inspect the previous exercise separately. |
 | Restore simulation succeeds, Spark cannot read ADLS | Target workspace endpoints and Spark identity | The operator and the Spark job use separate network paths and permissions. |
 
-For the implementation, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/journalNotebook.ts), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/clients/JobReceipt.ts) and [scope selection](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/recoveryScope.ts).
+For implementation details, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/journalNotebook.ts), [manual recovery files](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/recoveryDocuments.py), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/clients/JobReceipt.ts) and [scope selection](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/recoveryScope.ts).
 
 ## Optional Cosmos history worker
 

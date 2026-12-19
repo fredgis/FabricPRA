@@ -43,6 +43,7 @@ export function execute(book: Deployment, storage: Record<string, string>, fault
   return JSON.parse(
     execFileSync('python', ['-B', fixture], {
       input: JSON.stringify({ cells, storage, fault }),
+      maxBuffer: 12 * 1024 * 1024,
       encoding: 'utf8',
     })
   );

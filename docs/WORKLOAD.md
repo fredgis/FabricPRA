@@ -26,9 +26,9 @@ There are two deployments. Your web host serves HTML, JavaScript, styles, screen
 
 | File or directory | Destination | Common mistake |
 | --- | --- | --- |
-| `FabricPRA-v0.6.zip` | Extract it on the machine you use for installation. | Uploading the entire ZIP to Fabric. |
+| `FabricPRA-v0.7.zip` | Extract it on the machine you use for installation. | Uploading the entire ZIP to Fabric. |
 | `site/` | Publish its contents at the root of your dedicated HTTPS site. | Publishing the parent folder so `/assets/` resolves to the wrong place. |
-| `build/out/Org.PRAZoneManager.1.5.0.nupkg` | Upload your own generated package to the Fabric workload catalog. | Installing the CI reference package, which points to a fictitious site and identity. |
+| `build/out/Org.PRAZoneManager.1.6.0.nupkg` | Upload your own generated package to the Fabric workload catalog. | Installing the CI reference package, which points to a fictitious site and identity. |
 
 ### Which version matters
 
@@ -37,9 +37,9 @@ There are two deployments. Your web host serves HTML, JavaScript, styles, screen
 ## From New item to an open editor
 
 1. The operator chooses **Create** or **Workspace > New item**, then **PRA recovery plan**. The host owns the naming dialog and item creation. Cancelling leaves the workspace unchanged.
-2. On success the host sends `item.onCreationSuccess` with the new object's ID. The [workload worker](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/index.worker.ts) asks Fabric to open `/PRAZoneConfig-editor/<item-id>`. Two callbacks for the same item share the in-flight open request. On failure, the worker shows a notification rather than creating another item.
-3. Fabric embeds the [application](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/main.tsx) in an iframe. The [UI entry point](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/index.ui.tsx) reads the host theme and subscribes to changes. Fabric draws the global navigation, search and workspace tabs. The ribbon and the four tabs below it belong to FabricPRA.
-4. The [Fabric adapter](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/clients/FabricGateway.ts) resolves a single item ID, confirms its type and workspace, checks permissions and requests its definition. A new item may not have a plan part yet. A failed request or a definition from another workspace stops the load instead of creating an empty replacement.
+2. On success the host sends `item.onCreationSuccess` with the new object's ID. The [workload worker](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/index.worker.ts) asks Fabric to open `/PRAZoneConfig-editor/<item-id>`. Two callbacks for the same item share the in-flight open request. On failure, the worker shows a notification rather than creating another item.
+3. Fabric embeds the [application](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/main.tsx) in an iframe. The [UI entry point](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/index.ui.tsx) reads the host theme and subscribes to changes. Fabric draws the global navigation, search and workspace tabs. The ribbon and the four tabs below it belong to FabricPRA.
+4. The [Fabric adapter](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/clients/FabricGateway.ts) resolves a single item ID, confirms its type and workspace, checks permissions and requests its definition. A new item may not have a plan part yet. A failed request or a definition from another workspace stops the load instead of creating an empty replacement.
 
 ![Configuration on arrival: an unchecked OneLake tree and a separate action to load the saved selection](images/new-notebook.png)
 
@@ -86,6 +86,7 @@ On save, the editor checks the current `revision`, preserves every unrelated par
 | Generate or download | The local preview or a downloaded IPYNB file. | No |
 | Deploy | Creates or reuses a native notebook and saves its link. | No |
 | Confirm update | Changes the generated code under the existing notebook ID. Future triggers use that code. | No |
+| Upgrade notebook | Opens the same review for a newer generator without changing the source selection. | No |
 | Execute | Deploys if necessary, then requests one notebook job. | Yes |
 | Run in Notebooks | Requests a job on the selected managed backup. | Yes |
 | Save draft in Schedules | Stores a proposed rule with no live trigger. | No |
@@ -109,6 +110,8 @@ The Jobs API addresses the notebook, not the custom plan. The paths below are re
 
 After a run finishes, the editor checks the exit value against the correct notebook revision. Only a valid receipt can establish a recovery point. For an example with a partial copy and an earlier usable point, see [the operator guide](QUICKSTART.md#read-the-charts).
 
+The backup notebook also writes a [manual recovery map](QUICKSTART.md#recover-manually-from-adls) to storage. That map belongs to the point and travels with it. You can read it even if the web host, the custom item and the original workspace no longer exist. Rebuilding a recovery environment is an operator task; the workload does not recreate the tenant.
+
 ## Identity and publication
 
 The SDK asks Microsoft Entra for delegated access to Fabric and Azure Storage separately. The app registration identifies the workload. It does not turn the operator into a workspace contributor. Fabric decides whether the operator can read the item, create a notebook or run a job. Storage permissions and the client network decide whether the browser can read a manifest. The Spark run identity also needs its own route and data permissions. Review [who can do what](INSTALLATION.md#who-can-do-what) before you enable a trigger.
@@ -120,7 +123,7 @@ To update the editor, publish the site under the same hostname and reopen the it
 | Environment | What it can tell you | What it cannot tell you |
 | --- | --- | --- |
 | [Standalone demo](https://pra.asmdb.cloud/demo) | How to select sources, read the timeline and try an interrupted restore. Reload resets its sample data. | Whether your tenant accepted the workload or Spark can write to your container. |
-| [Browser host fixture](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/tests/browser/host.spec.ts) | How the editor and worker respond to creation, cancellation, theme, focus and tab events on both supported parent origins. | Whether a signed-in user has permission in either portal. The fixture handles the requests locally. |
+| [Browser host fixture](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/tests/browser/host.spec.ts) | How the editor and worker respond to creation, cancellation, theme, focus and tab events on both supported parent origins. | Whether a signed-in user has permission in either portal. The fixture handles the requests locally. |
 | Your Fabric workspace | Whether the catalog, Entra registration, host and permissions work together. | Whether your data can be recovered until you actually restore and read it back. |
 
 Outside an iframe, `/PRAZoneConfig-editor/<item-id>` asks you to open the item from Fabric. It does not fall back to the demo. If the demo works but your item does not open, check the active package's hostname, the SPA fallback for the editor path, the allowed frame origins and the Entra redirects. If you can open the item but cannot run it, start with **Recheck permissions**.

@@ -67,7 +67,8 @@ async function simulatedRun(
   minutes: number,
   length: number,
   status: Run['status'],
-  original?: Receipt
+  original?: Receipt,
+  journalError = false
 ): Promise<Run> {
   const started = at(minutes);
   const run: Run = { id: sampleId(200 + n), started, book, status };
@@ -90,28 +91,33 @@ async function simulatedRun(
     checks: await Promise.all(
       book.sources.map(async (s, i) => {
         const files = s.kind === 'file' ? 1 : ([1, 7, 6, 9, 25][i] ?? 4);
-        const ok = !(status === 'partial' && i === book.sources.length - 1);
+        const failedJournal = journalError && s.kind === 'file';
+        const ok = !(status === 'partial' && (journalError ? failedJournal : i === book.sources.length - 1));
         const hash = original?.checks[i]?.digest ?? (await digest(`sample-${n}-${i}`));
         return {
           source: keyOf(s),
           backupPath: paths?.[i],
           files,
-          verified: ok ? files : files - 1,
-          bytes: (ok ? files : files - 1) * (i + 1) * 2983121,
+          verified: ok || failedJournal ? files : files - 1,
+          bytes: (ok || failedJournal ? files : files - 1) * (i + 1) * 2983121,
           ok,
           version: s.kind === 'delta' ? 28 + i : undefined,
           digest: ok ? hash : undefined,
-          reason: ok ? undefined : 'File inventory changed',
+          reason: ok
+            ? undefined
+            : failedJournal
+              ? 'Verify object journal: OSError'
+              : 'File inventory changed',
           ...(book.generator
             ? {
                 checkedAt: run.ended,
-                errors: 0,
-                omitted: ok ? 0 : 1,
+                errors: failedJournal ? 1 : 0,
+                omitted: ok || failedJournal ? 0 : 1,
                 journal: ok
                   ? (book.restore?.resume?.checkpoints[i] ?? (await digest(`journal-${n}-${i}`)))
                   : undefined,
                 fingerprint: s.kind === 'delta' ? undefined : hash,
-                retryable: !ok && !book.restore,
+                retryable: !ok && !book.restore && !failedJournal,
                 reused: !!book.restore?.resume?.checkpoints[i] || (!!book.retry && !!original?.checks[i]?.ok),
               }
             : {}),
@@ -177,7 +183,7 @@ export class DemoGateway implements Gateway {
     demo.jobs = [
       ...(await Promise.all([
         ...copies.map((b, i) => simulatedRun(plan, b, i + 9, -4 - i * 3, 0, 'running')),
-        simulatedRun(plan, primary, 1, -60, 9, 'partial'),
+        simulatedRun(plan, primary, 1, -60, 9, 'partial', undefined, options.has('journalError')),
         simulatedRun(plan, exercise, 8, -99, 23, interrupted ? 'partial' : 'verified', complete.receipt),
         complete,
         simulatedRun(plan, copies[1], 3, -185, 6, 'failed'),

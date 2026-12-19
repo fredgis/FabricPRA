@@ -48,7 +48,7 @@ export interface Deployment extends Item, Selection {
   workspaceId: string;
   signature: string;
   layout?: BackupLayout;
-  generator?: '0.4.0' | '0.5.0';
+  generator?: '0.4.0' | '0.5.0' | '0.7.0';
   retry?: { point: string; digest: string; signature: string };
   restore?: {
     target: Target;

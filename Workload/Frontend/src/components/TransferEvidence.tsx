@@ -1,7 +1,7 @@
 import { ArrowRightRegular, CheckmarkCircleRegular, WarningRegular } from '@fluentui/react-icons';
 import { useWords } from '../context/WorkloadContext';
 import { backupPaths, count, displayDuration, recoveryPaths } from '../model';
-import { exerciseId } from '../recoveryEvidence';
+import { exerciseId, journalFailure } from '../recoveryEvidence';
 import type { Check, Deployment, Run } from '../types';
 import { bytes } from './common';
 import { SourceIcon } from './OneLakeTreeBrowser';
@@ -30,15 +30,21 @@ export function FileSummary({ run }: { run: Run }) {
     verified = count(run, 'verified');
   if (!run.receipt || files == null || verified == null) return null;
   const gap = files - verified;
+  const journalOnly = !gap && run.receipt.checks.some(journalFailure);
   const issue = gap === 1 ? t('1 file not verified') : `${gap} ${t('files not verified')}`;
   return (
     <section className="integrity-summary">
       <div className="section-title">
-        <h3 className={gap ? 'attention' : undefined}>
+        <h3 className={gap || journalOnly ? 'attention' : undefined}>
           {gap ? (
             <>
               <WarningRegular aria-hidden />
               {issue}
+            </>
+          ) : journalOnly ? (
+            <>
+              <WarningRegular aria-hidden />
+              {t('Journal not confirmed')}
             </>
           ) : (
             t('File checks')
@@ -49,6 +55,13 @@ export function FileSummary({ run }: { run: Run }) {
         </strong>
       </div>
       <FileBar files={files} verified={verified} label={t('Total')} />
+      {journalOnly ? (
+        <p>
+          {t(
+            'All files matched, but a verification journal could not be confirmed. The error count is not a count of missing files.'
+          )}
+        </p>
+      ) : null}
       <div className="integrity-counts">
         <span>
           {t('Verified volume')} <b>{bytes(count(run, 'bytes'))}</b>
@@ -67,13 +80,15 @@ export function FileSummary({ run }: { run: Run }) {
 function CheckResult({ check }: { check: Check }) {
   const t = useWords();
   const reason = check.reason;
-  const failure = reason?.startsWith('Unsupported Delta')
-    ? t('Unsupported Delta variant')
-    : reason?.startsWith('Empty inventory')
-      ? t('Empty inventory')
-      : reason?.startsWith('File inventory')
-        ? t('File list changed or copy incomplete')
-        : t('Check failed');
+  const failure = journalFailure(check)
+    ? t('Journal not confirmed')
+    : reason?.startsWith('Unsupported Delta')
+      ? t('Unsupported Delta variant')
+      : reason?.startsWith('Empty inventory')
+        ? t('Empty inventory')
+        : reason?.startsWith('File inventory')
+          ? t('File list changed or copy incomplete')
+          : t('Check failed');
   return (
     <>
       <div className="integrity-counts">
