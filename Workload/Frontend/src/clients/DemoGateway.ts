@@ -11,6 +11,7 @@ import {
   validateSelection,
 } from '../model';
 import { asNative, blankRule } from '../schedules';
+import { keepMonitoring } from '../recoveryScope';
 import { cleanupEligible, exerciseId, retryEligible, transferTotals } from '../recoveryEvidence';
 import type {
   Context,
@@ -138,6 +139,7 @@ export class DemoGateway implements Gateway {
     canWrite: true,
   };
   private plan = emptyPlan(this.context);
+  private slowDeploy = false;
   private jobs: Run[] = [];
   private readonly schedules: Record<string, NativeSchedule[]> = {};
   private readonly submissions = new Map<string, { time: number; sequence: number }>();
@@ -145,6 +147,7 @@ export class DemoGateway implements Gateway {
 
   static async create(options = new URLSearchParams()) {
     const demo = new DemoGateway();
+    demo.slowDeploy = options.has('slowDeploy');
     demo.context.canWrite = !options.has('readonly');
     demo.context.canExecute = demo.context.canWrite;
     if (options.has('empty')) return demo;
@@ -224,7 +227,7 @@ export class DemoGateway implements Gateway {
     validatePlan(plan, this.context);
     if (!this.context.canWrite) throw new Error('Read-only plan.');
     if (plan.revision !== this.plan.revision) throw new Error('Reload the plan before editing it.');
-    this.plan = structuredClone({ ...plan, revision: crypto.randomUUID() });
+    this.plan = structuredClone({ ...keepMonitoring(this.plan, plan), revision: crypto.randomUUID() });
     return this.load();
   }
   async children(parent?: Node) {
@@ -269,6 +272,7 @@ export class DemoGateway implements Gateway {
     });
   }
   async deploy(book: Deployment) {
+    if (this.slowDeploy) await new Promise((resolve) => setTimeout(resolve, 5000));
     return { id: crypto.randomUUID(), name: book.name };
   }
   async replaceNotebook(before: Deployment, after: Deployment) {

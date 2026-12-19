@@ -1,10 +1,23 @@
 # Your first backup
 
-Use the [interactive demo](https://pra.asmdb.cloud/demo) to practice, or [install the workload](INSTALLATION.md) to run real notebooks. The screenshots below use sample data. Start with a disposable file and a small Delta table in a test lakehouse.
+Try the [sample plan](https://pra.asmdb.cloud/demo) before you run a real notebook. The screenshots in this guide use that plan. For a first run in your own tenant, [install the workload](INSTALLATION.md) and pick one disposable file and one small Delta table in a test lakehouse.
 
 ## Configure a plan
 
-Open your workspace, choose **New item > PRA recovery plan**, name the item and open **Configuration**. Expand a lakehouse. Select a file under `Files` and an entire table under `Tables`. A selected folder already includes its children. Selecting a directory under `_delta_log` is not supported.
+In your workspace, choose **New item > PRA recovery plan** and name it. Configuration opens in **New notebook** mode with nothing checked, even if you reopen a plan that already has notebooks. The empty tree does not mean your previous backup disappeared.
+
+![New notebook with no sources selected and controls for the expanded lakehouse](images/new-notebook.png)
+
+Expand a lakehouse. Select a file under `Files` and a whole table under `Tables`. If the lakehouse uses schemas, open the schema first. Don't select `_delta_log` or individual Parquet files inside a Delta table.
+
+| To do this | Choose |
+| --- | --- |
+| Start from the last saved sources | **Load saved selection**. You can also do this with read access. |
+| Include a whole lakehouse | **Select all** under its name. This reads every table schema, even collapsed or filtered ones. A nonempty `Files` folder counts as one recursive source. |
+| Remove one lakehouse from the draft | **Deselect all** under its name. Other lakehouses stay selected. |
+| Change a scheduled backup | **Edit existing**. This opens the sources for the notebook you choose, which can differ from the last saved selection. |
+
+Each notebook accepts up to 100 sources. If a schema cannot be read or the combined selection would exceed 100, the editor keeps your previous choice. Split the work across notebooks. If you want only some files, clear the top-level `Files` checkbox before choosing individual files or subfolders.
 
 **Run in** identifies the execution workspace. A backup plan cannot combine workspaces. To reuse the plan elsewhere, select **Export plan**, create an item in the other workspace and choose **Import plan**. Match each lakehouse explicitly. **Apply to draft** leaves the current notebook and schedule links intact. Check the destination and permissions before saving. Do not share the template publicly: it includes paths and the storage destination.
 
@@ -12,7 +25,11 @@ Enter an ADLS Gen2 account **name**, a container and an optional relative folder
 
 ![OneLake selection and PySpark preview](images/configuration.png)
 
-Select **Save** to persist your plan. Inspect the generated cells or download the IPYNB. **Deploy** creates or links the matching notebook and offers scheduling options. Choose **Skip** for your first run. Neither saving nor deployment starts a transfer.
+Choose **Save**. Inspect the PySpark cells or download the IPYNB. **Deploy** creates or links a matching notebook without running it. Stay on Configuration to see the scheduling dialog, then choose **Skip** for your first run.
+
+If you switch tabs, watch the progress indicator beside **Home**, **View** and **Help**. When deployment finishes, **Set schedule** opens the same options without taking you back to Configuration. **View > Session activity** shows recent actions. [Try a slower deployment in the demo](https://pra.asmdb.cloud/demo?slowDeploy) by selecting a new set of sources and clicking **Deploy**.
+
+![Deployment in progress while the operator checks Executions](images/deploying.png)
 
 ## Edit an existing notebook
 
@@ -26,7 +43,7 @@ The operation refuses a running notebook or changed code. If Fabric updated the 
 
 ## Keep existing backups
 
-To deploy another notebook, use **New notebook**, change the selection or destination and click **Deploy**. An exact match reuses an existing notebook. No other notebook, trigger or previous recovery point is changed.
+To deploy a separate notebook, choose **New notebook**, select its sources and click **Deploy**. An exact match reuses an existing notebook. Deployment does not edit other notebooks, move a trigger or overwrite an earlier recovery point.
 
 New backups use `<folder>/fabricpra/<plan-id>/<point-id>/Files/` and `Tables/`. For example, the file `Files/check/message.txt` retains its full path, and the Delta table `Tables/dbo/stores` retains its schema, table name and `_delta_log` directory.
 
@@ -51,11 +68,17 @@ Select **Execute** and confirm. Once Fabric accepts the request, open **Notebook
 
 ![RPO and RTO gauges, target markers and the filtered execution table](images/executions.png)
 
-The top row shows the last usable backup, the success rate, the next plan schedule and active executions. Success rate is verified backups divided by verified, partial and failed backups. Running, cancelled and unverified jobs and restore exercises do not inflate the rate. The next schedule is independent of history filters.
+The top row shows the last usable backup, the success rate, the next plan schedule and active executions. In the sample, six verified backups out of eight finished attempts give a 75% success rate. Partial and failed backups count in the denominator. Running, cancelled and unverified jobs and restore exercises do not. The next schedule comes from the plan, regardless of the history filters.
 
 History defaults to seven UTC calendar days. Filter by workspace, notebook or exact ID. Use the filter icon for period, source, data date, integrity and last exercise. **Export history** downloads the complete filtered result, not just the current page. **Latest run** and **Locate verified copy** move keyboard focus to the corresponding row. **Details** opens the per-object evidence and actions.
 
-The two horizontal gauges compare the **current plan** to its objectives, regardless of table filters. The vertical line marks the target. RPO is the age of the last verified snapshot. RTO is the duration of the matching verified restore test. No evidence means **Not measured**, not zero. Choose **View > Show trends** for the historical charts. **Refresh** and the refresh icon alongside the objectives both reload job receipts, even while monitoring another job.
+Use **Recovery scope** above the gauges to choose the backup to inspect. History filters affect the table, not this choice. If the monitored notebook has no runs yet, a note explains why the dashboard is showing an earlier verified backup. The picker names that backup. Select the new notebook to check its own progress.
+
+Read each bar against the vertical target marker. RPO is the age of the latest verified data for that scope. RTO is the duration of a verified restore of that exact copy. A missing measurement is not zero. The display uses minutes below one hour and hours with minutes after that. At 10:05, the 08:00 point reads **2 h 05 min**. Enter targets in minutes when editing them.
+
+**Refresh** and **Refresh RPO/RTO** reload the receipts without starting a job. **View > Show trends** plots the age of verified copies and the duration of matching restore tests.
+
+![The RPO history changes only when a newer verified snapshot becomes available](images/trends.png)
 
 ## Rehearse recovery
 
@@ -71,16 +94,28 @@ Choose **Test restore** on a verified backup. Select a different workspace and a
 
 ## Define objectives and keep evidence
 
-Open **Manage alerts** from **Executions**. Set targets in minutes (0 disables a target), test validity in days and the alert owner's Entra object ID, or select **Assign to me**. The owner receives Fabric notifications. **Acknowledge** silences the current incident. A return to target is reported separately. Enable the shared inbox and [configure background monitoring](INSTALLATION.md#optional-background-alerts) to coordinate across devices or deliver email while the editor is closed.
+In **Executions > Manage alerts**, select the backup to monitor. Changing **Recovery scope** to inspect another notebook does not change this setting. Enter the targets in minutes (0 disables a target), set the test validity in days and enter the alert owner's Entra object ID or choose **Assign to me**. Save the objectives.
 
-**Export report** downloads the current JSON evidence. Open **Recovery objectives** to download a text report or choose **Archive in ADLS**. This writes a separate, read-back-verified JSON report with the configured expiry. The default retention is 90 days. It does not set a lifetime on the actual backups. Archiving requires a connected plan, a verified point, complete history and [Blob access](INSTALLATION.md#network-paths).
+The owner receives Fabric notifications while the editor is open. **Acknowledge** silences the current incident. The owner hears separately when the backup meets its target again. Enable the shared inbox and [configure background monitoring](INSTALLATION.md#optional-background-alerts) to share acknowledgements across devices or deliver email when the editor is closed.
+
+**Export report** downloads JSON for the scope you are viewing. Open **Recovery objectives** to download a text report. For the monitored scope, **Archive in ADLS** writes a separate JSON report and reads it back. The default expiry is 90 days. It does not set a lifetime on the backups themselves. Archiving requires a connected plan, a verified point, complete history and [Blob access](INSTALLATION.md#network-paths).
 
 ![Recovery objectives with manual refresh and UTC measurement time](images/objectives.png)
 
 ## Schedule the next backup
 
-In **Schedules**, create a draft or pick a deployed backup notebook. Use UTC daily, weekly or interval times. Check the next occurrences, the end date and the identity that will own the trigger. Save and confirm the trigger in the notebook's Fabric scheduler. A draft is a preview only. A paused or expired trigger will not protect new data.
+In **Schedules**, check the times and weekday markers on the left. The status counts reflect your search. **Active**, **Paused** and **Draft** narrow the list and the same seven-day calendar. A paused schedule has no upcoming run. A draft on the calendar is a preview, not a live Fabric trigger.
 
-**Notebooks** starts with PRA notebooks in this workspace and the plan's linked exercises. **All workspace** includes external notebooks in read-only mode. An unavailable listing is not an empty listing. Retry the read; only a confirmed absence with no dependent trigger or pending run can be explicitly unlinked. This removes a plan reference, not a Fabric notebook.
+![Status counts, active weekdays and the next scheduled times in the UTC calendar](images/schedules.png)
+
+Choose **New schedule** to create a draft or pick a deployed backup notebook. Use UTC daily, weekly or interval times. Check the next occurrences, the end date and the identity that will own the trigger. Save and confirm the trigger in the notebook's Fabric scheduler.
 
 If a schedule creation times out, retry the same change in the same editor. The editor looks for the matching paused trigger before making another request. If attribution is ambiguous or the editor was closed during the change, inspect the actual triggers in Fabric before proceeding. Do not enable both the old and new rules.
+
+## Find a notebook or a failed run
+
+Use **Backups**, **Restore tests** or **Outside the plan** to narrow the list. The counts follow the current search and workspace scope. Select a notebook to see its sources, destination, next runs and history. Open a marker in the run strip for the matching execution. In the sample, choose the notebook for `orders.parquet` and open its failed run to see the storage access error.
+
+![Notebooks: source summary, upcoming triggers and run durations for the selected backup](images/notebooks.png)
+
+**All workspace** includes external notebooks in read-only mode. If the listing fails, retry before concluding that a notebook is missing. You can unlink a missing notebook only after Fabric confirms the absence and there is no dependent trigger or pending request. Unlinking removes a plan reference. It never deletes a Fabric notebook.

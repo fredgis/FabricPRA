@@ -13,6 +13,8 @@ import {
 import { useEditor, useWords } from '../context/WorkloadContext';
 import {
   count,
+  definitionKey,
+  displayDuration,
   errorText,
   metrics,
   objectives,
@@ -22,6 +24,7 @@ import {
   utc,
 } from '../model';
 import { exerciseId, expiredEvidence, resumeEligible } from '../recoveryEvidence';
+import { monitoredPlan } from '../recoveryScope';
 import type { Deployment, Item, Run, Target } from '../types';
 import { BookLink, BookName, bytes, Clock, Feedback, Modal, saveFile, State, states } from './common';
 import { RecoveryActions } from './RecoveryActions';
@@ -518,12 +521,8 @@ function Gauge({ title, ms, goal, stale }: { title: string; ms?: number; goal: n
     <div className={`gauge ${ratio === undefined ? '' : ratio > 1 ? 'attention' : 'ok'}`}>
       <h3>{title}</h3>
       <div className="gauge-value">
-        {ms == null
-          ? t('Not measured')
-          : ms < 60000
-            ? `${Math.round(ms / 1000)} s`
-            : `${Number((ms / 60000).toFixed(1))} min`}{' '}
-        {goal > 0 ? <small>/ {goal} min</small> : null}
+        {ms == null ? t('Not measured') : displayDuration(ms, t('en-US'))}{' '}
+        {goal > 0 ? <small>/ {displayDuration(goal * 60000, t('en-US'))}</small> : null}
       </div>
       <div className="scale" aria-hidden>
         <span style={{ width: `${Math.min(100, 50 * (ratio ?? 0))}%` }} />
@@ -536,14 +535,22 @@ function Gauge({ title, ms, goal, stale }: { title: string; ms?: number; goal: n
           : ratio === undefined
             ? t('No matching evidence')
             : ratio > 1
-              ? `${t('Over target by')} ${Math.ceil((ms ?? 0) / 60000 - goal)} min`
+              ? `${t('Over target by')} ${displayDuration((ms ?? 0) - goal * 60000, t('en-US'))}`
               : t('Within target')}
     </div>
   );
 }
 
 function Objectives() {
-  const { panel } = useEditor();
+  const { panel, recovery, policyPlan, basePlan } = useEditor();
+  const [monitorId, setMonitorId] = useState(basePlan.objectiveNotebookId ?? '');
+  const managing = panel?.kind === 'alerts';
+  const plan = managing
+    ? monitoredPlan({ ...basePlan, objectiveNotebookId: monitorId || undefined })
+    : panel?.kind === 'objectives' && panel.monitored
+      ? policyPlan
+      : recovery.plan;
+  const otherScope = definitionKey(plan) !== definitionKey(policyPlan);
   const ownerInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (panel?.kind !== 'alerts') return;
@@ -551,7 +558,6 @@ function Objectives() {
     return () => cancelAnimationFrame(frame);
   }, [panel?.kind]);
   const {
-      plan,
       gateway,
       inventory,
       show,
@@ -577,6 +583,7 @@ function Objectives() {
   const now = observedAt ?? gateway.sampleTime ?? Date.now();
   const { latest, exercise, age, elapsed, stale } = objectives(plan, inventory.runs, now);
   const changed =
+    monitorId !== (basePlan.objectiveNotebookId ?? '') ||
     plan.rpo !== rpo ||
     plan.rto !== rto ||
     days !== (plan.maxExerciseDays ?? 30) ||
@@ -600,8 +607,8 @@ function Objectives() {
     const lines = [
       `FabricPRA recovery report${gateway.demo ? ' (sample data)' : ''}`,
       report.asOf,
-      `RPO: ${plan.rpo} min, age: ${age == null ? 'not measured' : Math.round(age / 60000) + ' min'}`,
-      `RTO: ${plan.rto} min, test: ${elapsed == null ? 'not measured' : Math.round(elapsed / 60000) + ' min'}`,
+      `RPO: ${displayDuration(plan.rpo * 60000)}, age: ${age == null ? 'not measured' : displayDuration(age)}`,
+      `RTO: ${displayDuration(plan.rto * 60000)}, test: ${elapsed == null ? 'not measured' : displayDuration(elapsed)}`,
       `Delta (ms): RPO ${report.varianceMs.rpo ?? 'N/A'}, RTO ${report.varianceMs.rto ?? 'N/A'}`,
       `Exercise validity: ${days} days. Expired: ${stale}. Archive retention: ${retention} days.`,
       ...report.scope,
@@ -644,6 +651,7 @@ function Objectives() {
               }
               onClick={() =>
                 void persist({
+                  ...(managing ? { objectiveNotebookId: monitorId || undefined } : {}),
                   rpo,
                   rto,
                   maxExerciseDays: days,
@@ -659,11 +667,33 @@ function Objectives() {
         </>
       }
     >
-      <p>
-        {t(
-          'Current configuration, independent of table filters. RTO uses the last verified exercise for this exact copy.'
-        )}
-      </p>
+      {managing && writable && recovery.books.length ? (
+        <Field
+          label={t('Monitor backup')}
+          hint={t('This selection controls alerts. The history filters only change the table.')}
+        >
+          <Select value={monitorId} onChange={(_, d) => setMonitorId(d.value)}>
+            <option value="">
+              {t('Saved selection')} ({basePlan.sources.length} {t('sources')})
+            </option>
+            {recovery.books.map((b) => (
+              <option key={b.id} value={b.id}>
+                {inventory.available.find((n) => n.id === b.id)?.name ?? b.name} · {b.sources.length}{' '}
+                {t('sources')}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      {!managing && recovery.book && panel?.kind === 'objectives' && !panel.monitored ? (
+        <BookName book={recovery.book} />
+      ) : null}
+      <p>{t('RTO measures the last verified restore test for this exact copy.')}</p>
+      {!managing && otherScope ? (
+        <Feedback>
+          {t('You are viewing a different backup. Manage alerts to change which one the plan monitors.')}
+        </Feedback>
+      ) : null}
       <div className="row objective-refresh">
         <Button
           icon={<ArrowClockwiseRegular />}
@@ -774,7 +804,7 @@ function Objectives() {
         <Button disabled={cannotExport} onClick={() => exportReport(false)}>
           JSON
         </Button>
-        {writable && gateway.archiveReport ? (
+        {writable && gateway.archiveReport && !otherScope ? (
           <Button disabled={cannotExport || !latest} onClick={() => exportReport(false, true)}>
             {t('Archive in ADLS')}
           </Button>

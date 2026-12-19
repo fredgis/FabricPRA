@@ -1,6 +1,8 @@
 # How a Microsoft Fabric workload works
 
-A **workload** adds an application and its item types to the Fabric portal. An **item** is one saved instance in a workspace. A **job** is one execution on a supported item. In FabricPRA, the plan is the custom item, and the notebook is the item that actually runs.
+When you choose **New item > PRA recovery plan**, Fabric creates a workspace item. You can name it, share it and reopen it from the workspace. Nothing has run yet. The item stores your plan. A separate Fabric notebook does the copying, and a job is one run of that notebook.
+
+The workload is what makes that custom item available in the first place. An administrator publishes a small package that tells Fabric which item type to create and which HTTPS site to open. This guide follows what happens after that upload. For the commands, start with [Installation](INSTALLATION.md). For files, Delta checks and recovery, see [Architecture](ARCHITECTURE.md).
 
 | Part | In this project | Who owns it |
 | --- | --- | --- |
@@ -9,9 +11,9 @@ A **workload** adds an application and its item types to the Fabric portal. An *
 | Editor | `/PRAZoneConfig-editor/<item-id>` | The organization hosts the web application over HTTPS. |
 | Execution | A `RunNotebook` instance | Fabric schedules and runs Spark, independently of the browser. |
 
-## What the package contains
+## What the administrator publishes
 
-Fabric reads a NuGet archive. The `BE` directory describes workload and item identity. The `FE` directory describes the user experience. These are manifest contracts, not two web servers.
+There are two deployments. Your web host serves HTML, JavaScript, styles, screenshots and the embedded guides. The Fabric catalog takes a NuGet package containing metadata and artwork. The package format calls its folders `BE` and `FE`; this workload does not run a backend service on the web host.
 
 | Source | Purpose |
 | --- | --- |
@@ -20,27 +22,108 @@ Fabric reads a NuGet archive. The `BE` directory describes workload and item ide
 | [PRAZoneConfigItem.xml](../Workload/Manifest/items/PRAZoneConfig/PRAZoneConfigItem.xml) | Fully qualified item type and category. |
 | [PRAZoneConfigItem.json](../Workload/Manifest/items/PRAZoneConfig/PRAZoneConfigItem.json) | Editor route, creation callbacks and tab lifecycle actions. |
 
-The installation ZIP includes the compiled web app in `site` and scripts that bind the manifest templates to your own hostname and client ID. Upload the **generated `.nupkg`** to Fabric. Publish the **contents of `site`** to your web host. Do not swap them.
+`Package.ps1` places the caller's hostname and application ID in `BE/WorkloadManifest.xml`. It checks that the item type, creation card, editor route and icons agree, then copies the referenced artwork into `FE/Assets`. It also writes a SHA-256 file next to the package. The source templates keep their sample values.
+
+| File or directory | Destination | Common mistake |
+| --- | --- | --- |
+| `FabricPRA-v0.6.zip` | Extract it on the machine you use for installation. | Uploading the entire ZIP to Fabric. |
+| `site/` | Publish its contents at the root of your dedicated HTTPS site. | Publishing the parent folder so `/assets/` resolves to the wrong place. |
+| `build/out/Org.PRAZoneManager.1.5.0.nupkg` | Upload your own generated package to the Fabric workload catalog. | Installing the CI reference package, which points to a fictitious site and identity. |
+
+### Which version matters
+
+[versions.json](../build/versions.json) records four independent values. `product` identifies the editor release. `fabric` is the package version the catalog compares on upload. `manifestSchema` describes the XML format, and `uxContract` describes the front-end JSON contract. The plan's own `schema` and the generator recorded on a deployed notebook are separate. Upgrading this website does not regenerate PySpark or change job schedules.
 
 ## From New item to an open editor
 
 1. The operator chooses **Create** or **Workspace > New item**, then **PRA recovery plan**. The host owns the naming dialog and item creation. Cancelling leaves the workspace unchanged.
-2. The host sends `item.onCreationSuccess` with the new object ID. The [workload worker](https://github.com/fredgis/FabricPRA/blob/v0.5/Workload/Frontend/src/index.worker.ts) opens the editor route once. A failure produces a notification instead of submitting a second create request.
-3. The portal embeds the [hosted application](https://github.com/fredgis/FabricPRA/blob/v0.5/Workload/Frontend/src/main.tsx) in an iframe. The [UI entry point](https://github.com/fredgis/FabricPRA/blob/v0.5/Workload/Frontend/src/index.ui.tsx) receives the theme and handles navigation and tab events. The surrounding header, search box and global navigation belong to Fabric.
-4. The [Fabric adapter](https://github.com/fredgis/FabricPRA/blob/v0.5/Workload/Frontend/src/clients/FabricGateway.ts) checks the requested item, its workspace and permissions, then reads the definition. A new item with no `fabricpra.json` starts with an empty plan. A failed read is **not** an empty plan.
-5. **Save** replaces only the plan part and verifies the revision. A different item opens with a fresh editor state. The host can ask whether a dirty tab may be destroyed before closing it.
+2. On success the host sends `item.onCreationSuccess` with the new object's ID. The [workload worker](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/index.worker.ts) asks Fabric to open `/PRAZoneConfig-editor/<item-id>`. Two callbacks for the same item share the in-flight open request. On failure, the worker shows a notification rather than creating another item.
+3. Fabric embeds the [application](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/main.tsx) in an iframe. The [UI entry point](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/index.ui.tsx) reads the host theme and subscribes to changes. Fabric draws the global navigation, search and workspace tabs. The ribbon and the four tabs below it belong to FabricPRA.
+4. The [Fabric adapter](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/src/clients/FabricGateway.ts) resolves a single item ID, confirms its type and workspace, checks permissions and requests its definition. A new item may not have a plan part yet. A failed request or a definition from another workspace stops the load instead of creating an empty replacement.
+
+![Configuration on arrival: an unchecked OneLake tree and a separate action to load the saved selection](images/new-notebook.png)
+
+A blank tree is intentional, even when the plan already has notebooks. **Load saved selection** brings the last saved sources into a new draft. **Edit existing** loads the sources of a specific linked backup. Opening the editor does not save either choice.
+
+## What the host asks the editor to do
+
+The SDK starts a worker for host actions and a UI for the visible editor. The worker does not run Spark, poll job history or send background email. It can navigate even when the editor has not finished loading.
+
+| Event | What FabricPRA does |
+| --- | --- |
+| `item.onCreationCancelled` | Returns without opening an editor or creating an item. |
+| `item.onCreationFailure` | Reports the failure. Check the workspace before you try again. |
+| `item.tab.canDeactivate` | Allows the operator to switch to a different Fabric tab. |
+| `item.tab.canDestroy` | Reports that the tab cannot be destroyed while a draft is dirty or a write is in progress. This is a host check, not an autosave. |
+| `item.tab.onDelete` or `item.tab.onDestroy` | Unmounts the editor. This handler never deletes ADLS data or cancels a running job. |
+| `pra.openObjectives` | Opens the correct item with `view=objectives` and takes the owner to its monitored recovery scope. |
+
+Opening another item through a same-origin navigation creates a new editor state. Switching between **Configuration**, **Executions**, **Schedules** and **Notebooks** within one item does not. The ribbon stays mounted, so you can see a deployment finish from another tab. Choose **Set schedule** there if you want to configure the new notebook.
+
+![The notebook deployment remains visible while you inspect the existing recovery scope](images/deploying.png)
+
+## What Save writes
+
+Fabric returns the item definition as a collection of parts. FabricPRA owns one part, `fabricpra.json`. In the SDK payload the part looks like this, with the data abbreviated:
+
+```json
+{
+  "path": "fabricpra.json",
+  "payloadType": "InlineBase64",
+  "payload": "<base64 of the UTF-8 plan>"
+}
+```
+
+Base64 is a transport encoding, not encryption. The plan contains source paths, storage settings and resource IDs. Share it only with people who should see that information. The editor requests tokens at runtime and does not put them in the plan or generated notebook.
+
+On save, the editor checks the current `revision`, preserves every unrelated part and writes a new revision. It reads the definition back before reporting success. If another editor saved first, reload the plan and reapply your changes. You cannot use a definition copied from a different item as a shortcut: the stored workspace and item IDs must match. Use **Export plan** and **Import plan** to move the selection, then bind each lakehouse in the destination workspace.
+
+## Which action starts Spark
+
+| Command | What it changes | Starts a job? |
+| --- | --- | --- |
+| Save | Plan definition in this workspace. | No |
+| Generate or download | The local preview or a downloaded IPYNB file. | No |
+| Deploy | Creates or reuses a native notebook and saves its link. | No |
+| Confirm update | Changes the generated code under the existing notebook ID. Future triggers use that code. | No |
+| Execute | Deploys if necessary, then requests one notebook job. | Yes |
+| Run in Notebooks | Requests a job on the selected managed backup. | Yes |
+| Save draft in Schedules | Stores a proposed rule with no live trigger. | No |
+| Create schedule | Sets up a native trigger for a linked notebook. | At the scheduled time |
+| Simulate | Reads the backup evidence, target permissions and destination paths. | No |
+| Run restore test | Creates a restore notebook in a different workspace and requests its job. | Yes |
 
 ## Why the browser can close during a backup
 
-**Deploy** creates a native notebook. **Execute** requests one instance; **Schedules** configures native triggers. Fabric continues running those jobs even after the editor closes. Reopening the plan reads the job history, matches notebook and instance IDs, and checks returned receipts. A request from one notebook does not serialize execution of the others.
+Suppose you have a notebook for orders and another for invoices. After Fabric accepts the orders run, you can start invoices without waiting for orders to finish. Each request has a separate instance ID. If invoices finishes first, its result cannot release the orders request. A response with no job ID needs review in Fabric before you try again.
 
-The browser worker handles host actions. It is not a background Spark runtime or a monitoring service. A separate optional process can persist history and evaluate alerts. See [Architecture](ARCHITECTURE.md) for the data path and trust boundaries.
+The Jobs API addresses the notebook, not the custom plan. The paths below are relative to `https://api.fabric.microsoft.com/v1/workspaces/<workspace-id>/`. They explain what to look for in a trace. Do not replay a submission to find out whether it succeeded.
+
+| Request | What comes back |
+| --- | --- |
+| `POST items` with type `Notebook` | An item or a long-running operation. Its operation ID tracks notebook creation. |
+| `POST notebooks/<notebook-id>/updateDefinition` | Confirmation or an operation to poll. The notebook keeps its existing ID. |
+| `POST items/<notebook-id>/jobs/RunNotebook/instances` | Acceptance and, when available, an instance URL. This is the Spark job ID. |
+| `GET items/<notebook-id>/jobs/instances` | A page of job history. The editor follows continuation tokens. |
+| `GET items/<notebook-id>/jobs/RunNotebook/schedules` | Native triggers visible to the caller. The editor compares them with the plan's rules. |
+
+After a run finishes, the editor checks the exit value against the correct notebook revision. Only a valid receipt can establish a recovery point. For an example with a partial copy and an earlier usable point, see [the operator guide](QUICKSTART.md#read-the-charts).
 
 ## Identity and publication
 
-The SDK requests delegated Entra access for Fabric and Storage separately. The browser never embeds account keys. The Spark run identity still needs the actual data permissions and network path. Giving a user permission to see a plan does not make its backing storage reachable.
+The SDK asks Microsoft Entra for delegated access to Fabric and Azure Storage separately. The app registration identifies the workload. It does not turn the operator into a workspace contributor. Fabric decides whether the operator can read the item, create a notebook or run a job. Storage permissions and the client network decide whether the browser can read a manifest. The Spark run identity also needs its own route and data permissions. Review [who can do what](INSTALLATION.md#who-can-do-what) before you enable a trigger.
 
-Hosting changes can reach existing items on reload. Catalog or manifest changes require a higher package version and an admin upload. Reuse the same workload and item type so existing items keep their identity. The standalone `/demo` uses only in-memory data and does not test authentication or tenant activation.
+To update the editor, publish the site under the same hostname and reopen the item. To change a creation card, catalog image, endpoint or manifest, build a higher package version and have an administrator activate it. Keep `Org.PRAZoneManager` and `PRAZoneConfig` unchanged. You do not need to uninstall the workload or recreate workspace items.
+
+## Check the right environment
+
+| Environment | What it can tell you | What it cannot tell you |
+| --- | --- | --- |
+| [Standalone demo](https://pra.asmdb.cloud/demo) | How to select sources, read the timeline and try an interrupted restore. Reload resets its sample data. | Whether your tenant accepted the workload or Spark can write to your container. |
+| [Browser host fixture](https://github.com/fredgis/FabricPRA/blob/v0.6/Workload/Frontend/tests/browser/host.spec.ts) | How the editor and worker respond to creation, cancellation, theme, focus and tab events on both supported parent origins. | Whether a signed-in user has permission in either portal. The fixture handles the requests locally. |
+| Your Fabric workspace | Whether the catalog, Entra registration, host and permissions work together. | Whether your data can be recovered until you actually restore and read it back. |
+
+Outside an iframe, `/PRAZoneConfig-editor/<item-id>` asks you to open the item from Fabric. It does not fall back to the demo. If the demo works but your item does not open, check the active package's hostname, the SPA fallback for the editor path, the allowed frame origins and the Entra redirects. If you can open the item but cannot run it, start with **Recheck permissions**.
 
 ## Continue
 

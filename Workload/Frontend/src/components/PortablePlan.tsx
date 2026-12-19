@@ -79,7 +79,8 @@ function WorkspaceChoice({ dismiss }: { dismiss: () => void }) {
 }
 
 export function PortablePlan() {
-  const { plan, gateway, update, writable, busy, notify, dirty, activity } = useEditor();
+  const { plan, basePlan, gateway, update, writable, busy, notify, dirty, activity } = useEditor();
+  const exportPlan = !dirty && !plan.sources.length ? basePlan : plan;
   const t = useWords();
   const file = useRef<HTMLInputElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
@@ -108,7 +109,7 @@ export function PortablePlan() {
   }
   function download() {
     try {
-      saveFile('FabricPRA-plan.json', exportTemplate(plan));
+      saveFile('FabricPRA-plan.json', exportTemplate(exportPlan));
     } catch (e) {
       notify({ message: errorText(e), error: true });
     }
@@ -133,7 +134,7 @@ export function PortablePlan() {
           size="small"
           appearance="subtle"
           icon={<ArrowDownloadRegular />}
-          disabled={busy || !plan.sources.length}
+          disabled={busy || !exportPlan.sources.length}
           onClick={download}
         >
           {t('Export plan')}

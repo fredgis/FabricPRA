@@ -3,10 +3,53 @@ import { advanceInbox, acknowledge, claimDelivery, type Inbox, type Store } from
 import { DemoGateway, demoTime } from '../../src/clients/DemoGateway';
 import { metrics, objectives } from '../../src/model';
 import { assess, transition } from '../../src/policy';
+import { recoverySelection, monitoredPlan, keepMonitoring } from '../../src/recoveryScope';
+import { recoveryReport } from '../../src/recoveryReport';
 import { exportTemplate, parseTemplate, bindTemplate } from '../../src/portable';
 import { historyRows, initialHistory } from '../../src/components/executionHistory';
 
 describe('recovery policy', () => {
+  it('keeps evidence scoped to the verified deployment on save, reopen, or upgrading an unmeasured plan', async () => {
+    const gateway = await DemoGateway.create();
+    const saved = await gateway.load();
+    const { runs } = await gateway.inventory(saved);
+    const original = saved.notebooks[0];
+    const sources = saved.sources.slice(0, 2);
+    const other = { ...original, id: crypto.randomUUID(), signature: 'c'.repeat(64), name: 'Other', sources };
+    const changed = { ...saved, sources, notebooks: [other, ...saved.notebooks] };
+    const persisted = await gateway.save(keepMonitoring(saved, changed));
+    expect(persisted.sources).toHaveLength(2);
+    expect(monitoredPlan(await gateway.load()).sources).toEqual(original.sources);
+    const view = recoverySelection(persisted, runs, demoTime);
+    expect(view.book?.id).toBe(original.id);
+    expect(recoveryReport(view.plan, runs, demoTime, true)).toMatchObject({
+      ageMs: 7200000,
+      restoreMs: 1380000,
+      scope: original.sources.map((s) => s.path),
+    });
+    const fresh = recoverySelection(persisted, runs, demoTime, other.id);
+    expect(objectives(fresh.plan, runs, demoTime)).toMatchObject({ latest: undefined, elapsed: undefined });
+    const oldView = recoverySelection(changed, runs, demoTime);
+    expect(oldView.book?.id).toBe(original.id);
+    expect(oldView.fallback).toBe(true);
+    expect(objectives(monitoredPlan(changed), runs, demoTime).latest).toBeUndefined();
+    expect(recoverySelection(changed, [], demoTime).book?.id).toBe(other.id);
+    expect(recoverySelection(changed, runs, demoTime, undefined, false).fallback).toBe(false);
+    expect(recoverySelection(changed, runs, demoTime, other.id).book?.id).toBe(other.id);
+    const third = {
+      ...other,
+      id: crypto.randomUUID(),
+      signature: 'd'.repeat(64),
+      sources: saved.sources.slice(0, 1),
+    };
+    const yetAnother = keepMonitoring(changed, {
+      ...changed,
+      sources: third.sources,
+      notebooks: [third, ...changed.notebooks],
+    });
+    expect(recoverySelection(yetAnother, runs, demoTime).book?.id).toBe(original.id);
+    expect(monitoredPlan(yetAnother).sources).toEqual(other.sources);
+  });
   it('delivers once per channel across workers and devices, preserves acknowledgements and ignores late evidence', async () => {
     let snapshot: Inbox | undefined;
     let revision = 0;

@@ -76,7 +76,7 @@ export function validateSelection(spec: Selection) {
   validateSources(spec.sources);
 }
 
-function validateSources(sources: Source[]) {
+export function validateSources(sources: Source[]) {
   if (!sources.length || sources.length > 100) throw new Error('Choose between 1 and 100 OneLake sources.');
   const keys: string[] = [];
   for (const source of sources) {
@@ -163,6 +163,11 @@ export function validatePlan(plan: Plan, ctx: Context) {
       (n) => n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 3650)
     ) ||
     (plan.objectiveOwner !== undefined && !uuid.test(plan.objectiveOwner)) ||
+    (plan.objectiveNotebookId !== undefined &&
+      (!uuid.test(plan.objectiveNotebookId) ||
+        !plan.notebooks.some(
+          (book) => book.id === plan.objectiveNotebookId && !book.restore && !book.retry
+        ))) ||
     (plan.sharedAlerts !== undefined &&
       (typeof plan.sharedAlerts !== 'boolean' || (plan.sharedAlerts && !plan.objectiveOwner)))
   )
@@ -446,6 +451,14 @@ export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'The operation could not be completed.';
 export const duration = (run: Run) =>
   run.ended ? Math.max(0, Date.parse(run.ended) - Date.parse(run.started)) : undefined;
+
+export function displayDuration(ms: number, locale = 'en-US') {
+  if (ms > 0 && ms < 60000) return '<1 min';
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60).toLocaleString(locale)} h ${String(minutes % 60).padStart(2, '0')} min`;
+}
+
 export const utc = (v: string) => new Date(v).toISOString().slice(0, 16).replace('T', ' ');
 
 export function filterRuns(runs: Run[], query: ExecutionQuery, names?: ReadonlyMap<string, string>) {

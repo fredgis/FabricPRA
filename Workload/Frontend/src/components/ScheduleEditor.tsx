@@ -29,7 +29,7 @@ import './scheduling.css';
 export function useScheduleChange() {
   const {
       gateway,
-      plan,
+      basePlan: plan,
       perform,
       refresh,
       commit,
@@ -71,8 +71,19 @@ export function useScheduleChange() {
 }
 
 export default function ScheduleEditor() {
-  const { busy, dirty, panel, show, plan, inventory, writable, gateway, canExecute, loading, refreshFailed } =
-      useEditor(),
+  const {
+      busy,
+      dirty,
+      panel,
+      show,
+      basePlan: plan,
+      inventory,
+      writable,
+      gateway,
+      canExecute,
+      loading,
+      refreshFailed,
+    } = useEditor(),
     t = useWords();
   const submit = useScheduleChange();
   const issueId = useId();

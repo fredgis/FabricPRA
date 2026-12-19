@@ -12,7 +12,7 @@ import {
   CalendarRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { count, duration, metrics, utc, pendingFor } from '../model';
+import { count, displayDuration, duration, metrics, utc, pendingFor } from '../model';
 import type { Run } from '../types';
 import { BookName, Feedback, State, bytes } from './common';
 import { choices, historyRows, nextBackup, period } from './executionHistory';
@@ -284,13 +284,7 @@ function HistoryTable({ runs, latest }: { runs: Run[]; latest?: Run }) {
                   </td>
                   <td>
                     <div className="duration">
-                      <span>
-                        {elapsed === undefined
-                          ? '-'
-                          : elapsed < 60000
-                            ? `${Math.floor(elapsed / 1000)}s`
-                            : `${Math.floor(elapsed / 60000)}m ${Math.floor(elapsed / 1000) % 60}s`}
-                      </span>
+                      <span>{elapsed === undefined ? '-' : displayDuration(elapsed, t('en-US'))}</span>
                       {elapsed !== undefined ? (
                         <span className="duration-scale">
                           <i style={{ width: `${(100 * elapsed) / maxDuration}%` }} />

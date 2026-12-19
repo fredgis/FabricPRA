@@ -1,13 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button, Input, Switch } from '@fluentui/react-components';
 import { Button as FabricButton } from '@fabric-msft/fabric-react';
 import {
   AddRegular,
   CalendarClockColor,
   CalendarDataBarColor,
+  ClockRegular,
   DeleteRegular,
   DraftsRegular,
   EditRegular,
+  NotebookColor,
   PauseCircleRegular,
   PlayCircleRegular,
   SearchRegular,
@@ -19,14 +21,15 @@ import {
   canSchedule,
   nextTimes,
   observedSchedules,
+  weekdays,
   type ScheduleRow,
 } from '../schedules';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { utc } from '../model';
+import { displayDuration, utc } from '../model';
 import type { Rule } from '../types';
 import { Feedback } from './common';
 import { useScheduleChange } from './ScheduleEditor';
-import { RunStrip, UpcomingRuns, useScheduleView } from './ScheduleActivity';
+import { CountFilters, RunStrip, UpcomingRuns, useScheduleView } from './ScheduleActivity';
 
 const labels = {
   active: 'Active',
@@ -38,13 +41,32 @@ const labels = {
   unsupported: 'Manage in Fabric',
 } as const;
 
+type ScheduleFilter = 'all' | ScheduleRow['status'];
+const mondayFirst = [...weekdays.slice(1), weekdays[0]];
+
 function Recurrence({ rule }: { rule: Rule }) {
   const t = useWords();
-
-  const repeat = rule.cadence === 'Daily' ? t('Daily') : rule.days.map((d) => t(d.slice(0, 3))).join(', ');
+  if (rule.cadence === 'Cron')
+    return (
+      <span className="rule-repeat">
+        <ClockRegular aria-hidden /> {t('Every')} {displayDuration(rule.minutes * 60000, t('en-US'))}
+      </span>
+    );
+  const scheduled = (day: string) => rule.cadence === 'Daily' || rule.days.includes(day);
+  const days = mondayFirst
+    .filter(scheduled)
+    .map((day) => t(day.slice(0, 3)))
+    .join(', ');
   return (
-    <span className="muted">
-      {rule.cadence === 'Cron' ? `${rule.minutes} min` : `${repeat} ${rule.time}`} UTC
+    <span className="rule-repeat">
+      {t(rule.cadence)}
+      <span className="rule-days" role="img" aria-label={days} title={days}>
+        {mondayFirst.map((day) => (
+          <span key={day} data-scheduled={scheduled(day)}>
+            {t(day.slice(0, 3)).slice(0, 2)}
+          </span>
+        ))}
+      </span>
     </span>
   );
 }
@@ -110,6 +132,12 @@ export function ScheduleRows({
 }) {
   const { plan, inventory, refreshFailed } = useEditor(),
     t = useWords();
+  const date = new Intl.DateTimeFormat(t('en-GB'), {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
   const runs = useMemo(() => {
     const byBook = new Map<string, typeof inventory.runs>();
     if (history)
@@ -130,6 +158,8 @@ export function ScheduleRows({
         const jobs = book && runs.get(book.id);
         const stale = refreshFailed || (!!book && inventory.staleBooks?.includes(book.id));
         const next = status === 'active' ? nextTimes(rule, now, 1)[0] : undefined;
+        const recurrence =
+          status === 'unknown' || status === 'missing' || status === 'unsupported' ? undefined : rule;
         const label = labels[status];
         const Icon =
           status === 'active'
@@ -140,37 +170,52 @@ export function ScheduleRows({
                 ? DraftsRegular
                 : WarningRegular;
         return (
-          <li key={`${rule.notebookId}/${rule.id}`}>
-            <div className="row">
-              <CalendarClockColor aria-hidden fontSize={22} />
-              <h3>{rule.name}</h3>
-              <span className={`rule-status ${status}`}>
-                <Icon aria-hidden /> {t(label)}
-              </span>
-            </div>
-            <div className="rule-source">
-              {history ? (book?.name ?? t('Not assigned')) : null}
-              {'external' in row ? (
-                <span>
-                  {history ? ' · ' : ''}
-                  {t('Fabric only · read-only')}
-                </span>
-              ) : null}
+          <li key={`${rule.notebookId}/${rule.id}`} data-status={status}>
+            <div className="rule-time">
               {next ? (
-                <time dateTime={next.toISOString()}>
-                  {t('Next')} · {utc(next.toISOString())} UTC
+                <time dateTime={next.toISOString()} title={`${utc(next.toISOString())} UTC`}>
+                  <span>{t('Next run (UTC)')}</span>
+                  <strong>{next.toISOString().slice(11, 16)}</strong>
+                  <span>{date.format(next)}</span>
                 </time>
-              ) : null}
-              {jobs?.length ? (
-                <div className="schedule-history">
-                  <small>{stale ? t('Last known runs') : t('Notebook runs')} · UTC</small>
-                  <RunStrip runs={jobs} compact stale={stale} />
+              ) : recurrence?.cadence === 'Cron' ? (
+                <>
+                  <span>{t('Interval')}</span>
+                  <strong className="interval-value">
+                    {displayDuration(recurrence.minutes * 60000, t('en-US'))}
+                  </strong>
+                </>
+              ) : recurrence ? (
+                <>
+                  <span>{t('Time (UTC)')}</span>
+                  <strong>{recurrence.time}</strong>
+                </>
+              ) : (
+                <CalendarClockColor aria-hidden fontSize={28} />
+              )}
+            </div>
+            <div className="rule-description">
+              <div className="rule-heading">
+                <h3>{rule.name}</h3>
+                <span className={`rule-status ${status}`}>
+                  <Icon aria-hidden /> {t(label)}
+                </span>
+              </div>
+              {history ? (
+                <div className="rule-source">
+                  {book ? <NotebookColor aria-hidden /> : null}
+                  {book?.name ?? rule.notebookId ?? t('Not assigned')}
                 </div>
               ) : null}
+              {'external' in row ? <small>{t('Fabric only · read-only')}</small> : null}
             </div>
-            <div className="row">
-              {status !== 'unknown' && status !== 'missing' && status !== 'unsupported' ? (
-                <Recurrence rule={rule} />
+            {recurrence && (next || recurrence.cadence !== 'Cron') ? <Recurrence rule={recurrence} /> : null}
+            <div className="rule-footer">
+              {jobs?.length ? (
+                <div className="schedule-history">
+                  <small>{stale ? t('Last known runs') : t('Notebook runs')}</small>
+                  <RunStrip runs={jobs} compact stale={stale} />
+                </div>
               ) : null}
               {!readOnly ? <ScheduleActions row={row} /> : null}
             </div>
@@ -308,10 +353,12 @@ export default function Schedules() {
   const { plan, inventory, show, writable, busy, dirty, loading, refreshFailed, refresh } = useEditor(),
     t = useWords();
   const [filter, setFilter] = useState('');
+  const [status, setStatus] = useState<ScheduleFilter>('all');
+  const searchBox = useRef<HTMLInputElement>(null);
   const { rows, unlinked, now } = useScheduleView();
   const incomplete =
     refreshFailed || plan.notebooks.some((b) => canSchedule(b) && !observedSchedules(inventory, b.id));
-  const matches = useMemo(() => {
+  const found = useMemo(() => {
     const query = filter.trim().toLocaleLowerCase();
     if (!query) return rows;
     const names = new Map([...plan.notebooks, ...inventory.available].map((book) => [book.id, book.name]));
@@ -321,6 +368,16 @@ export default function Schedules() {
       )
     );
   }, [rows, filter, inventory, plan]);
+  const matches = useMemo(
+    () => (status === 'all' ? found : found.filter((row) => row.status === status)),
+    [found, status]
+  );
+  const counts = new Map<ScheduleRow['status'], number>();
+  for (const row of found) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  const statuses = (Object.keys(labels) as ScheduleRow['status'][])
+    .map((id) => ({ id, label: labels[id], count: counts.get(id) ?? 0 }))
+    .filter(({ id, count }) => count || id === status || ['active', 'paused', 'draft'].includes(id));
+  const filtered = status !== 'all' || !!filter.trim();
   const search = t('Find a schedule');
   return (
     <div className="split calendar-view">
@@ -346,12 +403,19 @@ export default function Schedules() {
         </div>
         <div className="tree-search">
           <Input
+            ref={searchBox}
             type="search"
             aria-label={search}
             placeholder={search}
-            contentBefore={<SearchRegular />}
+            contentBefore={<SearchRegular aria-hidden />}
             value={filter}
             onChange={(_, d) => setFilter(d.value)}
+          />
+          <CountFilters<ScheduleFilter>
+            label="Filter schedules by status"
+            value={status}
+            onChange={setStatus}
+            options={[{ id: 'all', label: 'All', count: found.length }, ...statuses]}
           />
         </div>
         {unlinked.length ? (
@@ -375,10 +439,21 @@ export default function Schedules() {
           <ScheduleRows rows={matches} now={now} history />
         ) : !incomplete && !loading ? (
           <div className="empty">
-            <CalendarClockColor />
+            <CalendarClockColor aria-hidden />
             <p>
-              {filter ? t('No matching schedules.') : t('Create a draft or link a schedule to a notebook.')}
+              {filtered ? t('No matching schedules.') : t('Create a draft or link a schedule to a notebook.')}
             </p>
+            {filtered ? (
+              <Button
+                onClick={() => {
+                  setStatus('all');
+                  setFilter('');
+                  searchBox.current?.focus();
+                }}
+              >
+                {t('Clear filters')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </section>

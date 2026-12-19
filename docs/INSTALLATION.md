@@ -1,8 +1,8 @@
 # Install FabricPRA in one tenant
 
-This guide installs the workload for one organization. To explore the UI without Azure, use the [standalone demo](https://pra.asmdb.cloud/demo). For the component model, see [How a workload works](WORKLOAD.md). For existing installations, go to [Upgrade](#upgrade).
+Installing FabricPRA for the first time? Start with a test workspace and a disposable lakehouse. If the workload already appears in your workspace, go to [Upgrade](#upgrade). You can also [try the interface](https://pra.asmdb.cloud/demo) without an Azure account.
 
-**What you will deploy:** one dedicated HTTPS site, one secretless Entra registration and one Fabric catalog package. Your workspaces supply the notebooks, Spark and OneLake. A private ADLS Gen2 container stores backup points. There is no public API server to install.
+You need a dedicated HTTPS site, a Microsoft Entra app registration and a Fabric catalog package. Your workspaces supply the notebooks, Spark and OneLake. A private ADLS Gen2 container stores the copies. You don't need an API server, a client secret or Cosmos DB. [How a workload works](WORKLOAD.md) explains which files go where.
 
 ## Before you start
 
@@ -28,7 +28,7 @@ Spark and your browser are separate clients. Test both. Neither the public demo 
 | Client | Required path |
 | --- | --- |
 | Source and recovery Spark workspaces | OneLake and the storage account. On a private account, create and approve Fabric managed private endpoints for **dfs** and **blob** in each workspace. Check that each endpoint is `Succeeded` and `Approved`. |
-| Operator browser | Fabric APIs, OneLake, the ADLS **dfs** endpoint and, for report archiving, the **blob** endpoint. For private storage use an approved network path and private DNS on the operator's device. A managed endpoint in Fabric does not give the browser access. |
+| Operator browser | Fabric APIs, OneLake, the ADLS **dfs** endpoint and, for report archives or shared alerts, the **blob** endpoint. For private storage use an approved network path and private DNS on the operator's device. A managed endpoint in Fabric does not give the browser access. |
 
 For browser access, set Blob service CORS to the exact frontend origin, such as `https://pra.example.org`. Allow `GET`, `HEAD`, `OPTIONS`, request headers `authorization`, `content-type`, `range`, `if-none-match`, `x-ms-*`, and expose `ETag`, `Content-Length`, `x-ms-request-id`, `x-ms-continuation`. CORS does not grant access. Keep anonymous blob access off. If a browser cannot read the manifest, simulation must stop. Do not open the storage firewall to work around this.
 
@@ -38,10 +38,10 @@ For **Azure portal > Storage browser**, select **Microsoft Entra user account**.
 
 ## 1. Host the frontend
 
-Download `FabricPRA-v0.5.zip` and its `.sha256` file from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.5). Verify the archive before extracting it:
+Download `FabricPRA-v0.6.zip` and `FabricPRA-v0.6.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.6). Put both files in the same directory, then run:
 
 ```powershell
-$zip = 'FabricPRA-v0.5.zip'
+$zip = 'FabricPRA-v0.6.zip'
 $expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive $zip -DestinationPath FabricPRA
@@ -103,30 +103,36 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 | Run restore or clean test files | The target Spark identity must read the backup, write a separate receipt and create new test objects. Cleanup uses the operator's OneLake data rights, the exercise journal and conditional `If-Match` on each recorded file. No recursive deletion. |
 | Export or archive | Readable plans can export local templates and reports. Archiving also needs plan write, Blob create/read and an available verified point. |
 
-**Configuration > Session activity** lists the last 40 editor operations with time, a shortened actor identifier, result and correlation reference. This memory-only list is not a durable audit service. The [optional history worker](ARCHITECTURE.md#optional-cosmos-history-worker) uses its own Entra identity. Never expose the legacy development API to the internet.
+**View > Session activity** lists the last 40 actions in the current editor. Each entry includes the time, a shortened operator ID, result and correlation reference. The list disappears when you close the editor. Use the [optional history worker](ARCHITECTURE.md#optional-cosmos-history-worker) if you need to retain job history separately. It uses its own Entra identity. Never expose the development API to the internet.
 
 ## 3. Activate in Fabric
 
 1. Sign in as Fabric admin. Open **OneLake catalog > Govern > Configurations > Workloads > Publish**.
-2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.4.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
+2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.5.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
 3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload. In the workspace, choose **New item > PRA recovery plan** and follow the [first backup guide](QUICKSTART.md).
 
-Fabric requires a new package version for each upload. If `1.4.0` is already registered, choose a higher version, for example `-Version 1.4.1`. Check the generated package against its adjacent `.nupkg.sha256`. `build/versions.json` defines the product (`0.5.0`, tag `v0.5`), default Fabric package (`1.4.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). CI produces a separate reference package with a fictitious identity. **Never install that reference package.** CI does not deploy.
+Each upload needs a higher package version. If `1.5.0` already exists, run `Package.ps1` with `-Version 1.5.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.6.0`, tag `v0.6`) from the Fabric package (`1.5.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
 
 ## 4. Confirm the installation
 
 1. Open the workload in the source workspace. Create a recovery plan. Close and reopen it. The workspace should be correct and the **Demo** label absent. **Help > Open documentation** should open the bundled guides inside the editor.
-2. Select the disposable file and table. Enter the **account name only**, the container and the relative folder. Choose **Check access**, then **Save** and **Deploy**. Skip the schedule for now. Verify that one notebook exists and no transfer started.
+2. Expand your lakehouse and select just the disposable file and table. Enter the **account name only**, the container and the relative folder. Choose **Check access**, then **Save** and **Deploy**. The ribbon shows the deployment while you move between tabs. Skip the schedule for now. Verify that one notebook exists and no transfer started.
 3. Choose **Execute**. Refresh on **Executions** until the job finishes. Verify the manifest in storage and confirm the file and table counts in **Details**. A completed job without evidence is not a successful backup.
 4. Follow [Rehearse recovery](QUICKSTART.md#rehearse-recovery) in the separate workspace. Read the file and Delta rows back. Only enable schedules after this exercise succeeds.
 
 ## Upgrade
 
-Keep the hostname, registration, workload, item type and storage account. Publish the new site and reopen the item. For restore simulation, review `OneLake.Read.All` on the existing registration. Rerunning `Register.ps1` for the same hostname declares this scope without granting tenant consent. The catalog upgrade is separate: upload `1.4.0` as a new version of the same workload. Do not uninstall or recreate items. Existing schema-2 plans, notebook IDs, schedules and prior receipts remain in place. Use [Edit existing](QUICKSTART.md#edit-an-existing-notebook) only when you want to change the code that future runs execute. Close older editor tabs before making changes.
+1. Close older editor tabs. Keep the existing registration, hostname, workload name, item type and storage account. Save a copy of the previous site files so you can restore them if deployment fails.
+2. Publish the new `site` contents and check the three routes above. Reopen the existing plan. The initial tree has no checkmarks. Use **Load saved selection** to verify the saved sources, then check **Notebooks** and **Schedules**. Do not redeploy a notebook to make it appear in the tree.
+3. Check **Executions > Recovery scope**. If your previous editor saved a new notebook that has never run, the chart names the older backup it can measure. Choose the new notebook to see its actual state. Under **Manage alerts**, verify the backup and owner before enabling shared monitoring.
+4. If you use a private alert worker, update its checkout as well. Its approved destination must match the monitored notebook. For restore simulation, check `OneLake.Read.All` on the existing registration. Running `Register.ps1` with the same hostname declares this permission without granting tenant consent.
+5. To refresh the catalog description or screenshots, upload `1.5.0` as a new version of the same workload. The hosted editor can update without this catalog step. Do not uninstall the workload or recreate the items.
+
+The editor reads schema 2 plans and earlier receipts. It doesn't migrate backup data. Use [Edit existing](QUICKSTART.md#edit-an-existing-notebook) only when you want future runs of a particular notebook to use different sources or a different destination.
 
 ## Optional background alerts
 
-For browser-only alerts, set the owner in **Executions > Manage alerts**. For monitoring across sessions, select **Share incident state in ADLS** and save. Grant the owner read/write on the inbox path. The optional private worker needs read access to the Fabric plan definition and notebook histories, including any recovery workspace, and read/write access to the same inbox. Keep that identity separate from the site. It does not require Cosmos DB.
+For alerts while the editor is open, choose a backup and an owner in **Executions > Manage alerts**. To share acknowledgements across devices, grant the owner read/write access to the inbox path, select **Share incident state in ADLS** and save. The optional private worker also needs read access to the Fabric plan and notebook histories, including any recovery workspace. Give it read/write access to the same inbox. Keep its identity separate from the web host.
 
 From the **source checkout** on a private runner with Node 22.12+ and a configured Entra identity:
 
@@ -140,7 +146,7 @@ $env:PRA_ALERT_DESTINATION = 'myaccount/backups/pra'
 npm run alerts:once
 ```
 
-Schedule that command in your approved job runner at a cadence shorter than the RPO. Supply its environment on every run. It uses `DefaultAzureCredential`, checks the configured owner and destination, and advances a shared incident record. A new breach and a return to target are separate events. The owner receives an in-product notification when the editor is available. An acknowledgement on one device applies to the others on refresh.
+`PRA_ALERT_DESTINATION` must match the monitored backup's account, container and folder, even if a newer notebook writes somewhere else. Run the command once and check its RPO and RTO output. The worker uses `DefaultAzureCredential` and stops if the owner or approved destination changed. If the results match the dashboard, schedule the command in your job runner more frequently than the RPO. Supply its environment on every run. A new breach and a return to target are separate events. The owner sees a notification when the editor is available.
 
 To also deliver mail while the editor is closed, first authorize a dedicated sender for [Microsoft Graph Mail.Send](https://learn.microsoft.com/graph/api/user-sendmail). Restrict it to the approved sender mailbox. Set `PRA_ALERT_MAIL=enabled`, `PRA_ALERT_SENDER` (sender object ID), `PRA_ALERT_RECIPIENT` (the approved owner's address) and `PRA_ALERT_URL` (the HTTPS Fabric or Power BI plan link containing the item ID). No tenant-wide consent, sender or scheduled service is configured by the installation scripts. A delivery is claimed before sending. If Graph does not confirm it, investigate rather than blindly duplicating a message.
 
@@ -151,6 +157,8 @@ To also deliver mail while the editor is closed, first authorize a dedicated sen
 | The editor is blank | Verify SPA fallback, HTTPS, frame policy, the editor path and the app ID in your package. A standalone demo is not proof of tenant activation. |
 | No item or a read-only plan | Confirm the active workload version, capacity and plan permissions. Fabric and Storage enforce permissions on each operation. |
 | A run is pending | Refresh the history. Other notebooks can run in parallel. Clear only the matching request after reviewing that specific job in Fabric. |
+| No checkmarks after reopening | **New notebook** starts empty. Choose **Load saved selection** or **Edit existing** to inspect the saved sources. |
+| Missing RPO or RTO after deployment | Check the named recovery scope. A new notebook needs a verified backup before it has an RPO. A matching restore test supplies the RTO. |
 | Completed but unverified | Inspect the notebook output. FabricPRA needs the matching receipt, including the manifest digest. A missing exit value or an inaccessible job cannot prove protection. |
 | A schedule is missing or unlinked | Inspect the actual Fabric schedule and its owner before retrying. Repair stale links before enabling a replacement. |
 | Storage rejects a request | Check the operator's route, CORS, data role and ACLs separately from the Spark identity and private endpoints. |

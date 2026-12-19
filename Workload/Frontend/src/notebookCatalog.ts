@@ -129,6 +129,7 @@ export async function unlinkMissing(gateway: Gateway, plan: Plan, inventory: Inv
   if (!(await gateway.confirmMissing(linked))) return;
   return gateway.save({
     ...latest,
+    objectiveNotebookId: latest.objectiveNotebookId === linked.id ? undefined : latest.objectiveNotebookId,
     notebooks: latest.notebooks.filter((n) => n.id !== linked.id),
     previousNotebooks: latest.previousNotebooks?.filter((n) => n.id !== linked.id),
     detached: [...(latest.detached ?? []), { bookId: linked.id, at: new Date().toISOString() }],

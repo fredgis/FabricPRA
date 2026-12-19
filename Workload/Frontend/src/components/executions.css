@@ -23,73 +23,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.execution-ribbon.ribbon {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  padding: 0 20px 5px;
-  background: var(--wash);
-  border: 0;
-}
-.execution-ribbon::before {
-  content: '';
-  grid-row: 2;
-  grid-column: 1/-1;
-  align-self: stretch;
-  margin-inline: -12px;
-  border: 1px solid var(--line);
-  border-radius: var(--borderRadiusXLarge);
-  box-shadow: var(--shadow4);
-  background: var(--paper);
-}
-.execution-ribbon [role='tablist'] {
-  grid-row: 1;
-  grid-column: 1/-1;
-  border: 0;
-}
-.execution-ribbon .identity,
-.execution-ribbon .actions,
-.execution-ribbon .preferences {
-  grid-row: 2;
-  z-index: 1;
-}
-.execution-ribbon.ribbon .identity {
-  grid-column: 1;
-  max-width: none;
-  width: auto;
-  padding-inline: 4px 16px;
-}
-.execution-ribbon .identity > svg {
-  color: var(--brand);
-  font-size: 24px;
-}
-.execution-ribbon .identity h1 {
-  font-size: 18px;
-  white-space: normal;
-}
-.execution-ribbon .actions {
-  grid-column: 2;
-  padding-block: 5px;
-}
-.execution-ribbon .preferences {
-  grid-column: 3;
-}
-.execution-workspace {
-  font-size: 13px;
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-inline-end: 8px;
-}
-.execution-ribbon + .nav,
-.workbench:has(.execution-ribbon) .nav {
-  background: var(--wash);
-  border: 0;
-}
-.workbench:has(.execution-ribbon) .context-hint {
-  display: none;
-}
 .executions button:not(.fui-Button) {
   border: 0;
   background-color: transparent;
@@ -259,7 +192,7 @@
   flex-wrap: wrap;
 }
 .goal-heading {
-  gap: 8px clamp(12px, 3vw, 58px);
+  gap: 8px clamp(12px, 1.5vw, 28px);
   margin-bottom: 16px;
 }
 .goal-heading h2,
@@ -281,7 +214,35 @@
   margin-inline-start: auto;
 }
 .goal-heading .actions {
-  gap: clamp(8px, 1.7vw, 28px);
+  gap: clamp(8px, 1.15vw, 20px);
+}
+.objective-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.objective-scope .fui-Select {
+  width: min(100%, clamp(216px, 19vw, 360px));
+  min-width: 0;
+}
+.objective-scope select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.scope-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 12px;
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+}
+.scope-note svg {
+  color: var(--info);
+  font-size: 18px;
 }
 .goal-heading .fui-Button:not(.export-report):enabled {
   color: var(--brand);
@@ -364,7 +325,9 @@
   position: absolute;
   top: calc(100% + 14px);
   transform: translateX(-50%);
-  white-space: nowrap;
+  text-align: center;
+  width: max-content;
+  max-width: 100%;
   color: var(--secondary);
   font-size: 13px;
   font-weight: 600;
@@ -703,17 +666,8 @@ svg .plot-target {
   }
 }
 @media (max-width: 1250px) {
-  .execution-ribbon .execution-workspace {
-    display: none;
-  }
   .metrics > div {
     padding: 12px;
-  }
-  .execution-ribbon .identity h1 {
-    font-size: 15px;
-  }
-  .execution-ribbon .sample {
-    font-size: 11px;
   }
   .comparison {
     padding-inline-end: 20px;
@@ -733,23 +687,6 @@ svg .plot-target {
   }
 }
 @media (max-width: 1060px) {
-  .execution-ribbon.ribbon {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .execution-ribbon::before {
-    display: none;
-  }
-  .execution-ribbon [role='tablist'] {
-    order: -2;
-  }
-  .execution-ribbon .identity {
-    order: -1;
-  }
-  .execution-ribbon .actions {
-    order: 3;
-    flex-basis: 100%;
-  }
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -792,7 +729,13 @@ svg .plot-target {
     flex-wrap: wrap;
   }
   .goal-reading .bar-track {
-    flex: 1 1 120px;
+    flex: 1 1 152px;
+  }
+  .objective-scope .fui-Select {
+    width: 100%;
+  }
+  .duration-plot .plot-axis b {
+    display: none;
   }
   .executions .text-button,
   .executions .run-status,
@@ -808,17 +751,6 @@ svg .plot-target {
   .pager {
     max-width: 100%;
     flex-wrap: wrap;
-  }
-  .execution-ribbon.ribbon .identity {
-    border: 0;
-    padding-right: 0;
-    flex-wrap: wrap;
-  }
-  .execution-ribbon.ribbon {
-    padding-inline: 10px;
-  }
-  .execution-ribbon .preferences {
-    order: -1;
   }
 }
 @media (max-width: 639px) {

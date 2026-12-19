@@ -32,6 +32,7 @@ import type {
 } from '../types';
 import { FabricClient, id, jobId, pooled, RequestError, retryDelay } from './FabricClient';
 import { OneLakeClient } from './OneLakeClient';
+import { keepMonitoring, monitoredPlan } from '../recoveryScope';
 import { readReceipt, timestamp, type Job } from './JobReceipt';
 
 const partName = 'fabricpra.json';
@@ -197,7 +198,7 @@ export class FabricGateway implements Gateway {
     if (current.revision !== plan.revision || current.itemId !== plan.itemId)
       throw new Error('Reload changed plan before archiving.');
     return this.api.putReport(
-      current.destination,
+      monitoredPlan(current).destination,
       current.itemId,
       report,
       current.evidenceRetentionDays ?? 90
@@ -237,7 +238,7 @@ export class FabricGateway implements Gateway {
     const current = await this.read();
     if (current.plan.revision !== plan.revision)
       throw new Error('This plan changed in another session. Reload before saving.');
-    const next = { ...plan, revision: crypto.randomUUID() };
+    const next = { ...keepMonitoring(current.plan, plan), revision: crypto.randomUUID() };
     const part = {
       path: partName,
       payloadType: PayloadType.InlineBase64,

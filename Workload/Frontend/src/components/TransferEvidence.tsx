@@ -1,6 +1,6 @@
 import { ArrowRightRegular, CheckmarkCircleRegular, WarningRegular } from '@fluentui/react-icons';
 import { useWords } from '../context/WorkloadContext';
-import { backupPaths, count, recoveryPaths } from '../model';
+import { backupPaths, count, displayDuration, recoveryPaths } from '../model';
 import { exerciseId } from '../recoveryEvidence';
 import type { Check, Deployment, Run } from '../types';
 import { bytes } from './common';
@@ -190,8 +190,7 @@ export function RunJournal({ run, cleaned }: { run: Run; cleaned?: string }) {
       </ol>
       {elapsed !== undefined && elapsed >= 0 ? (
         <small>
-          {t('From confirmation to final check')} : {Math.floor(elapsed / 60000)} min{' '}
-          {Math.floor(elapsed / 1000) % 60} s
+          {t('From confirmation to final check')}: {displayDuration(elapsed, t('en-US'))}
         </small>
       ) : null}
     </section>

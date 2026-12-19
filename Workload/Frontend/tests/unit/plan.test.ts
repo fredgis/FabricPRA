@@ -3,6 +3,7 @@ import { DemoGateway, demoTime } from '../../src/clients/DemoGateway';
 import {
   count,
   deployment,
+  displayDuration,
   filterRuns,
   metrics,
   objectives,
@@ -15,6 +16,7 @@ import {
 } from '../../src/model';
 import { ipynb, notebook } from '../../src/notebook';
 import { PlanCommands } from '../../src/operations';
+import { selectLakehouse } from '../../src/lakeSelection';
 import type { Plan, Run, Target } from '../../src/types';
 
 let gateway: DemoGateway, plan: Plan, runs: Run[], full: Run, target: Target;
@@ -27,6 +29,38 @@ beforeEach(async () => {
 });
 
 describe('source and proof boundaries', () => {
+  it('does not replace a selection when a schema read fails or another lake would exceed the cap', async () => {
+    const [lake, second] = await gateway.children();
+    const original = structuredClone(plan.sources);
+    const unreadable = {
+      children: async (node?: import('../../src/types').Node) => {
+        if (node?.path === 'Tables/ny') throw new Error('Schema unavailable');
+        return gateway.children(node);
+      },
+    };
+    await expect(selectLakehouse(unreadable, lake, plan.sources)).rejects.toThrow('Schema unavailable');
+    expect(plan.sources).toEqual(original);
+    const otherSources = Array.from({ length: 100 }, (_, i) => ({
+      ...plan.sources[0],
+      lake: second.lake,
+      path: `Tables/dbo/item${i}`,
+    }));
+    await expect(selectLakehouse(gateway, lake, otherSources)).rejects.toThrow(/up to 100/);
+    const whole = await selectLakehouse(gateway, lake, plan.sources);
+    expect(whole.filter((s) => s.path.startsWith('Files'))).toMatchObject([
+      { path: 'Files', kind: 'folder' },
+    ]);
+    expect(await selectLakehouse(gateway, lake, whole)).toEqual(whole);
+  });
+  it('keeps partial minutes below the next hour and includes minutes from one hour onward', () => {
+    expect(displayDuration(0)).toBe('0 min');
+    expect(displayDuration(7900)).toBe('<1 min');
+    expect(displayDuration(3599999)).toBe('59 min');
+    expect(displayDuration(3600000)).toBe('1 h 00 min');
+    expect(displayDuration(7500000)).toBe('2 h 05 min');
+    expect(displayDuration(91800000)).toBe('25 h 30 min');
+  });
+
   it('collapses children and refuses overlapping, escaped or internal paths', () => {
     const file = plan.sources.find((s) => s.kind === 'file')!;
     const parent = { ...file, path: 'Files/miniTPCH', kind: 'folder' as const };

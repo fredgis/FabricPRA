@@ -4,6 +4,7 @@ import { FabricClient, id, pooled } from '../../Frontend/src/clients/FabricClien
 import { readReceipt, timestamp, type Job } from '../../Frontend/src/clients/JobReceipt';
 import { itemName, validatePlan, workloadName } from '../../Frontend/src/model';
 import { evaluate } from '../../Frontend/src/policy';
+import { monitoredPlan } from '../../Frontend/src/recoveryScope';
 import { advanceInbox, claimDelivery, metrics } from '../../Frontend/src/alertInbox';
 import type { Plan, Run } from '../../Frontend/src/types';
 
@@ -43,14 +44,15 @@ async function main() {
     if (parts.length !== 1) throw new Error('Expected one saved plan definition.');
     const plan: Plan = JSON.parse(Buffer.from(parts[0].payload, 'base64').toString('utf8'));
     validatePlan(plan, { itemId, workspace: { id: workspaceId, name: '' }, canWrite: false });
-    const d = plan.destination;
+    const monitored = monitoredPlan(plan);
+    const d = monitored.destination;
     if (
       !plan.sharedAlerts ||
       plan.objectiveOwner !== owner ||
       [d.account, d.container, d.prefix].filter(Boolean).join('/') !== destination
     )
       throw new Error('Shared inbox, owner or approved storage location changed.');
-    return plan;
+    return monitored;
   };
   const plan = await load();
   const books = await pooled(plan.notebooks, async (book) => {
