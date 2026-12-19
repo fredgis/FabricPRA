@@ -1,12 +1,12 @@
 ![FabricPRA: OneLake backup and recovery for Microsoft Fabric](docs/images/banner.png)
 
-[![Release v0.7](https://img.shields.io/badge/release-v0.7-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.7)
+[![Release v0.8](https://img.shields.io/badge/release-v0.8-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.8)
 [![License: MIT](https://img.shields.io/badge/license-MIT-354954)](LICENSE)
 [![Microsoft Fabric](https://img.shields.io/badge/Microsoft_Fabric-Extensibility_Toolkit-117865)](https://learn.microsoft.com/fabric/extensibility-toolkit/extensibility-toolkit-overview)
 
 FabricPRA backs up OneLake files and Delta tables to Azure Data Lake Storage Gen2. Pick what to protect in your Fabric workspace, run a PySpark notebook and test the copy in a separate lakehouse. The execution history distinguishes a finished Spark job from a backup you can restore.
 
-[Open the demo](https://pra.asmdb.cloud/demo) · [Download v0.7](https://github.com/fredgis/FabricPRA/releases/download/v0.7/FabricPRA-v0.7.zip) · [Install in Fabric](docs/INSTALLATION.md) · [Make a backup](docs/QUICKSTART.md) · [Architecture](docs/ARCHITECTURE.md) · [How a workload works](docs/WORKLOAD.md)
+[Open the demo](https://pra.asmdb.cloud/demo) · [Download v0.8](https://github.com/fredgis/FabricPRA/releases/download/v0.8/FabricPRA-v0.8.zip) · [Install in Fabric](docs/INSTALLATION.md) · [Make a backup](docs/QUICKSTART.md) · [Architecture](docs/ARCHITECTURE.md) · [How a workload works](docs/WORKLOAD.md)
 
 **If the source workspace is unavailable**, open `<folder>/fabricpra/catalog/` in the backup container. Each entry identifies a backup by UTC date, outcome, workspace, plan and notebook. Follow the path to `RECOVERY.txt` for the original lakehouse names, table schemas and file destinations. You can [recover manually from ADLS](docs/QUICKSTART.md#recover-manually-from-adls) without the original site, Fabric plan or Cosmos DB. New backup notebooks write these files automatically. [Upgrade existing notebooks](docs/INSTALLATION.md#upgrade) to get them on future runs.
 
@@ -14,9 +14,11 @@ The demo runs in your browser with sample data. It never connects to your tenant
 
 ![Executions: the selected backup is two hours old. Its restore test took 23 of the allowed 30 minutes.](docs/images/executions.png)
 
-At 10:00 UTC the most recent attempt has verified only 47 of 48 files. The 08:00 copy is the one you can restore. It misses the one-hour recovery point objective (RPO), but its restore test met the 30-minute recovery time objective (RTO). Choose **Refresh RPO/RTO** to check again without starting a job.
+At 10:00 UTC the latest finished attempt checked only 47 of 48 files successfully. The 08:00 copy is the one you can restore. It misses the one-hour recovery point objective (RPO), but its restore test met the 30-minute recovery time objective (RTO).
 
-Deploying a different notebook does not erase those measurements. Use **Recovery scope** to inspect another backup. Its own RTO stays unmeasured until you test that exact copy. [How the gauges work](docs/ARCHITECTURE.md#which-backup-the-gauges-describe)
+Running several backups at once? Open **Pending requests** in the ribbon for their notebook names, job IDs and status. History updates as each job finishes. The charts keep the previous reading until the last overlapping backup finishes, then update automatically. A new verified point needs its own restore test before it has an RTO. [How the gauges work](docs/ARCHITECTURE.md#which-backup-the-gauges-describe)
+
+![Two requests in one ribbon control with their individual job IDs and UTC request times](docs/images/requests.png)
 
 ## Documentation
 
@@ -27,7 +29,7 @@ Deploying a different notebook does not erase those measurements. Use **Recovery
 | Understand the data path, evidence and optional workers | [Architecture](docs/ARCHITECTURE.md) · [Interactive diagram](https://fredgis.github.io/FabricPRA/diagrams/fabricpra.html) |
 | Understand how Fabric hosts and opens custom items | [Workload guide](docs/WORKLOAD.md) |
 
-In the editor, **Help > Open documentation** opens all four guides without a popup or GitHub sign-in.
+**Help > Open documentation** opens all four guides inside the editor. Select [About](docs/images/about.png) beside **Help** for the installed editor version, GitHub repository, releases, issues and MIT license.
 
 ## Installation
 
@@ -36,7 +38,7 @@ In the editor, **Help > Open documentation** opens all four guides without a pop
 Use Node.js 22.12 or later. You don't need an Azure account for the demo.
 
 ```powershell
-git clone --branch v0.7 --depth 1 https://github.com/fredgis/FabricPRA.git
+git clone --branch v0.8 --depth 1 https://github.com/fredgis/FabricPRA.git
 Set-Location FabricPRA\Workload\Frontend
 npm ci
 npm run dev
@@ -46,7 +48,7 @@ Open [localhost:60006/demo](http://127.0.0.1:60006/demo). Try `?empty` for an em
 
 ### Install in your Fabric tenant
 
-Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.7). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Fabric workspace that can run Spark and a private ADLS Gen2 container. [Prepare storage and permissions](docs/INSTALLATION.md#before-you-start) first.
+Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.8). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Fabric workspace that can run Spark and a private ADLS Gen2 container. [Prepare storage and permissions](docs/INSTALLATION.md#before-you-start) first.
 
 1. Publish the **contents of `site`** to a dedicated host such as `pra.example.org`. Use one DNS label under your verified domain. Test `/demo` and `/close` over HTTPS.
 2. From the extracted folder, sign in to the target tenant and build your package. Replace the example hostname.
@@ -66,13 +68,13 @@ The public ZIP contains the website and packaging tools. Keep your generated Fab
 
 ## Update an existing deployment
 
-Keep the same workload, hostname, plan and storage. Update the website, then reopen the plan. [Review the delegated shortcut permission](docs/INSTALLATION.md#upgrade) before a restore. Updating the editor does not redeploy notebooks or reassign schedules.
+For v0.7 to v0.8, publish only the website at the same hostname. Reopen the plan and check **About** for version `0.8.0`. No catalog upload or notebook update is required. Existing jobs continue in Fabric. [Upgrading from an older version](docs/INSTALLATION.md#upgrade)
 
 ## Pick the right notebook
 
 Configuration opens with [an unchecked tree](docs/images/new-notebook.png). The account and container stay in place. Use **Select all** or **Deselect all** under an expanded lakehouse, or choose **Load saved selection** to start from the last saved sources. To change what a scheduled notebook copies, choose **Edit existing** and [review the proposed changes](docs/images/edit-notebook.png). Fabric keeps the notebook ID and schedule bindings.
 
-While Fabric creates a notebook, the progress indicator stays beside **Home**, **View** and **Help**. If you switch tabs, **Set schedule** appears there when the notebook is ready. The editor won't interrupt you with a dialog on a different tab.
+While Fabric creates a notebook, the progress indicator stays in the ribbon. If you switch tabs, **Set schedule** appears there when the notebook is ready. The editor won't interrupt you with a dialog on a different tab.
 
 ![Deployment progress above the current execution history](docs/images/deploying.png)
 
@@ -96,7 +98,7 @@ The screenshots show the running demo. To try a restore, open **Recovery objecti
 
 ## Scope
 
-This is an independent, open-source pilot for selected files, folders and compatible Delta snapshots. Each backup has a new path and a SHA-256 manifest. Restore tests create new objects in **another workspace**. They do not replace production data or reconstruct reports, semantic models, permissions or Delta transaction history.
+FabricPRA is an independent, MIT-licensed project for selected files, folders and compatible Delta snapshots. Each backup has a new path and a SHA-256 manifest. Restore tests create new objects in **another workspace**. They do not replace production data or reconstruct reports, semantic models, permissions or Delta transaction history.
 
 Private storage requires a network route from Spark **and** a separate route from the operator's browser for access checks and restore simulation. Review [limits and operating costs](docs/INSTALLATION.md#scope) before using real data.
 

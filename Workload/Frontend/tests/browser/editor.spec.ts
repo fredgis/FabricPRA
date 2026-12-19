@@ -1,9 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
+import versions from '../../../../build/versions.json';
 
 const errors = new WeakMap<Page, string[]>();
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const pending = (page: Page) =>
+  page.locator('header.ribbon').getByRole('button', { name: /^Pending requests:/ });
 const loadSaved = (page: Page) => button(page, 'Load saved selection').click();
 async function open(page: Page, query = '') {
   await page.goto('/demo' + query);
@@ -117,6 +120,49 @@ test('keeps the same ribbon and deployment feedback across tabs without opening 
   await page.keyboard.press('Escape');
 });
 
+test('opens About directly after Help and returns focus without changing either tab', async ({ page }) => {
+  await open(page);
+  const ribbon = page.locator('header.ribbon');
+  await expect(ribbon.getByRole('tab')).toHaveCount(3);
+  await tab(page, 'Help');
+  await page.keyboard.press('Tab');
+  const about = button(page, 'About');
+  await expect(about).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'About FabricPRA' });
+  const banner = dialog.getByRole('img', { name: /FabricPRA/ });
+  await expect(banner).toBeVisible();
+  await expect
+    .poll(() => banner.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(dialog).toContainText(`Version ${versions.product}`);
+  await expect(dialog).toContainText('Open source');
+  for (const [name, path] of [
+    ['GitHub repository', ''],
+    ['MIT license', '/blob/main/LICENSE'],
+    ['Releases', '/releases'],
+    ['Issues', '/issues'],
+  ]) {
+    const link = dialog.getByRole('link', { name });
+    await expect(link).toHaveAttribute('href', `https://github.com/fredgis/FabricPRA${path}`);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await page.keyboard.press('Escape');
+  await expect(about).toBeFocused();
+  await expect(button(page, 'Open documentation')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Configuration' })).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Home');
+  await button(page, 'Switch theme').click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await about.click();
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
+  await page.keyboard.press('Escape');
+  await expect(about).toBeFocused();
+  await expect(ribbon.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
+});
+
 test('edits a linked notebook in Configuration, reviews the table diff and keeps the ID and schedule', async ({
   page,
 }) => {
@@ -176,8 +222,9 @@ test('selection, validation, deployment and a single explicit execution', async 
   await tab(page, 'Configuration');
   await button(page, 'Execute').click();
   await button(page, 'Run backup').click();
+  await expect(pending(page)).toHaveAccessibleName('Pending requests: 1');
   await expect(page.getByText('13 results')).toBeVisible();
-  await expect(page.getByText(/Run requested/)).toHaveCount(0, { timeout: 13000 });
+  await expect(pending(page)).toHaveCount(0, { timeout: 13000 });
   await expect(page.locator('.jobs tbody tr')).toHaveCount(13);
 });
 
@@ -188,16 +235,17 @@ test('can deploy while monitoring without losing the schedule or a newer draft',
   await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
   await button(page, 'Execute').click();
   await button(page, 'Run backup').click();
-  await expect(page.getByText(/Run requested/)).toBeVisible();
+  await expect(pending(page)).toHaveAccessibleName('Pending requests: 1');
   await tab(page, 'Configuration');
   await expect(button(page, 'Execute')).toBeDisabled();
   await page.getByRole('checkbox', { name: 't_customer' }).check();
   await expect(button(page, 'Execute')).toBeEnabled();
   await button(page, 'Deploy').click();
   await button(page, 'Skip').click();
+  await expect(pending(page)).toHaveAccessibleName('Pending requests: 1');
   await page.getByRole('textbox', { name: 'Folder path' }).fill('next-draft');
   await page.clock.fastForward(5500);
-  await expect(page.getByText(/Run requested/)).toHaveCount(0);
+  await expect(pending(page)).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Folder path' })).toHaveValue('next-draft');
   await expect(button(page, 'Execute')).toBeEnabled();
   await tab(page, 'Notebooks');
@@ -213,14 +261,20 @@ test('refreshes live execution state and starts B while A is monitored without r
   await open(page);
   await loadSaved(page);
   await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
+  const contentHeight = () => page.locator('#content').evaluate((el) => el.clientHeight);
+  const initialHeight = await contentHeight();
+  const requests = pending(page);
+  await expect(requests).toHaveCount(0);
   await button(page, 'Execute').click();
   await button(page, 'Run backup').click();
-  await expect(page.getByText(/Run requested/)).toBeVisible();
+  await expect(requests).toHaveAccessibleName('Pending requests: 1');
   await expect(button(page, 'Refresh')).toBeEnabled();
   await button(page, 'Refresh').click();
   const rows = page.locator('.jobs tbody tr');
   await expect(rows).toHaveCount(13);
-  const first = await rows.first().locator('button[title]').getAttribute('title');
+  expect(await contentHeight()).toBe(initialHeight);
+  const first = (await rows.first().locator('.run-id').getAttribute('title'))!;
+  const firstName = await rows.first().locator('.book-name').innerText();
   await expect(rows.first()).toContainText('Queued');
   await page.clock.fastForward(1600);
   await tab(page, 'Notebooks');
@@ -228,23 +282,61 @@ test('refreshes live execution state and starts B while A is monitored without r
   await page.locator('.books .item-button').nth(1).click();
   await button(page, 'Run').click();
   await button(page, 'Run backup').click();
-  await expect(page.locator('.pending')).toContainText(first!);
+  await expect(requests).toHaveCount(1);
+  await expect(requests).toHaveAccessibleName('Pending requests: 2');
+  await expect(requests).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(page.locator('.notification')).toHaveCount(0);
   const status = page.getByRole('combobox', { name: 'Filter by status' });
   await status.selectOption('queued');
   await button(page, 'Refresh RPO/RTO').click();
   await expect(rows).toHaveCount(1);
-  const second = await rows.first().locator('button[title]').getAttribute('title');
+  expect(await contentHeight()).toBe(initialHeight);
+  const second = (await rows.first().locator('.run-id').getAttribute('title'))!;
+  const secondName = await rows.first().locator('.book-name').innerText();
   expect(second).not.toBe(first);
-  await expect(page.locator('.pending')).toContainText(second!);
+  await tab(page, 'Help');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(requests).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Pending requests' });
+  const entries = dialog.getByRole('listitem');
+  await expect(entries).toHaveCount(2);
+  for (const [id, name, state] of [
+    [first, firstName, 'Running'],
+    [second, secondName, 'Queued'],
+  ]) {
+    const entry = entries.filter({ hasText: id });
+    await expect(entry.locator('code')).toHaveText(id);
+    await expect(entry).toContainText(name);
+    await expect(entry).toContainText(state);
+    await expect(entry.locator('time')).toHaveText('2026-06-17 10:01 UTC');
+  }
+  await expect(dialog.getByRole('button', { name: /Review request|Clear request/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.clock.runFor(32);
+  await expect(requests).toBeFocused();
+  await expect(button(page, 'Open documentation')).toBeVisible();
+  await tab(page, 'Home');
   await page.clock.fastForward(3000);
   await button(page, 'Refresh').click();
   await expect(status).toHaveValue('queued');
-  await expect(page.locator('.pending')).not.toContainText(first!);
-  await expect(page.locator('.pending')).toContainText(second!);
+  await expect(requests).toHaveAccessibleName('Pending requests: 1');
   await status.selectOption('');
   await expect(rows).toHaveCount(14);
+  await requests.press('Space');
+  await expect(entries).toHaveCount(1);
+  await expect(entries.locator('code')).toHaveText(second);
+  await expect(entries).toContainText('Running');
   await page.clock.fastForward(2200);
-  await expect(page.locator('.pending')).toHaveCount(0);
+  await expect(dialog).toContainText('No pending requests.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(requests).toHaveCount(0);
+  await page.clock.runFor(32);
+  await expect(page.getByRole('tab', { name: 'Executions' })).toBeFocused();
+  expect(await contentHeight()).toBe(initialHeight);
   await expect(rows.nth(0)).toContainText('Verified');
   await expect(rows.nth(1)).toContainText('Verified');
 });
@@ -402,8 +494,9 @@ test('filter and inspect a partial job, export objectives and confirm an isolate
   await button(page, 'Continue').click();
   await expect(page.getByText('Confirm isolated restore')).toBeVisible();
   await button(page, 'Run restore test').click();
+  await expect(pending(page)).toHaveAccessibleName('Pending requests: 1');
   await expect(page.getByText('13 results')).toBeVisible();
-  await expect(page.getByText(/Run requested/)).toHaveCount(0, { timeout: 13000 });
+  await expect(pending(page)).toHaveCount(0, { timeout: 13000 });
   await expect(page.locator('.jobs tbody tr').first()).toContainText('Restore test');
 });
 
@@ -536,4 +629,25 @@ test('capture the built editor', async ({ page }) => {
   await tab(page, 'Notebooks');
   await expect(page.getByText('Run history')).toBeVisible();
   await capture('notebooks');
+  await button(page, 'About').click();
+  await page
+    .getByRole('dialog', { name: 'About FabricPRA' })
+    .locator('img')
+    .evaluate((image: HTMLImageElement) => image.decode());
+  await capture('about');
+  await page.keyboard.press('Escape');
+  await open(page);
+  await loadSaved(page);
+  await button(page, 'Execute').click();
+  await button(page, 'Run backup').click();
+  await tab(page, 'Notebooks');
+  await page.locator('.books .item-button').nth(1).click();
+  await button(page, 'Run').click();
+  await button(page, 'Run backup').click();
+  await page.clock.setFixedTime(new Date('2026-02-27T10:00:02Z'));
+  await button(page, 'Refresh RPO/RTO').click();
+  await expect(page.locator('.jobs tbody tr').nth(1)).toContainText('Running');
+  await pending(page).click();
+  await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(2);
+  await capture('requests');
 });

@@ -27,6 +27,7 @@ import { Feedback, Modal, BookName } from './components/common';
 import Configuration from './components/Configuration';
 import { UpdateReview } from './components/NotebookMode';
 import { WorkbenchRibbon, type Preferences } from './components/WorkbenchRibbon';
+import { About, PendingRequests, requestStatus } from './components/RibbonPanels';
 import { PlanMonitor } from './components/PlanMonitor';
 import './style.css';
 
@@ -64,6 +65,11 @@ function EditorPanel() {
     perform,
     submitted,
     busy,
+    writable,
+    loading,
+    dirty,
+    polling,
+    inventory,
     persist,
     reload,
     canExecute,
@@ -102,6 +108,8 @@ function EditorPanel() {
       </Modal>
     );
   if (panel.kind === 'help') return <Documentation />;
+  if (panel.kind === 'about') return <About />;
+  if (panel.kind === 'requests') return <PendingRequests />;
   if (panel.kind === 'updateNotebook') return <UpdateReview />;
   if (panel.kind === 'edit' || panel.kind === 'deployed' || panel.kind === 'delete')
     return <ScheduleEditor key={panel.kind} />;
@@ -115,12 +123,17 @@ function EditorPanel() {
   const execute = panel.kind === 'execute';
   const reset = panel.kind === 'reset';
   const request = panel.kind === 'release' ? panel.request : undefined;
-  const current = request && pendingFor(plan, request.notebookId);
+  const current = request && pendingFor(basePlan, request.notebookId);
   const canClear =
     current &&
     request &&
+    writable &&
+    !busy &&
+    !loading &&
+    !dirty &&
     current.instanceId === request.instanceId &&
-    current.requested === request.requested;
+    current.requested === request.requested &&
+    requestStatus(current, inventory.runs, polling).canReview;
   const title = execute
     ? t('Run backup now?')
     : reset
@@ -208,23 +221,17 @@ function EditorContent() {
     gateway,
     page,
     navigate,
-    plan,
     busy,
     dirty,
-    writable,
     readable,
-    loading,
-    show,
     notice,
     notify,
     inventory,
     panel,
-    polling,
     refreshPermissions,
     perform,
   } = editor;
   const Content = pages[page];
-  const requests = pendingRequests(plan);
   if (!readable) {
     return (
       <div className="loading">
@@ -272,35 +279,6 @@ function EditorContent() {
       ) : null}
       {dirty && page !== 'Configuration' ? (
         <Feedback>{t('Save or discard your configuration changes before editing other settings.')}</Feedback>
-      ) : null}
-      {requests.length ? (
-        <div className="pending" role="status">
-          {requests.map((request) => {
-            const book = plan.notebooks.find((b) => b.id === request.notebookId)!;
-            const tracking = polling && !!request.instanceId;
-            return (
-              <div className="request-row" key={request.notebookId}>
-                <span>
-                  {t('Run requested')} · <BookName book={book} />
-                </span>
-                <span>
-                  <code>{request.instanceId ?? t('ID not received')}</code> · {utc(request.requested)} UTC{' '}
-                  {tracking ? t('(monitoring)') : ''}
-                </span>
-                {writable && !tracking ? (
-                  <Button
-                    size="small"
-                    disabled={busy || loading || dirty}
-                    aria-label={`${t('Review request')} ${book.name}`}
-                    onClick={() => show({ kind: 'release', request })}
-                  >
-                    {t('Review request')}
-                  </Button>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
       ) : null}
       {inventory.problems.length ? (
         <details className="issues">

@@ -597,8 +597,10 @@ function Objectives() {
   const [shared, setShared] = useState(!!plan.sharedAlerts);
   const [archived, setArchived] = useState('');
   const invalidOwner = !!owner && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(owner);
-  const now = observedAt ?? gateway.sampleTime ?? Date.now();
-  const { latest, exercise, age, elapsed, stale } = objectives(plan, inventory.runs, now);
+  const dashboard = panel?.kind === 'objectives' && !panel.monitored;
+  const now = (dashboard ? recovery.at : observedAt) ?? gateway.sampleTime ?? Date.now();
+  const runs = dashboard ? recovery.runs : inventory.runs;
+  const { latest, exercise, age, elapsed, stale } = objectives(plan, runs, now);
   const changed =
     monitorId !== (basePlan.objectiveNotebookId ?? '') ||
     plan.rpo !== rpo ||
@@ -614,7 +616,7 @@ function Objectives() {
       await refresh(true);
     });
   const exportReport = (text: boolean, archive = false) => {
-    const report = recoveryReport(plan, inventory.runs, now, gateway.demo);
+    const report = recoveryReport(plan, runs, now, gateway.demo);
     if (archive && gateway.archiveReport)
       return void perform(t('Archiving report'), async () => {
         setArchived('');
@@ -720,9 +722,9 @@ function Objectives() {
           {t('Refresh RPO/RTO')}
         </Button>
         <small role="status" aria-live="polite">
-          <ClockColor fontSize={18} />{' '}
+          <ClockColor fontSize={18} /> {dashboard && recovery.held ? `${t('Previous reading')} · ` : ''}
           {observedAt
-            ? `${new Date(observedAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`
+            ? `${new Date(now).toISOString().slice(0, 19).replace('T', ' ')} UTC`
             : t('No reading yet')}
         </small>
       </div>
@@ -792,7 +794,7 @@ function Objectives() {
           </Field>
           {gateway.alertInbox ? (
             <Checkbox
-              label="Share incident state in ADLS"
+              label={t('Share incident state in ADLS')}
               disabled={!owner || invalidOwner}
               checked={!!owner && shared}
               onChange={(_, d) => setShared(d.checked === true)}
@@ -800,8 +802,9 @@ function Objectives() {
           ) : null}
           {gateway.alertInbox && owner && shared ? (
             <small>
-              To check targets while Fabric is closed, schedule the private alert worker described in Help /
-              Installation. Email is optional.
+              {t(
+                'To check targets while Fabric is closed, follow the background alert setup in Help > Installation. Email is optional.'
+              )}
             </small>
           ) : null}
           {gateway.context.actor ? (

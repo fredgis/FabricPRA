@@ -3,12 +3,79 @@ import { advanceInbox, acknowledge, claimDelivery, type Inbox, type Store } from
 import { DemoGateway, demoTime } from '../../src/clients/DemoGateway';
 import { metrics, objectives } from '../../src/model';
 import { assess, transition } from '../../src/policy';
-import { recoverySelection, monitoredPlan, keepMonitoring } from '../../src/recoveryScope';
+import { recoveryReading, recoverySelection, monitoredPlan, keepMonitoring } from '../../src/recoveryScope';
 import { recoveryReport } from '../../src/recoveryReport';
 import { exportTemplate, parseTemplate, bindTemplate } from '../../src/portable';
 import { historyRows, initialHistory } from '../../src/components/executionHistory';
 
 describe('recovery policy', () => {
+  it('keeps the last verified overview while the monitored notebook has no usable point', async () => {
+    const gateway = await DemoGateway.create();
+    const plan = await gateway.load();
+    const { runs } = await gateway.inventory(plan);
+    const previous = plan.notebooks[0];
+    const next = plan.notebooks[1];
+    const monitored = { ...plan, objectiveNotebookId: next.id };
+    const history = runs.filter((run) => run.book.id !== next.id);
+    const active = runs.find((r) => r.book.id === next.id && r.status === 'running')!;
+    const before = recoverySelection(monitored, history, demoTime);
+    const during = recoverySelection(monitored, [active, ...history], demoTime);
+    expect(before.book?.id).toBe(previous.id);
+    expect(during.book?.id).toBe(previous.id);
+    expect(during.fallback).toBe(true);
+    expect(objectives(during.plan, history, demoTime)).toMatchObject({ age: 7200000, elapsed: 1380000 });
+    expect(recoverySelection(monitored, runs, demoTime).book?.id).toBe(next.id);
+  });
+  it('uses earlier generator evidence only for the same sources and destination, not an explicit choice', async () => {
+    const gateway = await DemoGateway.create();
+    const plan = await gateway.load();
+    const { runs } = await gateway.inventory(plan);
+    const [original, monitored] = plan.notebooks;
+    const upgraded = { ...original, signature: 'a'.repeat(64) };
+    const linked = {
+      ...plan,
+      objectiveNotebookId: monitored.id,
+      notebooks: [upgraded, monitored],
+      previousNotebooks: [original],
+    };
+    const history = runs.filter(
+      (r) => r.book.id === original.id || (r.book.id === monitored.id && r.status !== 'verified')
+    );
+    expect(recoverySelection(linked, history, demoTime).book).toBe(upgraded);
+    expect(recoverySelection(linked, history, demoTime, monitored.id).book).toBe(monitored);
+    upgraded.destination = { ...original.destination, prefix: 'another-copy' };
+    expect(recoverySelection(linked, history, demoTime).book).toBe(monitored);
+  });
+  it('waits briefly for a requested job and its delayed receipt, but never retains denied history', async () => {
+    const gateway = await DemoGateway.create();
+    const plan = await gateway.load();
+    const inventory = await gateway.inventory(plan);
+    const before = recoveryReading(undefined, plan, inventory, demoTime);
+    const book = plan.notebooks[0];
+    const id = crypto.randomUUID();
+    const started = new Date(demoTime + 1000).toISOString();
+    const requested = { ...plan, pending: { notebookId: book.id, instanceId: id, requested: started } };
+    const now = demoTime + 60000;
+    expect(recoveryReading(before, requested, inventory, now).at).toBe(demoTime);
+    const waiting = {
+      ...inventory,
+      runs: [
+        {
+          id,
+          book,
+          started,
+          ended: new Date(now).toISOString(),
+          status: 'unverified' as const,
+          fabricStatus: 'Completed',
+        },
+        ...inventory.runs,
+      ],
+    };
+    expect(recoveryReading(before, plan, waiting, now).at).toBe(demoTime);
+    expect(recoveryReading(before, plan, waiting, now + 180000).at).toBe(now + 180000);
+    const denied = { ...waiting, problems: ['No read access'], runs: [waiting.runs[0]] };
+    expect(recoveryReading(before, plan, denied, now).runs).toEqual(denied.runs);
+  });
   it('keeps evidence scoped to the verified deployment on save, reopen, or upgrading an unmeasured plan', async () => {
     const gateway = await DemoGateway.create();
     const saved = await gateway.load();

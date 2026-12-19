@@ -7,9 +7,11 @@ import {
   ArrowDownloadRegular,
   CloudArrowUpRegular,
   CheckmarkCircleRegular,
+  ClockRegular,
   DismissRegular,
   ErrorCircleRegular,
   HistoryRegular,
+  InfoRegular,
   DataTrendingRegular,
   ArrowResetRegular,
   BookOpenRegular,
@@ -21,7 +23,7 @@ import {
   WeatherSunnyRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { normalize, validateSelection } from '../model';
+import { normalize, pendingRequests, validateSelection } from '../model';
 import { historyCsv } from './executionHistory';
 import { saveFile } from './common';
 
@@ -150,6 +152,8 @@ export function WorkbenchRibbon({ dark, flip, fr, language }: Preferences) {
   } = useEditor();
   const [section, setRibbon] = useState('home');
   const execution = page === 'Executions';
+  const count = pendingRequests(basePlan).length;
+  const requestLabel = `${t('Pending requests')}: ${count}`;
   const access = () =>
     perform(t('Checking access'), async () => {
       const selection = { sources: plan.sources, destination: normalize(plan.destination) };
@@ -192,6 +196,35 @@ export function WorkbenchRibbon({ dark, flip, fr, language }: Preferences) {
             {t('Help')}
           </Tab>
         </TabList>
+        <Button
+          appearance="subtle"
+          className="ribbon-tool"
+          icon={<InfoRegular aria-hidden />}
+          aria-label={t('About')}
+          title={t('About')}
+          aria-haspopup="dialog"
+          disabled={busy}
+          onClick={() => show({ kind: 'about' })}
+        >
+          <span className="about-label">{t('About')}</span>
+        </Button>
+        <span className="ribbon-requests" aria-live="polite" aria-atomic="true">
+          {count ? (
+            <Button
+              appearance="subtle"
+              className="ribbon-tool"
+              icon={<ClockRegular aria-hidden />}
+              aria-label={requestLabel}
+              title={requestLabel}
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => show({ kind: 'requests' })}
+            >
+              <span className="requests-label">{t('Pending requests')}: </span>
+              <strong>{count}</strong>
+            </Button>
+          ) : null}
+        </span>
         <Activity />
         {gateway.demo ? <span className="sample">{t('Demo · sample data')}</span> : null}
       </div>

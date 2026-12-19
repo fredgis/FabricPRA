@@ -29,7 +29,7 @@ Enter an ADLS Gen2 account **name**, a container and an optional relative folder
 
 Choose **Save**. Inspect the PySpark cells or download the IPYNB. **Deploy** creates or links a matching notebook without running it. Stay on Configuration to see the scheduling dialog, then choose **Skip** for your first run.
 
-If you switch tabs, watch the progress indicator beside **Home**, **View** and **Help**. When deployment finishes, **Set schedule** opens the same options without taking you back to Configuration. **View > Session activity** shows recent actions. [Try a slower deployment in the demo](https://pra.asmdb.cloud/demo?slowDeploy) by selecting a new set of sources and clicking **Deploy**.
+If you switch tabs, watch the progress indicator in the ribbon. When deployment finishes, **Set schedule** opens the same options without taking you back to Configuration. **View > Session activity** shows recent actions in this editor. [Try a slower deployment in the demo](https://pra.asmdb.cloud/demo?slowDeploy) by selecting a new set of sources and clicking **Deploy**.
 
 ![Deployment in progress while the operator checks Executions](images/deploying.png)
 
@@ -55,7 +55,13 @@ To keep the same notebook ID and schedules, choose **Edit existing > Upgrade not
 
 ## Run once
 
-Select **Execute** and confirm. Once Fabric accepts the request, open **Notebooks**, select another linked notebook and choose **Run**. Both jobs can run independently. The pending list identifies each notebook and instance. The same notebook is protected from double submission. A refresh never submits or cancels a job. If the response was interrupted, check that specific instance in Fabric before clearing its request.
+Select **Execute** and confirm. Once Fabric accepts the request, open **Notebooks**, select another linked notebook and choose **Run**. Both jobs run independently. A pending request prevents a second submission for the same notebook.
+
+Open **Pending requests** in the ribbon from any tab. The number counts outstanding requests on this plan, not all scheduled jobs. Each entry shows the notebook, full job ID when available, request time in UTC and last known status. Press **Esc** to return. Closing this window does not stop a job.
+
+![Inspecting two requests without pushing the dashboard down](images/requests.png)
+
+If a request has no ID, check the notebook's run history in Fabric first. **Review request** opens a separate confirmation when available. **Clear request** releases the reservation, not the job. Do not submit another run until you know what happened to the first one.
 
 | Result | What to do |
 | --- | --- |
@@ -82,11 +88,15 @@ The top row shows the last usable backup, the success rate, the next plan schedu
 
 History defaults to seven UTC calendar days. Filter by workspace, notebook or exact ID. Use the filter icon for period, source, data date, integrity and last exercise. **Export history** downloads the complete filtered result, not just the current page. **Latest run** and **Locate verified copy** move keyboard focus to the corresponding row. **Details** opens the per-object evidence and actions.
 
-Use **Recovery scope** above the gauges to choose the backup to inspect. History filters affect the table, not this choice. If the monitored notebook has no runs yet, a note explains why the dashboard is showing an earlier verified backup. The picker names that backup. Select the new notebook to check its own progress.
+Use **Recovery scope** above the gauges to choose the backup to inspect. The history filters do not change this choice. If the monitored notebook has no verified copy, a note identifies it and the picker shows which other backup supplies the reading. Select the monitored notebook explicitly to see its own results without a fallback.
 
 Read each bar against the vertical target marker. RPO is the age of the latest verified data for that scope. RTO is the duration of a verified restore of that exact copy. A missing measurement is not zero. The display uses minutes below one hour and hours with minutes after that. At 10:05, the 08:00 point reads **2 h 05 min**. Enter targets in minutes when editing them.
 
-**Refresh** and **Refresh RPO/RTO** reload the receipts without starting a job. **View > Show trends** plots the age of verified copies and the duration of matching restore tests.
+While backups overlap, **Previous reading** shows when the editor last calculated the gauges and trends. The run table keeps updating. Once the last backup finishes, the charts recalculate automatically from verified receipts. If the next copy is partial, the 08:00 point still counts. If a newer copy passes, the RPO shows its age. The RTO reads **Not measured** until you verify a restore of that copy.
+
+**Refresh RPO/RTO** reloads receipts without starting a job. **View > Show trends** plots the age of verified copies and the duration of matching restore tests.
+
+The table comes from Fabric notebook job history. The default seven days are a display filter, not a retention policy. If Fabric no longer lists an old run, check the [ADLS catalog](#recover-manually-from-adls) for its recovery point. A failed job that wrote no point will not appear there.
 
 ![The RPO history changes only when a newer verified snapshot becomes available](images/trends.png)
 
