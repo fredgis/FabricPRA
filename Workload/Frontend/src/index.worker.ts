@@ -1,10 +1,10 @@
 import { createWorkloadClient, NotificationType } from '@ms-fabric/workload-client';
 import { editorPath, uuid, workloadName } from './model';
 
-export async function initialize() {
-  const client = createWorkloadClient();
+export async function initialize(client = createWorkloadClient()) {
   const opening = new Map<string, Promise<unknown>>();
   client.action.onAction(async ({ action, data }) => {
+    if (action === 'item.onCreationCancelled') return { succeeded: true };
     if (action === 'pra.openObjectives') {
       const itemId = (data as { itemId?: string })?.itemId;
       if (!itemId || !uuid.test(itemId)) return { succeeded: false };

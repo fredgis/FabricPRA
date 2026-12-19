@@ -6,6 +6,7 @@ import type {
   Plan,
   Receipt,
   Run,
+  RunRequest,
   Selection,
   Source,
   Status,
@@ -15,6 +16,7 @@ import { expiredEvidence, exerciseEnd, journaledCheck, matchesTotals } from './r
 import type { ExecutionQuery } from '../../contracts';
 
 export const workloadName = 'Org.PRAZoneManager';
+export const currentGenerator = '0.5.0';
 export const itemName = 'PRAZoneConfig';
 export const editorPath = '/PRAZoneConfig-editor';
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -117,7 +119,7 @@ export function validateGeneration(
   const { generator, retry, restore, sources, layout } = book;
   const resume = restore?.resume;
   if (
-    (generator !== undefined && generator !== '0.4.0') ||
+    (generator !== undefined && generator !== '0.4.0' && generator !== currentGenerator) ||
     (retry &&
       (!generator ||
         layout !== 'named' ||
@@ -153,23 +155,31 @@ export function validatePlan(plan: Plan, ctx: Context) {
     typeof plan.revision !== 'string' ||
     !Array.isArray(plan.sources) ||
     !Array.isArray(plan.notebooks) ||
+    (plan.previousNotebooks !== undefined && !Array.isArray(plan.previousNotebooks)) ||
     !Array.isArray(plan.rules) ||
     !plan.destination ||
     ![plan.rpo, plan.rto].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 5256000) ||
     ![plan.maxExerciseDays, plan.evidenceRetentionDays].every(
       (n) => n === undefined || (Number.isSafeInteger(n) && n >= 1 && n <= 3650)
     ) ||
-    (plan.objectiveOwner !== undefined && !uuid.test(plan.objectiveOwner))
+    (plan.objectiveOwner !== undefined && !uuid.test(plan.objectiveOwner)) ||
+    (plan.sharedAlerts !== undefined &&
+      (typeof plan.sharedAlerts !== 'boolean' || (plan.sharedAlerts && !plan.objectiveOwner)))
   )
     throw new Error('The saved plan is invalid.');
-  for (const book of plan.notebooks) {
+  const revisions = [...plan.notebooks, ...(plan.previousNotebooks ?? [])];
+  const seen = new Set<string>();
+  for (const book of revisions) {
+    const key = `${book.id}/${book.signature}`;
     if (
+      seen.has(key) ||
       !uuid.test(book.id) ||
       !sha.test(book.signature) ||
       (book.layout !== undefined && !['indexed', 'named'].includes(book.layout)) ||
       book.workspaceId !== (book.restore?.target.workspace.id ?? plan.workspaceId)
     )
       throw new Error('Invalid notebook link.');
+    seen.add(key);
     if (book.restore) {
       checkTarget(plan, book.restore.target);
       if (
@@ -182,6 +192,12 @@ export function validatePlan(plan: Plan, ctx: Context) {
     validateSelection(book);
     validateGeneration(book);
   }
+  if (
+    plan.previousNotebooks?.some(
+      (b) => b.restore || b.retry || !plan.notebooks.some((n) => n.id === b.id && !n.restore && !n.retry)
+    )
+  )
+    throw new Error('Invalid previous notebook revision.');
   if (plan.sources.length) validateSources(plan.sources);
   const { account, container, prefix } = plan.destination;
   if (![account, container, prefix].every((p) => typeof p === 'string'))
@@ -192,13 +208,21 @@ export function validatePlan(plan: Plan, ctx: Context) {
     new Set(plan.rules.map((s) => s.id)).size !== plan.rules.length
   )
     throw new Error('Duplicate plan links.');
-  if (
-    plan.pending &&
-    (!plan.notebooks.some((b) => b.id === plan.pending?.notebookId) ||
-      !Number.isFinite(Date.parse(plan.pending.requested)) ||
-      (plan.pending.instanceId && !uuid.test(plan.pending.instanceId)))
-  )
-    throw new Error('Invalid run reference.');
+  if (plan.additionalPending !== undefined && !Array.isArray(plan.additionalPending))
+    throw new Error('Invalid run references.');
+  const reserved = new Set<string>();
+  for (const request of pendingRequests(plan)) {
+    if (
+      !request ||
+      reserved.has(request.notebookId) ||
+      !plan.notebooks.some((b) => b.id === request.notebookId) ||
+      typeof request.requested !== 'string' ||
+      !Number.isFinite(Date.parse(request.requested)) ||
+      (request.instanceId !== undefined && !uuid.test(request.instanceId))
+    )
+      throw new Error('Invalid run reference.');
+    reserved.add(request.notebookId);
+  }
   for (const rule of plan.rules) {
     if (
       !uuid.test(rule.id) ||
@@ -227,6 +251,12 @@ export function definitionKey(plan: Plan) {
   ]);
 }
 
+/** Receipts remain bound to the selection deployed at the time of the run. */
+export function notebookRevision(plan: Plan, id: string, signature: string) {
+  const matches = (book: Deployment) => book.id === id && book.signature === signature;
+  return plan.notebooks.find(matches) ?? plan.previousNotebooks?.find(matches);
+}
+
 /** Missing layout identifies an immutable v0.2 notebook, including its original source ordering. */
 export function backupPaths({ sources, layout }: Pick<Deployment, 'sources' | 'layout'>): string[] {
   if (layout !== 'named') return sources.map((_, i) => `data/${i}`);
@@ -246,7 +276,9 @@ export async function deployment(
   plan: Plan,
   restore?: Deployment['restore'],
   sourceLayout?: BackupLayout,
-  { generator, retry }: Pick<Deployment, 'generator' | 'retry'> = sourceLayout ? {} : { generator: '0.4.0' }
+  { generator, retry }: Pick<Deployment, 'generator' | 'retry'> = sourceLayout
+    ? {}
+    : { generator: currentGenerator }
 ): Promise<Deployment> {
   const layout = sourceLayout ?? 'named';
   const selection = {
@@ -365,20 +397,34 @@ export function count(r: Run, what: 'verified' | 'files' | 'bytes' | 'omitted' |
   }
   return total;
 }
-/** A finished job releases the execution lock even if its backup is unverified. */
+/** Keep the first reservation in the original schema-2 field, including after another job finishes. */
+export function pendingRequests(plan: Plan): RunRequest[] {
+  return plan.pending ? [plan.pending, ...(plan.additionalPending ?? [])] : (plan.additionalPending ?? []);
+}
+
+export function pendingFields([pending, ...more]: RunRequest[]): Pick<Plan, 'pending' | 'additionalPending'> {
+  return { pending, additionalPending: more.length ? more : undefined };
+}
+
+export function pendingFor(plan: Plan, notebookId: string) {
+  return pendingRequests(plan).find((request) => request.notebookId === notebookId);
+}
+
+/** Only the exact instance can release a reservation; completion does not prove backup integrity. */
 export function reconcilePending(plan: Plan, runs: Run[]): Plan {
-  const request = plan.pending;
-  if (!request?.instanceId) return plan;
-  const run = runs.find((r) => r.book.id === request.notebookId && r.id === request.instanceId);
-  if (
-    !run ||
-    !(
-      ['verified', 'partial', 'failed', 'cancelled'].includes(run.status) ||
-      (run.status === 'unverified' && run.fabricStatus === 'Completed')
-    )
-  )
-    return plan;
-  return { ...plan, pending: undefined };
+  const requests = pendingRequests(plan);
+  const remaining = requests.filter(
+    (request) =>
+      !request.instanceId ||
+      !runs.some(
+        (run) =>
+          run.book.id === request.notebookId &&
+          run.id === request.instanceId &&
+          (['verified', 'partial', 'failed', 'cancelled'].includes(run.status) ||
+            (run.status === 'unverified' && run.fabricStatus === 'Completed'))
+      )
+  );
+  return remaining.length === requests.length ? plan : { ...plan, ...pendingFields(remaining) };
 }
 
 export function metrics(runs: Run[], now = Date.now()) {

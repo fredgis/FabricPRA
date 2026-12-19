@@ -66,6 +66,21 @@ async function proof(result: SyntheticResult, book: Deployment, expected: string
 }
 
 describe('generated transfers', () => {
+  it('supports the Fabric native deletion-vector protocol, but not unrelated features or changed legacy cells', async () => {
+    const plan = fixturePlan();
+    const original = await deployment(plan, undefined, 'named', { generator: '0.4.0' });
+    expect(original.signature).toBe('d31b77f3f3a538cf98d101b02db27649ac4f4c5699c3d320d63893d6265bdbda');
+    expect(
+      await digest(
+        notebook(original, plan.itemId, plan.workspaceId)
+          .map((c) => c.code)
+          .join('\n')
+      )
+    ).toBe('b6789bd4dc5721fd06af21713e8a173affd89214db4f474d1b86449116efea85');
+    const current = await deployment(fixturePlan([table]));
+    await proof(execute(current, fixtureFiles(), 'native-dv'), current, 'verified');
+    await proof(execute(current, fixtureFiles(), 'extra-feature'), current, 'failed');
+  });
   it('separates 47/48 and reuses the 47 verified files without changing the original attempt or data time', async () => {
     const plan = fixturePlan([folder, table]);
     const book = await deployment(plan);

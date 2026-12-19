@@ -33,6 +33,12 @@ jobs:
         run: ./Verify.ps1 -SkipInstall -Browser -KeepReferencePackage
       - uses: actions/upload-artifact@v6
         with:
+          name: FabricPRA-host-contract-screens
+          path: Workload/Frontend/test-results/**/host-*.png
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        with:
           name: FabricPRA-reference-only-not-for-installation
           path: |
             build/check/Org.PRAZoneManager.*.nupkg

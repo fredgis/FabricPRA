@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {"title":"FabricPRA | Control and data paths", "subtitle":"A Fabric item defines the plan. Spark copies and verifies the data.","output":"fabricpra.html"},
+  "components": [
+    {"id":"browser","type":"frontend","label":"FabricPRA editor","sublabel":"Hosted React app","pos":[45,115],"size":[146,62]},
+    {"id":"identity","type":"security","label":"Microsoft Entra ID","sublabel":"Delegated access","pos":[45,265],"size":[146,62]},
+    {"id":"host","type":"cloud","label":"Fabric host","sublabel":"Workload client SDK","pos":[274,115],"size":[146,62]},
+    {"id":"plan","type":"database","label":"Recovery plan","sublabel":"fabricpra.json","pos":[505,115],"size":[146,62]},
+    {"id":"jobs","type":"messagebus","label":"Fabric jobs","sublabel":"Run or UTC schedule","pos":[274,265],"size":[146,62]},
+    {"id":"source","type":"database","label":"OneLake source","sublabel":"Files and Delta","pos":[45,427],"size":[146,62]},
+    {"id":"copy","type":"backend","label":"Backup notebook","sublabel":"PySpark + read-back","pos":[274,427],"size":[146,62]},
+    {"id":"storage","type":"database","label":"ADLS Gen2","sublabel":"Points and journals","pos":[505,427],"size":[146,62]},
+    {"id":"test","type":"backend","label":"Restore notebook","sublabel":"Verify and resume","pos":[742,427],"size":[146,62]},
+    {"id":"lab","type":"database","label":"Test lakehouse","sublabel":"New objects only","pos":[742,265],"size":[146,62]}
+  ],
+  "boundaries": [
+    {"kind":"region","label":"MICROSOFT FABRIC","wraps":["host","plan"]},
+    {"kind":"region","label":"SOURCE WORKSPACE","wraps":["source","copy"]},
+    {"kind":"security-group","label":"ISOLATED WORKSPACE","wraps":["test","lab"]}
+  ],
+  "connections": [
+    {"from":"browser","to":"host","label":"SDK"},
+    {"from":"host","to":"plan","label":"Save"},
+    {"from":"identity","to":"browser","variant":"security","fromSide":"top","toSide":"bottom"},
+    {"from":"browser","to":"jobs","fromSide":"right","toSide":"left","route":"orthogonal-h","variant":"dashed"},
+    {"from":"jobs","to":"copy","fromSide":"bottom","toSide":"top","variant":"dashed"},
+    {"from":"jobs","to":"test","fromSide":"right","toSide":"top","via":[[700,296],[700,376],[815,376]],"variant":"dashed"},
+    {"from":"source","to":"copy","variant":"emphasis","label":"Read"},
+    {"from":"copy","to":"storage","variant":"emphasis","label":"Copy"},
+    {"from":"storage","to":"test","variant":"emphasis","label":"Rehearse"},
+    {"from":"test","to":"lab","fromSide":"top","toSide":"bottom","variant":"emphasis"}
+  ],
+  "cards": [
+    {"dot":"cyan","title":"Control","items":["The host embeds the editor.","Jobs run independently in Fabric."]},
+    {"dot":"emerald","title":"Evidence","items":["A job ID confirms a request.","A valid receipt proves a recovery point."]},
+    {"dot":"rose","title":"Isolation","items":["Restore reads only the backup.","No write path to production data."]}
+  ]
+}

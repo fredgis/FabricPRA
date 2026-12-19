@@ -23,6 +23,7 @@ import {
   errorText,
   keyOf,
   normalize,
+  pendingFor,
   toggleSource,
   validateSelection,
 } from '../model';
@@ -30,6 +31,7 @@ import { ipynb, notebook } from '../notebook';
 import type { Cell, Deployment, Destination } from '../types';
 import { Modal, saveFile } from './common';
 import { PortablePlan } from './PortablePlan';
+import { NotebookMode } from './NotebookMode';
 import OneLakeTreeBrowser, { nameOf, SourceIcon } from './OneLakeTreeBrowser';
 
 function DestinationForm() {
@@ -39,9 +41,9 @@ function DestinationForm() {
   const [choosing, choose] = useState(false);
   const dest = normalize(d);
   const fields: [keyof Destination, string, string][] = [
-    ['account', t('Storage account', 'Compte de stockage'), 'myaccount'],
-    ['container', t('Container', 'Conteneur'), 'backups'],
-    ['prefix', t('Folder path', 'Dossier'), 'pra'],
+    ['account', t('Storage account'), 'myaccount'],
+    ['container', t('Container'), 'backups'],
+    ['prefix', t('Folder path'), 'pra'],
   ];
   return (
     <section className="destination">
@@ -49,15 +51,15 @@ function DestinationForm() {
         <h2>Destination</h2>
         {writable ? (
           <Button size="small" appearance="subtle" disabled={busy} onClick={() => choose(true)}>
-            {t('Change cloud', 'Changer de cloud')}
+            {t('Change cloud')}
           </Button>
         ) : null}
       </div>
       {choosing ? (
         <Modal
-          title={t('Storage provider', 'Fournisseur de stockage')}
+          title={t('Storage provider')}
           onDismiss={() => choose(false)}
-          footer={<Button onClick={() => choose(false)}>{t('Cancel', 'Annuler')}</Button>}
+          footer={<Button onClick={() => choose(false)}>{t('Cancel')}</Button>}
         >
           <div className="providers">
             <Button icon={<CloudColor />} appearance="primary" onClick={() => choose(false)}>
@@ -67,24 +69,19 @@ function DestinationForm() {
               <Button key={label} disabled>
                 {label}{' '}
                 <Badge color="informative" appearance="tint">
-                  {t('Soon', 'À venir')}
+                  {t('Soon')}
                 </Badge>
               </Button>
             ))}
           </div>
-          <p>
-            {t(
-              'Only Azure storage is available. Your current settings will be kept.',
-              'Seul le stockage Azure est disponible. Vos paramètres seront conservés.'
-            )}
-          </p>
+          <p>{t('Only Azure storage is available. Your current settings will be kept.')}</p>
         </Modal>
       ) : null}
       <div className="azure-tile">
         <CloudColor />
         <div>
           <strong>Azure Data Lake Storage Gen2</strong>
-          <small>{t('Microsoft Entra ID · Spark run identity', 'Microsoft Entra ID · identité Spark')}</small>
+          <small>{t('Microsoft Entra ID · Spark run identity')}</small>
         </div>
         <ShieldCheckmarkColor />
       </div>
@@ -92,16 +89,13 @@ function DestinationForm() {
         {fields.map(([key, label, placeholder]) => {
           const error =
             key === 'account' && d[key] && !/^[a-z0-9]{3,24}$/.test(dest.account)
-              ? t('3 to 24 lowercase letters or digits.', '3 à 24 lettres minuscules ou chiffres.')
+              ? t('3 to 24 lowercase letters or digits.')
               : key === 'container' &&
                   d[key] &&
                   (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(dest.container) || dest.container.includes('--'))
-                ? t(
-                    'Use 3 to 63 lowercase letters, digits or single hyphens.',
-                    '3 à 63 lettres minuscules, chiffres ou tirets simples.'
-                  )
+                ? t('Use 3 to 63 lowercase letters, digits or single hyphens.')
                 : key === 'prefix' && /(^|\/)\.{1,2}(\/|$)|\/\/|[?#%\\]/.test(dest.prefix)
-                  ? t('Enter a relative folder path.', 'Saisissez un chemin relatif.')
+                  ? t('Enter a relative folder path.')
                   : undefined;
           return (
             <Field
@@ -128,12 +122,7 @@ function DestinationForm() {
           abfss://{dest.container}@{dest.account}.dfs.core.windows.net/{dest.prefix}
         </div>
       ) : null}
-      <small>
-        {t(
-          'New backups keep the original names under Files/ and Tables/.',
-          'Les nouvelles sauvegardes conservent les noms d’origine sous Files/ et Tables/.'
-        )}
-      </small>
+      <small>{t('New backups keep the original names under Files/ and Tables/.')}</small>
     </section>
   );
 }
@@ -173,14 +162,11 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(preview!.cells.map((c) => c.code).join('\n\n'));
-      notify({ message: t('PySpark copied.', 'Code PySpark copié.') });
+      notify({ message: t('PySpark copied.') });
     } catch {
       notify({
         error: true,
-        message: t(
-          'Clipboard unavailable. Download the notebook instead.',
-          'Presse-papiers indisponible. Téléchargez le notebook.'
-        ),
+        message: t('Clipboard unavailable. Download the notebook instead.'),
       });
     }
   };
@@ -189,18 +175,18 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
       <div className="pane-heading">
         <h2>
           <CodeBlockColor />
-          {t('Notebook preview', 'Aperçu du notebook')}
+          {t('Notebook preview')}
         </h2>
         {preview ? (
           <div className="actions">
             <Button size="small" appearance="subtle" icon={<ClipboardRegular />} onClick={() => void copy()}>
-              {t('Copy', 'Copier')}
+              {t('Copy')}
             </Button>
             <Button
               size="small"
               appearance="subtle"
-              aria-label={t('Download notebook', 'Télécharger le notebook')}
-              title={t('Download notebook', 'Télécharger le notebook')}
+              aria-label={t('Download notebook')}
+              title={t('Download notebook')}
               icon={<ArrowDownloadRegular />}
               onClick={() =>
                 saveFile(
@@ -228,7 +214,7 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
           </div>
           <div className="code-foot">
             <span>
-              {preview.cells.length} {t('cells', 'cellules')}
+              {preview.cells.length} {t('cells')}
             </span>
             <span>Delta Lake / SHA-256</span>
           </div>
@@ -236,11 +222,10 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
       ) : (
         <div className="empty">
           <CodeBlockColor />
-          <h3>{t('Review before you deploy', 'Vérifier avant de déployer')}</h3>
+          <h3>{t('Review before you deploy')}</h3>
           <p>
             {t(
-              'Choose your sources and destination, then generate the notebook. Nothing runs in the preview.',
-              'Choisissez les sources et la cible, puis générez le notebook. L’aperçu ne lance rien.'
+              'Choose your sources and destination, then generate the notebook. Nothing runs in the preview.'
             )}
           </p>
         </div>
@@ -250,14 +235,22 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
 }
 
 export default function Configuration() {
-  const { plan, update, writable, busy, deploy, show, canExecute } = useEditor(),
+  const { plan, update, writable, busy, deploy, show, canExecute, editing, editDirty, inventory } =
+      useEditor(),
     t = useWords();
   const [current, setCurrent] = useState<{ book: Deployment; cells: Cell[]; key: string }>();
   const [revision, generate] = useState(0);
   const [issue, setIssue] = useState('');
   const key = definitionKey(plan);
-  const preview = current?.key === key ? current : undefined;
-  const linked = preview && plan.notebooks.find((b) => b.signature === preview.book.signature);
+  const actualName = editing && (inventory.available.find((b) => b.id === editing.id)?.name ?? editing.name);
+  const preview =
+    current?.key === key
+      ? actualName
+        ? { ...current, book: { ...current.book, name: actualName } }
+        : current
+      : undefined;
+  const linked = editing ?? (preview && plan.notebooks.find((b) => b.signature === preview.book.signature));
+  const pending = linked && pendingFor(plan, linked.id);
   useEffect(() => {
     let active = true;
     deployment(plan)
@@ -280,12 +273,9 @@ export default function Configuration() {
   const { sources } = plan;
   const blocked = busy || !canExecute || !preview;
   const problem = !sources.length
-    ? t(
-        'Select at least one source to generate a notebook.',
-        'Sélectionnez au moins une source pour générer un notebook.'
-      )
+    ? t('Select at least one source to generate a notebook.')
     : !plan.destination.account || !plan.destination.container
-      ? t('Enter an account and a container.', 'Saisissez un compte et un conteneur.')
+      ? t('Enter an account and a container.')
       : issue;
   return (
     <div className="configuration">
@@ -294,20 +284,18 @@ export default function Configuration() {
         <div className="pane-heading">
           <h2>
             <ShieldCheckmarkColor />
-            {t('Backup plan', 'Plan de sauvegarde')}
+            {t('Backup plan')}
           </h2>
           <span className="muted">
-            {sources.length} {t('selected', 'sélectionnés')}
+            {sources.length} {t('selected')}
           </span>
         </div>
         <div className="builder-body">
-          <PortablePlan />
+          {writable ? <NotebookMode /> : null}
+          {!editing ? <PortablePlan /> : null}
           <figure
             className="source-route"
-            aria-label={t(
-              'Backup path: OneLake to ADLS Gen2 through PySpark',
-              'Chemin de sauvegarde : OneLake vers ADLS Gen2 via PySpark'
-            )}
+            aria-label={t('Backup path: OneLake to ADLS Gen2 through PySpark')}
           >
             <div className="route-inputs">
               <span>
@@ -336,7 +324,7 @@ export default function Configuration() {
             </div>
           </figure>
           <div className="sources-title">
-            <h3>{t('Selected sources', 'Sources sélectionnées')}</h3>
+            <h3>{t('Selected sources')}</h3>
             {writable && sources.length ? (
               <Button
                 disabled={busy}
@@ -344,7 +332,7 @@ export default function Configuration() {
                 appearance="transparent"
                 onClick={() => update({ sources: [] })}
               >
-                {t('Clear all', 'Tout retirer')}
+                {t('Clear all')}
               </Button>
             ) : null}
           </div>
@@ -354,20 +342,14 @@ export default function Configuration() {
                 <li key={keyOf(s)}>
                   <SourceIcon kind={s.kind} />
                   <span title={`${s.lake.name}/${s.path}`}>{nameOf(s)}</span>
-                  <small>
-                    {s.kind === 'delta'
-                      ? 'Delta'
-                      : s.kind === 'file'
-                        ? t('File', 'Fichier')
-                        : t('Folder', 'Dossier')}
-                  </small>
+                  <small>{s.kind === 'delta' ? 'Delta' : s.kind === 'file' ? t('File') : t('Folder')}</small>
                   {writable ? (
                     <Button
                       size="small"
                       appearance="subtle"
                       icon={<DismissRegular />}
                       disabled={busy}
-                      aria-label={`${t('Remove', 'Retirer')} ${nameOf(s)}`}
+                      aria-label={`${t('Remove')} ${nameOf(s)}`}
                       onClick={() => update({ sources: toggleSource(sources, s, false) })}
                     />
                   ) : null}
@@ -376,10 +358,7 @@ export default function Configuration() {
             </ul>
           ) : (
             <p className="hint">
-              {t(
-                'Select items in OneLake Explorer. A selected folder includes its contents.',
-                'Choisissez des éléments dans OneLake. Un dossier inclut tout son contenu.'
-              )}
+              {t('Select items in OneLake Explorer. A selected folder includes its contents.')}
             </p>
           )}
           <DestinationForm />
@@ -394,22 +373,19 @@ export default function Configuration() {
             aria-live="polite"
           >
             {(!canExecute && writable
-              ? t(
-                  'Workspace write access is required to deploy or execute.',
-                  'Droit d’écriture requis sur l’espace pour déployer ou exécuter.'
-                )
+              ? t('Workspace write access is required to deploy or execute.')
               : problem) ||
-              (plan.pending
-                ? t(
-                    'You can deploy. Review the previous run before executing again.',
-                    'Déploiement possible. Vérifiez la demande précédente avant de relancer.'
-                  )
-                : linked
-                  ? t(
-                      'Already linked. Change the selection or destination for a new notebook.',
-                      'Notebook déjà lié. Modifiez la sélection ou la destination pour en créer un autre.'
-                    )
-                  : t('Deploy only creates the notebook.', 'Déployer crée uniquement le notebook.'))}
+              (editing
+                ? pending
+                  ? t('Wait for this notebook to finish before updating it.')
+                  : editDirty
+                    ? t('Review the table and file changes before updating this notebook.')
+                    : t('Editing the existing notebook. Select or remove sources in OneLake.')
+                : pending
+                  ? t('You can deploy. Review the previous run before executing again.')
+                  : linked
+                    ? t('Already linked. Change the selection or destination for a new notebook.')
+                    : t('Deploy only creates the notebook.'))}
           </p>
           <div className="actions">
             <Button
@@ -422,28 +398,39 @@ export default function Configuration() {
                 document.querySelector('.preview')?.scrollIntoView({ block: 'nearest' });
               }}
             >
-              {t('Generate', 'Générer')}
+              {t('Generate')}
             </Button>
-            <FabricButton
-              role="button"
-              aria-disabled={blocked}
-              appearance="primary"
-              disabled={blocked}
-              onClick={() => {
-                if (!blocked) void deploy();
-              }}
-            >
-              <span slot="start">
-                <ArrowUploadRegular />
-              </span>
-              {t('Deploy', 'Déployer')}
-            </FabricButton>
+            {editing ? (
+              <Button
+                appearance="primary"
+                icon={<ArrowUploadRegular />}
+                disabled={blocked || !editDirty || !!pending}
+                onClick={() => show({ kind: 'updateNotebook' })}
+              >
+                {t('Update notebook')}
+              </Button>
+            ) : (
+              <FabricButton
+                role="button"
+                aria-disabled={blocked}
+                appearance="primary"
+                disabled={blocked}
+                onClick={() => {
+                  if (!blocked) void deploy();
+                }}
+              >
+                <span slot="start">
+                  <ArrowUploadRegular />
+                </span>
+                {t('Deploy')}
+              </FabricButton>
+            )}
             <Button
               icon={<PlayRegular />}
-              disabled={blocked || !!plan.pending}
-              onClick={() => show({ kind: 'execute' })}
+              disabled={blocked || !!pending || editDirty}
+              onClick={() => show({ kind: 'execute', book: editing })}
             >
-              {t('Execute', 'Exécuter')}
+              {t('Execute')}
             </Button>
           </div>
         </footer>

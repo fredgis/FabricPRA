@@ -48,12 +48,9 @@ export function RunStrip({
   const recent = runs.slice(0, compact ? 4 : 10).reverse();
   if (!recent.length) return null;
   return (
-    <ol
-      className="run-strip"
-      aria-label={t('Recent notebook runs, UTC', 'Exécutions récentes du notebook, UTC')}
-    >
+    <ol className="run-strip" aria-label={t('Recent notebook runs, UTC')}>
       {recent.map((run) => {
-        const label = `${run.book.name} · ${utc(run.started)} UTC · ${t(...states[run.status])}`;
+        const label = `${run.book.name} · ${utc(run.started)} UTC · ${t(states[run.status])}`;
         const mark = (
           <>
             <State status={run.status} />
@@ -83,7 +80,7 @@ export function UpcomingRuns({ rows, now }: { rows: ScheduleRow[]; now: number }
   return (
     <div className="next-runs">
       <span>
-        <CalendarClockColor aria-hidden /> {t('Next runs', 'Prochains départs')} · UTC
+        <CalendarClockColor aria-hidden /> {t('Next runs')} · UTC
       </span>
       <ol>
         {next.map(({ date, rule }) => (

@@ -101,7 +101,7 @@ export function fromNative(remote: NativeSchedule, notebookId: string): Rule | u
     return;
   const rule: Rule = {
     id: remote.id,
-    name: `Fabric · ${remote.id?.slice(0, 8) ?? '—'}`,
+    name: `Fabric · ${remote.id?.slice(0, 8) ?? 'Unknown ID'}`,
     enabled: remote.enabled,
     cadence: c.type as Rule['cadence'],
     time: c.type === 'Cron' ? '00:00' : c.times![0],

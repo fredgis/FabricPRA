@@ -54,33 +54,18 @@ export default function UnlinkNotebook({
     return (
       <p className="muted">
         {blocker === 'schedule'
-          ? t(
-              'A schedule still references this notebook. The link is protected.',
-              'Un horaire référence encore ce notebook. Le lien est protégé.'
-            )
-          : t(
-              'An execution is pending. The link is protected.',
-              'Une exécution est en attente. Le lien est protégé.'
-            )}
+          ? t('A schedule still references this notebook. The link is protected.')
+          : t('An execution is pending. The link is protected.')}
       </p>
     );
   const unlink = () =>
-    perform(t('Confirming absence', 'Vérification de l’absence'), async () => {
+    perform(t('Confirming absence'), async () => {
       const saved = await unlinkMissing(gateway, plan, inventory, book);
-      if (!saved)
-        throw new Error(
-          t(
-            'Absence not confirmed or plan changed. Reload the plan.',
-            'Absence non confirmée ou plan modifié. Rechargez le plan.'
-          )
-        );
+      if (!saved) throw new Error(t('Absence not confirmed or plan changed. Reload the plan.'));
       setOpen(false);
       commit(saved);
       notify({
-        message: t(
-          'Notebook unlinked. No Fabric objects were deleted.',
-          'Notebook dissocié. Aucun objet Fabric n’a été supprimé.'
-        ),
+        message: t('Notebook unlinked. No Fabric objects were deleted.'),
       });
       done();
       await refresh();
@@ -98,29 +83,28 @@ export default function UnlinkNotebook({
     >
       <DialogTrigger disableButtonEnhancement>
         <Button size="small" disabled={busy || dirty || loading} icon={<LinkDismissRegular />}>
-          {t('Unlink notebook', 'Dissocier le notebook')}
+          {t('Unlink notebook')}
         </Button>
       </DialogTrigger>
       <DialogSurface className="sheet">
         <DialogBody>
-          <DialogTitle>{t('Unlink missing notebook?', 'Dissocier le notebook absent ?')}</DialogTitle>
+          <DialogTitle>{t('Unlink missing notebook?')}</DialogTitle>
           <DialogContent aria-busy={busy}>
             <strong>{name}</strong>
             <code>{book.id}</code>
             <p>
               {t(
-                'FabricPRA will check again, then record the ID and date in this plan. Only the link will be removed. No notebook, schedule or backup will be deleted.',
-                'FabricPRA vérifiera à nouveau l’absence et inscrira l’ID et la date dans ce plan. Seul le lien sera retiré. Aucun notebook, horaire ou point de reprise ne sera supprimé.'
+                'FabricPRA will check again, then record the ID and date in this plan. Only the link will be removed. No notebook, schedule or backup will be deleted.'
               )}
             </p>
             {notice?.error ? <Feedback error>{notice.message}</Feedback> : null}
           </DialogContent>
           <DialogActions>
             <DialogTrigger disableButtonEnhancement>
-              <Button disabled={busy}>{t('Cancel', 'Annuler')}</Button>
+              <Button disabled={busy}>{t('Cancel')}</Button>
             </DialogTrigger>
             <Button appearance="primary" disabled={busy || dirty || loading} onClick={() => void unlink()}>
-              {t('Confirm unlink', 'Confirmer la dissociation')}
+              {t('Confirm unlink')}
             </Button>
           </DialogActions>
         </DialogBody>

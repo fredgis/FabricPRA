@@ -16,6 +16,9 @@ Thank you for your interest in contributing to Backup for PRA Zone Manager!
 
 ## Code Standards
 
+- Keep source, documentation, screenshots and change descriptions in English. Use the existing text lookup for operator-facing labels. A deployment can supply a local `Workload/Frontend/src/locales/fr.local.json` with `messages` (English keys) and optional `controls` (Fabric resource keys). Local overrides are excluded from Git. English is the fallback.
+- Keep operator guides in `docs/`, captures in `docs/images/` and the editable architecture, SVG and standalone viewer in `docs/diagrams/`. Update the source guides, not generated copies in `dist` or `build/out`.
+- The editor uses `@fabric-msft/fabric-react` for commands, progress, badges and pagination, `@fabric-msft/theme` and `@fabric-msft/localization` for the host contract, and the matching `fabric-web` peer. Keep Fluent React for dialog focus handling, accessible form fields, tab navigation and switches, and Fluent System Icons for glyphs. These are direct consumers, not duplicate styling packages.
 - **TypeScript**: Use strict types for client code. Keep generated PySpark and validation in sync.
 - **Linting**: Run `npm run lint` before committing
 - **Format**: Use consistent formatting (Prettier recommended)

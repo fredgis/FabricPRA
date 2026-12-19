@@ -48,7 +48,7 @@ export interface Deployment extends Item, Selection {
   workspaceId: string;
   signature: string;
   layout?: BackupLayout;
-  generator?: '0.4.0';
+  generator?: '0.4.0' | '0.5.0';
   retry?: { point: string; digest: string; signature: string };
   restore?: {
     target: Target;
@@ -74,20 +74,29 @@ export interface Rule {
   end?: string;
 }
 
+export interface RunRequest {
+  notebookId: string;
+  requested: string;
+  instanceId?: string;
+}
+
 export interface Plan extends Selection {
   schema: 2;
   revision: string;
   itemId: string;
   workspaceId: string;
   notebooks: Deployment[];
+  previousNotebooks?: Deployment[];
   rules: Rule[];
   rpo: number;
   rto: number;
   maxExerciseDays?: number;
   objectiveOwner?: string;
+  sharedAlerts?: boolean;
   evidenceRetentionDays?: number;
   detached?: { bookId: string; at: string }[];
-  pending?: { notebookId: string; requested: string; instanceId?: string };
+  pending?: RunRequest;
+  additionalPending?: RunRequest[];
 }
 
 export interface TransferCounts {
@@ -190,11 +199,13 @@ export interface Gateway {
     label: string
   ): Promise<void>;
   archiveReport?(plan: Plan, report: string): Promise<string>;
+  alertInbox?(plan: Plan): Promise<import('../alertInbox').Store>;
   save(plan: Plan): Promise<Plan>;
   children(parent?: Node): Promise<Node[]>;
   check(selection: Selection): Promise<void>;
   inventory(plan: Plan, options?: InventoryOptions): Promise<Inventory>;
   deploy(deployment: Deployment, cells: Cell[]): Promise<Item>;
+  replaceNotebook(before: Deployment, after: Deployment): Promise<void>;
   verifyCode?(book: Deployment): Promise<void>;
   run(book: Deployment): Promise<{ instanceId?: string; retryAfter: number }>;
   putSchedule(book: string, body: Omit<NativeSchedule, 'id'>, id?: string): Promise<string>;

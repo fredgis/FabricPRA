@@ -3,7 +3,10 @@ import type { Cell, Deployment } from './types';
 export function journalCells(book: Deployment, code: string, io: string, recordPaths: string): Cell[] {
   return [
     { title: 'Imports & configuration', code },
-    { title: 'Inventories, Delta support and object journals', code: `${io}\n\n${helpers}` },
+    {
+      title: 'Inventories, Delta support and object journals',
+      code: `${io}\n\n${helpers(book.generator === '0.5.0')}`,
+    },
     {
       title: book.restore ? 'Check the recovery point and isolation' : 'Pin the recovery point',
       code: prepare,
@@ -13,7 +16,25 @@ export function journalCells(book: Deployment, code: string, io: string, recordP
   ];
 }
 
-const helpers = String.raw`class EmptyInventory(Exception): pass
+const legacyProtocol = String.raw`    if (details.get("format") != "delta" or details.get("minReaderVersion") != 1 or
+            details.get("minWriterVersion") not in (1, 2) or
+            props.get("delta.columnMapping.mode", "none") != "none" or
+            any(name.startswith(("delta.constraints.", "delta.feature.")) for name in props) or
+            any(str(props.get(name)).lower() == "true" for name in ("delta.enableDeletionVectors", "delta.enableChangeDataFeed"))):`;
+
+// Fabric enables deletion vectors on new OneLake tables. Spark materializes the pinned logical rows.
+const nativeProtocol = String.raw`    reader, writer = details.get("minReaderVersion"), details.get("minWriterVersion")
+    features = set(details.get("tableFeatures") or [])
+    vectors = str(props.get("delta.enableDeletionVectors")).lower() == "true"
+    classic = reader == 1 and writer in (1, 2) and not vectors
+    native = (reader, writer) == (3, 7) and vectors and "deletionVectors" in features
+    if (details.get("format") != "delta" or not (classic or native) or
+            not features.issubset({"deletionVectors", "appendOnly", "invariants"}) or
+            props.get("delta.columnMapping.mode", "none") != "none" or
+            any(name.startswith(("delta.constraints.", "delta.feature.")) for name in props) or
+            str(props.get("delta.enableChangeDataFeed")).lower() == "true"):`;
+
+const helpers = (native: boolean) => String.raw`class EmptyInventory(Exception): pass
 class UnsupportedDelta(Exception): pass
 
 def _now():
@@ -71,11 +92,7 @@ def _delta(uri, version=None, *, snapshot=False):
     latest = table.history(1).select("version").first()[0]
     details = table.detail().first().asDict()
     props = details.get("properties") or {}
-    if (details.get("format") != "delta" or details.get("minReaderVersion") != 1 or
-            details.get("minWriterVersion") not in (1, 2) or
-            props.get("delta.columnMapping.mode", "none") != "none" or
-            any(name.startswith(("delta.constraints.", "delta.feature.")) for name in props) or
-            any(str(props.get(name)).lower() == "true" for name in ("delta.enableDeletionVectors", "delta.enableChangeDataFeed"))):
+${native ? nativeProtocol : legacyProtocol}
         raise UnsupportedDelta("Unsupported Delta protocol, features or constraints")
     if snapshot and latest != 0:
         raise ValueError("Expected a standalone version 0 snapshot")

@@ -55,26 +55,21 @@ function Branch({ parent, query, depth = 0 }: { parent?: Node; query: string; de
       <div role="alert" className="branch-message">
         {problem}{' '}
         <Button size="small" onClick={() => retry(attempt + 1)}>
-          {t('Retry', 'Réessayer')}
+          {t('Retry')}
         </Button>
       </div>
     );
   if (!nodes)
     return (
       <div className="branch-message" role="status">
-        {t('Reading OneLake...', 'Lecture de OneLake...')}
+        {t('Reading OneLake...')}
         <ProgressBar />
       </div>
     );
   if (!nodes.length)
     return (
       <p className="branch-message">
-        {parent
-          ? t('This folder is empty.', 'Dossier vide.')
-          : t(
-              'No lakehouse found. Add one to this workspace first.',
-              'Ajoutez un lakehouse à cet espace de travail.'
-            )}
+        {parent ? t('This folder is empty.') : t('No lakehouse found. Add one to this workspace first.')}
       </p>
     );
   const matches = nodes.filter(
@@ -97,7 +92,7 @@ function Branch({ parent, query, depth = 0 }: { parent?: Node; query: string; de
       ))}
     </ul>
   ) : (
-    <p className="branch-message">{t('No matching item.', 'Aucun résultat.')}</p>
+    <p className="branch-message">{t('No matching item.')}</p>
   );
 }
 
@@ -141,7 +136,7 @@ function Entry({
             className="tree-expander"
             aria-controls={id}
             aria-expanded={open}
-            aria-label={`${open ? t('Collapse', 'Réduire') : t('Expand', 'Développer')} ${label}`}
+            aria-label={`${open ? t('Collapse') : t('Expand')} ${label}`}
             onClick={() => setOpen(!open)}
           >
             {open ? <ChevronDownRegular /> : <ChevronRightRegular />}
@@ -187,13 +182,13 @@ export default function OneLakeTreeBrowser() {
   const { treeKey, gateway } = useEditor(),
     t = useWords();
   const [filter, setFilter] = useState('');
-  const search = t('Filter expanded folders', 'Filtrer les dossiers ouverts');
+  const search = t('Filter expanded folders');
   return (
     <aside className="explorer pane" aria-labelledby="explorer-title">
       <div className="pane-heading">
         <h2 id="explorer-title">
           <DatabaseColor />
-          {t('OneLake Explorer', 'Explorateur OneLake')}
+          {t('OneLake Explorer')}
         </h2>
       </div>
       <div className="tree-search">
@@ -213,12 +208,7 @@ export default function OneLakeTreeBrowser() {
       <div className="tree">
         <Branch key={treeKey} query={filter.trim().toLowerCase()} />
       </div>
-      <p className="pane-note">
-        {t(
-          'Select files, folders or complete Delta tables.',
-          'Sélectionnez des fichiers, des dossiers ou des tables Delta entières.'
-        )}
-      </p>
+      <p className="pane-note">{t('Select files, folders or complete Delta tables.')}</p>
     </aside>
   );
 }

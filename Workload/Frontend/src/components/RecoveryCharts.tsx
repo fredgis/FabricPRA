@@ -2,7 +2,7 @@ import { useId, useMemo } from 'react';
 import { Button } from '@fluentui/react-components';
 import {
   ArrowClockwiseRegular,
-  ChartMultipleColor,
+  ArrowDownloadRegular,
   CheckmarkCircleRegular,
   ClockRegular,
   InfoRegular,
@@ -11,6 +11,8 @@ import {
 import { useEditor, useWords } from '../context/WorkloadContext';
 import { definitionKey, objectives, utc } from '../model';
 import { exerciseEnd, expiredEvidence } from '../recoveryEvidence';
+import { recoveryReport } from '../recoveryReport';
+import { saveFile } from './common';
 import type { Plan, Run } from '../types';
 
 const minute = 60000;
@@ -28,16 +30,20 @@ function ageHistory(plan: Plan, runs: Run[], now: number, age?: number) {
   if (age === undefined) return [];
   const scope = definitionKey(plan);
   const linked = new Set(
-    plan.notebooks
+    [...plan.notebooks, ...(plan.previousNotebooks ?? [])]
       .filter(
         (b) =>
           !b.restore && definitionKey({ ...plan, sources: b.sources, destination: b.destination }) === scope
       )
-      .map((b) => b.id)
+      .map((b) => `${b.id}/${b.signature}`)
   );
   const completed = runs
     .flatMap((r) =>
-      linked.has(r.book.id) && r.status === 'verified' && r.receipt && r.ended && !expiredEvidence(r, now)
+      linked.has(`${r.book.id}/${r.book.signature}`) &&
+      r.status === 'verified' &&
+      r.receipt &&
+      r.ended &&
+      !expiredEvidence(r, now)
         ? [{ at: Date.parse(r.ended), asOf: Date.parse(r.receipt.asOf) }]
         : []
     )
@@ -105,7 +111,7 @@ function AgePlot(props: Plot) {
   const path = samples
     .map(({ at, ms }, index) => `${index ? 'L' : 'M'}${(360 * (at - start)) / (end - start)},${y(ms)}`)
     .join(' ');
-  const format = new Intl.DateTimeFormat(t('en-GB', 'fr-FR'), {
+  const format = new Intl.DateTimeFormat(t('en-GB'), {
     timeZone: 'UTC',
     hour: '2-digit',
     minute: '2-digit',
@@ -114,7 +120,7 @@ function AgePlot(props: Plot) {
   return (
     <div className="age-plot">
       <div className="plot-ticks" aria-hidden>
-        <span>{limit.toLocaleString(t('en-US', 'fr-FR'))}</span>
+        <span>{limit.toLocaleString(t('en-US'))}</span>
         {goal > 0 && threshold > 14 && threshold < 66 ? (
           <b style={{ top: `${threshold * 1.25}%` }}>{goal}</b>
         ) : null}
@@ -122,12 +128,10 @@ function AgePlot(props: Plot) {
       </div>
       <svg viewBox="0 0 360 80" preserveAspectRatio="none" role="img" aria-label={label}>
         <desc>
-          {t('Age since each verified copy became available.', 'Âge à partir de chaque vérification.')}{' '}
+          {t('Age since each verified copy became available.')}{' '}
           {samples
             .filter((_, i) => i % 2 === 0)
-            .map(
-              ({ at, ms }) => `${utc(new Date(at).toISOString())} UTC: ${timeValue(ms, t('en-US', 'fr-FR'))}`
-            )
+            .map(({ at, ms }) => `${utc(new Date(at).toISOString())} UTC: ${timeValue(ms, t('en-US'))}`)
             .join('; ')}
         </desc>
         <defs>
@@ -158,7 +162,7 @@ function AgePlot(props: Plot) {
               r={i === samples.length - 1 ? 4 : 3}
             >
               <title>
-                {utc(new Date(at).toISOString())} UTC: {timeValue(ms, t('en-US', 'fr-FR'))}
+                {utc(new Date(at).toISOString())} UTC: {timeValue(ms, t('en-US'))}
               </title>
             </circle>
           ) : null
@@ -175,7 +179,7 @@ function AgePlot(props: Plot) {
 function DurationPlot(props: Plot) {
   const { value, samples, goal, label } = props;
   const t = useWords();
-  const locale = t('en-US', 'fr-FR');
+  const locale = t('en-US');
   const limit = ceiling(props);
   const x = (ms: number) => (360 * ms) / (limit * minute);
   const target = x(goal * minute);
@@ -227,27 +231,27 @@ function Comparison({
   samples: Sample[];
   stale: boolean;
 }) {
-  const { show } = useEditor();
+  const { show, trends } = useEditor();
   const t = useWords();
-  const locale = t('en-US', 'fr-FR');
+  const locale = t('en-US');
   const point = type === 'RPO';
   const source = incomplete?.book.sources.find((_, i) => incomplete.receipt?.checks[i]?.ok === false);
-  const title = point ? t('Recovery point age', 'Âge du point') : t('Restore test duration', 'Durée du test');
+  const title = point ? t('Recovery point age') : t('Recovery test');
   const evidence = point ? run?.receipt?.asOf : run && exerciseEnd(run);
   const delta = value === undefined ? undefined : value - goal * minute;
-  const measured = value == null ? t('Not measured', 'Non mesuré') : timeValue(value, locale);
-  const target = goal ? `${t('Target', 'Cible')} ${goal} min` : t('Target not set', 'Cible non définie');
+  const measured = value == null ? t('Not measured') : timeValue(value, locale);
+  const target = goal ? `${t('Target')} ${goal} min` : t('Target not set');
   const result = !goal
-    ? t('Not defined', 'Non défini')
+    ? t('Not defined')
     : stale
-      ? t('Stale evidence', 'Preuve ancienne')
+      ? t('Stale evidence')
       : delta === undefined
-        ? t('No matching evidence', 'Aucune preuve correspondante')
+        ? t('No matching evidence')
         : delta === 0
-          ? t('At target', 'Cible atteinte')
+          ? t('At target')
           : delta > 0
-            ? `${timeValue(delta, locale)} ${t('over target', 'au-dessus de la cible')}`
-            : `${timeValue(-delta, locale)} ${t('under target', 'sous la cible')}`;
+            ? `${timeValue(delta, locale)} ${t('over target')}`
+            : `${timeValue(-delta, locale)} ${t('under target')}`;
   const unknown = stale || !goal || delta === undefined;
   const over = !unknown && delta > 0;
   const Icon = unknown
@@ -258,66 +262,85 @@ function Comparison({
       ? WarningRegular
       : CheckmarkCircleRegular;
   const label = `${type}: ${title}. ${measured}. ${target}. ${result}.`;
+  const compact = (ms: number) =>
+    ms >= 60 * minute && ms % (60 * minute) === 0 ? `${ms / (60 * minute)} h` : timeValue(ms, locale);
+  const span = 1.5 * Math.max(value ?? 0, goal * minute, 1);
+  const limit = (100 * goal * minute) / span;
   const Plot =
     point && samples.length && samples[0].at < samples[samples.length - 1].at ? AgePlot : DurationPlot;
   return (
-    <figure className={`comparison ${unknown ? 'unknown' : over ? 'over' : 'within'}`}>
+    <figure className={`comparison ${unknown ? 'unknown' : over ? 'over' : 'within'}`} title={label}>
       <figcaption>
         <h3>
-          <strong>{type}</strong> {title}
-        </h3>
-        <div className="reading">
-          <strong>{measured}</strong>
-          <small className={goal ? 'target-key' : undefined}>{target}</small>
-        </div>
-        <div className="result">
-          <Icon aria-hidden />
-          {result}
-        </div>
-        {run && evidence ? (
-          <div className="evidence-link">
-            <button className="text-button" onClick={() => show({ kind: 'detail', run })}>
-              {point ? t('Copy details', 'Détail de la copie') : t('Test report', 'Rapport de test')}
+          {incomplete && source ? (
+            <button
+              className="alert-cause"
+              aria-label={`${t('Incomplete source')}: ${source.path}`}
+              title={`${source.lake.name}/${source.path}`}
+              onClick={() => show({ kind: 'detail', run: incomplete })}
+            >
+              <Icon aria-hidden />
             </button>
-            <time dateTime={evidence}>{utc(evidence)} UTC</time>
-          </div>
-        ) : null}
-        {incomplete && source ? (
+          ) : (
+            <Icon aria-hidden />
+          )}
+          {title} ({type})
+        </h3>
+        {run && evidence ? (
           <button
-            className="source-issue text-button"
-            title={`${source.lake.name}/${source.path}`}
-            onClick={() => show({ kind: 'detail', run: incomplete })}
+            className="evidence-link"
+            title={`${utc(evidence)} UTC`}
+            onClick={() => show({ kind: 'detail', run })}
           >
-            {t('Incomplete source', 'Source incomplète')} : {source.path.split('/').at(-1)}
+            {point ? `${t('Verified point')} ${utc(evidence).slice(11)} UTC` : t('Last exercise')}
           </button>
         ) : null}
       </figcaption>
-      {value !== undefined ? (
-        <Plot samples={samples} value={value} goal={goal} label={label} />
-      ) : (
-        <div className="plot-empty" role="img" aria-label={label}>
-          {goal > 0 ? (
-            <svg className="empty-target" viewBox="0 0 280 52" aria-hidden="true">
-              <path d="M8 36H272M8 31V41M272 31V41" className="plot-guide" />
-              <path d="M140 17V43" className="plot-target" />
-              <text x="140" y="12" textAnchor="middle">
-                {target}
-              </text>
-            </svg>
+      <div
+        className={`goal-reading ${value === undefined ? 'plot-empty' : ''}`}
+        role="img"
+        aria-label={label}
+      >
+        <strong>{value === undefined ? measured : compact(value)}</strong>
+        <div className="bar-track">
+          {value !== undefined ? (
+            <div className="bar-value" style={{ width: `${(100 * value) / span}%` }} />
           ) : null}
-          {run
-            ? t('No current measurement', 'Aucune mesure actuelle')
-            : point
-              ? t('No verified copy', 'Aucune copie vérifiée')
-              : t('No verified test for this copy', 'Aucun test vérifié pour cette copie')}
+          {goal > 0 ? <i className="plot-target" style={{ left: `${limit}%` }} /> : null}
+          <span style={{ left: `clamp(52px, ${goal ? limit : 50}%, calc(100% - 52px))` }}>
+            {goal ? `${t('Target')}: ${compact(goal * minute)}` : target}
+          </span>
         </div>
-      )}
+      </div>
+      <small className={unknown || delta === 0 ? 'goal-message' : 'sr-only'}>
+        {result}
+        {value === undefined && !stale && goal
+          ? point
+            ? ' · No verified copy'
+            : ' · No test for this copy'
+          : ''}
+      </small>
+      {trends && value !== undefined ? (
+        <Plot samples={samples} value={value} goal={goal} label={label} />
+      ) : null}
     </figure>
   );
 }
 
 export default function RecoveryCharts() {
-  const { plan, inventory, observedAt, refresh, refreshFailed, show, loading, busy, polling } = useEditor();
+  const {
+    plan,
+    inventory,
+    observedAt,
+    refresh,
+    refreshFailed,
+    show,
+    loading,
+    busy,
+    dirty,
+    gateway,
+    writable,
+  } = useEditor();
   const t = useWords();
   const measures = useMemo(() => {
     if (observedAt === undefined) return;
@@ -339,37 +362,60 @@ export default function RecoveryCharts() {
     };
   }, [plan, inventory.runs, observedAt]);
   const stale = refreshFailed || !!inventory.staleBooks?.length || !!inventory.problems.length;
+  const lakes = [...new Set(plan.sources.map((s) => s.lake.name))];
+  const context = lakes.length === 1 ? lakes[0] : `${lakes.length} lakehouses`;
+  const when =
+    observedAt &&
+    new Intl.DateTimeFormat(t('en-US'), {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(observedAt);
   return (
-    <>
-      <div className="view-heading">
-        <h2>{t('Executions', 'Exécutions')}</h2>
-        <span className="muted">
-          {t('Current plan, independent of filters', 'Plan actuel, hors filtres')}
-        </span>
+    <section className="recovery-charts" aria-label={t('Current plan objectives')}>
+      <div className="goal-heading">
+        <h2>
+          <button onClick={() => show({ kind: 'objectives' })}>{t('Recovery objectives')}</button>
+        </h2>
+        <small role="status" title={t('Current plan, independent of filters')}>
+          {context} &nbsp; / &nbsp; {when ? `${when} UTC` : t('No reading yet')}
+        </small>
         <div className="actions">
-          <small role="status">
-            {observedAt === undefined
-              ? t('No reading yet', 'Aucune mesure')
-              : `${new Date(observedAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`}
-          </small>
           <Button
             appearance="subtle"
             icon={<ArrowClockwiseRegular />}
-            disabled={busy || loading || polling}
+            disabled={busy || loading}
             onClick={() => void refresh(true)}
+            title={t('Refresh RPO/RTO')}
+            aria-label={t('Refresh RPO/RTO')}
+          />
+          {writable ? (
+            <Button appearance="subtle" onClick={() => show({ kind: 'alerts' })}>
+              {t('Manage alerts')}
+            </Button>
+          ) : null}
+          <Button
+            className="export-report"
+            appearance="primary"
+            icon={<ArrowDownloadRegular />}
+            disabled={!observedAt || loading || busy || dirty || stale}
+            onClick={() =>
+              saveFile(
+                'FabricPRA-recovery.json',
+                JSON.stringify(recoveryReport(plan, inventory.runs, observedAt!, gateway.demo), null, 2)
+              )
+            }
           >
-            {t('Refresh RPO/RTO', 'Actualiser RPO/RTO')}
-          </Button>
-          <Button icon={<ChartMultipleColor />} onClick={() => show({ kind: 'objectives' })}>
-            {t('Recovery objectives', 'Objectifs de reprise')}
+            {t('Export report')}
           </Button>
         </div>
       </div>
       {measures ? (
-        <section
-          className="recovery-charts"
-          aria-label={t('Current plan objectives', 'Objectifs du plan actuel')}
-        >
+        <div className="goal-pair">
           <Comparison
             type="RPO"
             value={measures.age}
@@ -387,8 +433,8 @@ export default function RecoveryCharts() {
             samples={measures.times}
             stale={stale || !!measures.stale}
           />
-        </section>
+        </div>
       ) : null}
-    </>
+    </section>
   );
 }

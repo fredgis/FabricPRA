@@ -180,6 +180,87 @@ it('keeps a readable plan but blocks a job if workspace permissions cannot be co
   expect(fetch).toHaveBeenCalledOnce();
 });
 
+it('updates only the generated code on the same notebook and reads its earlier receipt against the prior version', async () => {
+  const demo = await DemoGateway.create();
+  const plan = await demo.load();
+  const copy = metrics((await demo.inventory(plan)).runs).latest;
+  const before = copy.book;
+  const after = {
+    ...(await deployment({ ...plan, sources: before.sources.slice(1) })),
+    id: before.id,
+    name: before.name,
+  };
+  const { gateway, fetch } = await host(true, plan.workspaceId, plan.itemId);
+  const original = JSON.parse(atob(ipynb(notebook(before, plan.itemId, plan.workspaceId))));
+  original.metadata.custom = 'preserve-me';
+  original.cells.unshift({ cell_type: 'markdown', source: ['operator notes'] });
+  const descriptor = {
+    id: before.id,
+    type: 'Notebook',
+    displayName: 'Renamed',
+    description: `FabricPRA/2 ${plan.itemId} ${before.signature}`,
+  };
+  const contents = () =>
+    response({
+      definition: { parts: [{ path: 'notebook-content.ipynb', payload: base64(JSON.stringify(original)) }] },
+    });
+  const op = crypto.randomUUID();
+  fetch
+    .mockResolvedValueOnce(response(descriptor))
+    .mockResolvedValueOnce(contents())
+    .mockResolvedValueOnce(response({ value: [] }))
+    .mockResolvedValueOnce(response(null, 202, { 'x-ms-operation-id': op, 'Retry-After': '1' }))
+    .mockResolvedValueOnce(response({ status: 'Succeeded' }))
+    .mockResolvedValueOnce(
+      response({ ...descriptor, description: `FabricPRA/2 ${plan.itemId} ${after.signature}` })
+    );
+  vi.useFakeTimers();
+  const change = gateway.replaceNotebook(before, after);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+  await vi.advanceTimersByTimeAsync(1100);
+  await change;
+  vi.useRealTimers();
+  const writes = fetch.mock.calls.filter(([url]) => url.pathname.endsWith('/updateDefinition'));
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0].pathname).toBe(
+    `/v1/workspaces/${plan.workspaceId}/notebooks/${before.id}/updateDefinition`
+  );
+  const updated = JSON.parse(
+    Buffer.from(JSON.parse(writes[0][1].body).definition.parts[0].payload, 'base64').toString()
+  );
+  expect(updated.metadata.custom).toBe('preserve-me');
+  expect(updated.cells[0]).toEqual(original.cells[0]);
+  expect(updated.cells[1].source.join('')).toContain(after.signature);
+  expect(fetch.mock.calls.some(([url]) => url.pathname.endsWith('/result'))).toBe(false);
+  fetch
+    .mockResolvedValueOnce(response(descriptor))
+    .mockResolvedValueOnce(
+      response({
+        value: [
+          {
+            id: copy.id,
+            itemId: before.id,
+            status: 'Completed',
+            startTimeUtc: copy.started,
+            exitValue: JSON.stringify(copy.receipt),
+          },
+        ],
+      })
+    )
+    .mockResolvedValueOnce(response({ value: [] }));
+  const inventory = await gateway.inventory({
+    ...plan,
+    notebooks: [after],
+    previousNotebooks: [before],
+    rules: [],
+  });
+  expect(inventory.runs[0]).toMatchObject({ book: before, status: 'verified' });
+  original.cells[1].source = ['changed by operator'];
+  fetch.mockResolvedValueOnce(response(descriptor)).mockResolvedValueOnce(contents());
+  await expect(gateway.replaceNotebook(before, after)).rejects.toThrow(/code changed/);
+  expect(fetch.mock.calls.filter(([url]) => url.pathname.endsWith('/updateDefinition'))).toHaveLength(1);
+});
+
 it('keeps all authorized instances before filtering and preserves only transient observations', async () => {
   const demo = await DemoGateway.create(),
     plan = await demo.load();
@@ -222,7 +303,7 @@ it('keeps all authorized instances before filtering and preserves only transient
 it('preserves other item parts, round-trips UTF-8 and refuses stale or read-only writes', async () => {
   const { gateway, update } = await host(true);
   const plan = await gateway.load();
-  plan.destination = { account: 'sample', container: 'backup', prefix: 'reprise/été' };
+  plan.destination = { account: 'sample', container: 'backup', prefix: 'recovery/Åland' };
   const saved = await gateway.save(plan);
   expect(saved.destination).toEqual(plan.destination);
   expect(update.mock.calls[0][0].payload.definition.parts[0].path).toBe('other.json');

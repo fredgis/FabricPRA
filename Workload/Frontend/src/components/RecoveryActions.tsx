@@ -37,14 +37,13 @@ export function RecoveryActions({
     const matches = typed === cleanup.exercise;
     return (
       <section className="transfer-review">
-        <h3 aria-live="polite">{t('Confirm test cleanup', 'Confirmer le nettoyage du test')}</h3>
+        <h3 aria-live="polite">{t('Confirm test cleanup')}</h3>
         <strong>
           {restore.target.workspace.name} / {restore.target.lake.name}
         </strong>
         <p>
           {t(
-            'Only verified files with matching versions will be deleted. Empty directories, incomplete objects, backups and journals stay in place.',
-            'Seuls les fichiers vérifiés de même version seront supprimés. Les dossiers vides, objets incomplets, sauvegardes et journaux sont conservés.'
+            'Only verified files with matching versions will be deleted. Empty directories, incomplete objects, backups and journals stay in place.'
           )}
         </p>
         <ul className="mapping">
@@ -52,38 +51,33 @@ export function RecoveryActions({
             c.ok ? (
               <li key={c.source}>
                 <code>{paths[i]}</code>
-                {c.verified} {t('files', 'fichiers')}
+                {c.verified} {t('files')}
               </li>
             ) : null
           )}
         </ul>
         <Field
           required
-          label={t('Exercise ID', 'ID d’exercice')}
+          label={t('Exercise ID')}
           hint={
             <>
-              {t('Type this ID to confirm:', 'Saisissez cet ID pour confirmer :')}{' '}
-              <code>{cleanup.exercise}</code>
+              {t('Type this ID to confirm:')} <code>{cleanup.exercise}</code>
             </>
           }
-          validationMessage={
-            typed && !matches
-              ? t('The exercise ID does not match.', 'L’ID d’exercice ne correspond pas.')
-              : undefined
-          }
+          validationMessage={typed && !matches ? t('The exercise ID does not match.') : undefined}
           validationState={typed && !matches ? 'error' : 'none'}
         >
           <Input disabled={busy} value={typed} autoComplete="off" onChange={(_, data) => type(data.value)} />
         </Field>
         <div className="actions">
           <Button disabled={busy} onClick={cancel}>
-            {t('Cancel cleanup', 'Annuler le nettoyage')}
+            {t('Cancel cleanup')}
           </Button>
           <Button
             disabled={disabled || !matches}
             icon={<DeleteRegular />}
             onClick={() =>
-              void perform(t('Removing test files', 'Suppression des fichiers de test'), async () => {
+              void perform(t('Removing test files'), async () => {
                 try {
                   await commands.cleanup(plan, run, cleanup, typed);
                   onCleaned(new Date(gateway.sampleTime ?? Date.now()).toISOString());
@@ -93,7 +87,7 @@ export function RecoveryActions({
               })
             }
           >
-            {t('Delete test files', 'Supprimer les fichiers de test')}
+            {t('Delete test files')}
           </Button>
         </div>
       </section>
@@ -106,12 +100,12 @@ export function RecoveryActions({
           disabled={disabled}
           icon={<DeleteRegular />}
           onClick={() =>
-            void perform(t('Checking test ownership', 'Vérification des résultats du test'), async () =>
+            void perform(t('Checking test ownership'), async () =>
               setCleanup(await commands.reviewCleanup(plan, run))
             )
           }
         >
-          {t('Review test cleanup', 'Examiner le nettoyage du test')}
+          {t('Review test cleanup')}
         </Button>
       </div>
     ) : null;
@@ -119,11 +113,10 @@ export function RecoveryActions({
   if (retry && receipt)
     return (
       <section className="transfer-review">
-        <h3 aria-live="polite">{t('Confirm selective retry', 'Confirmer la relance sélective')}</h3>
+        <h3 aria-live="polite">{t('Confirm selective retry')}</h3>
         <p>
           {t(
-            'Recheck the pinned versions and retry only these sources. Verified copies are reused in a new point with the original data time. The previous point is not changed.',
-            'Revérifier les versions et ne relancer que ces sources. Les copies vérifiées sont réutilisées dans un nouveau point daté des données d’origine, sans modifier le point précédent.'
+            'Recheck the pinned versions and retry only these sources. Verified copies are reused in a new point with the original data time. The previous point is not changed.'
           )}
         </p>
         <ul className="mapping">
@@ -140,13 +133,13 @@ export function RecoveryActions({
         </ul>
         <div className="actions">
           <Button disabled={busy} onClick={cancel}>
-            {t('Cancel retry', 'Annuler la relance')}
+            {t('Cancel retry')}
           </Button>
           <Button
             appearance="primary"
             disabled={disabled}
             onClick={() =>
-              void perform(t('Retrying failed sources', 'Relance des sources en échec'), async () => {
+              void perform(t('Retrying failed sources'), async () => {
                 try {
                   submitted(await commands.retry(plan, run, retry, commit));
                 } finally {
@@ -155,7 +148,7 @@ export function RecoveryActions({
               })
             }
           >
-            {t('Run selective retry', 'Lancer la relance sélective')}
+            {t('Run selective retry')}
           </Button>
         </div>
       </section>
@@ -169,24 +162,20 @@ export function RecoveryActions({
           disabled={disabled}
           icon={<ArrowRepeatAllRegular />}
           onClick={() =>
-            void perform(t('Checking recorded versions', 'Vérification des versions'), async () =>
+            void perform(t('Checking recorded versions'), async () =>
               setRetry(await commands.reviewRetry(plan, run))
             )
           }
         >
-          {t('Retry failed items', 'Relancer les éléments en échec')}
+          {t('Retry failed items')}
         </Button>
       ) : (
-        <Feedback>
-          {t(
-            'Missing or unsupported versions require a new full backup.',
-            'Versions absentes ou incompatibles : effectuez une nouvelle sauvegarde complète.'
-          )}
-        </Feedback>
+        <Feedback>{t('Missing or unsupported versions require a new full backup.')}</Feedback>
       )}
-      {!run.book.retry ? (
+      {!run.book.retry &&
+      plan.notebooks.some((b) => b.id === run.book.id && b.signature === run.book.signature) ? (
         <Button disabled={disabled} onClick={() => show({ kind: 'execute', book: run.book })}>
-          {t('Full backup', 'Sauvegarde complète')}
+          {t('Full backup')}
         </Button>
       ) : null}
     </div>

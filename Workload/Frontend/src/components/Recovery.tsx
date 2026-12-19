@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Button, Field, Input, Select } from '@fluentui/react-components';
+import { useEffect, useState, useRef } from 'react';
+import { recoveryReport } from '../recoveryReport';
+import { Button, Field, Input, Select, Checkbox } from '@fluentui/react-components';
 import {
   ArrowClockwiseRegular,
   ArrowDownloadRegular,
@@ -10,7 +11,16 @@ import {
   ShieldCheckmarkColor,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { count, errorText, metrics, objectives, receiptStatus, recoveryPaths, utc } from '../model';
+import {
+  count,
+  errorText,
+  metrics,
+  objectives,
+  pendingFor,
+  receiptStatus,
+  recoveryPaths,
+  utc,
+} from '../model';
 import { exerciseId, expiredEvidence, resumeEligible } from '../recoveryEvidence';
 import type { Deployment, Item, Run, Target } from '../types';
 import { BookLink, BookName, bytes, Clock, Feedback, Modal, saveFile, State, states } from './common';
@@ -41,7 +51,8 @@ function Details({ run: selected }: { run: Run }) {
   } = run;
   const expired = expiredEvidence(run, gateway.sampleTime ?? Date.now());
   const stale = refreshFailed || inventory.staleBooks?.includes(run.book.id);
-  const blocked = busy || dirty || !!plan.pending || !!stale || !canExecute;
+  const pending = pendingFor(plan, run.book.id);
+  const blocked = busy || dirty || !!pending || !!stale || !canExecute;
   const valid =
     !!receipt &&
     run.status === 'verified' &&
@@ -57,11 +68,11 @@ function Details({ run: selected }: { run: Run }) {
   return (
     <Modal
       drawer
-      title={t('Execution details', 'Détail de l’exécution')}
+      title={t('Execution details')}
       footer={
         <>
           <Button disabled={busy} onClick={() => show()}>
-            {t('Close', 'Fermer')}
+            {t('Close')}
           </Button>
           {(valid || (resume && origin)) && canExecute ? (
             <Button
@@ -70,7 +81,7 @@ function Details({ run: selected }: { run: Run }) {
               icon={<BeakerRegular />}
               onClick={() => show({ kind: 'restore', run })}
             >
-              {resume ? t('Resume test', 'Reprendre le test') : t('Test restore', 'Tester la reprise')}
+              {resume ? t('Resume test') : t('Test restore')}
             </Button>
           ) : null}
         </>
@@ -82,38 +93,19 @@ function Details({ run: selected }: { run: Run }) {
       </div>
       <FileSummary run={run} />
       {run.message ? <Feedback error={run.status === 'failed'}>{run.message}</Feedback> : null}
-      {stale ? (
-        <Feedback error>
-          {t(
-            'History is out of date. Refresh before continuing.',
-            'Historique obsolète. Actualisez avant de continuer.'
-          )}
-        </Feedback>
-      ) : null}
+      {stale ? <Feedback error>{t('History is out of date. Refresh before continuing.')}</Feedback> : null}
       {!valid && !restore ? (
         <Feedback>
           {expired
-            ? t(
-                'This recovery point has expired. Choose another verified copy.',
-                'Ce point de reprise a expiré. Choisissez une autre copie vérifiée.'
-              )
+            ? t('This recovery point has expired. Choose another verified copy.')
             : run.status === 'partial'
-              ? t(
-                  'This incomplete copy did not replace the last verified point.',
-                  'Cette copie partielle ne remplace pas le dernier point vérifié.'
-                )
+              ? t('This incomplete copy did not replace the last verified point.')
               : !receipt
-                ? t(
-                    'No verified manifest is available. This run cannot be restored.',
-                    'Aucun manifeste vérifié disponible. Cette exécution ne peut pas être restaurée.'
-                  )
-                : t(
-                    'Only a complete, verified backup is eligible for a restore test.',
-                    'Seule une sauvegarde complète et vérifiée permet un test de reprise.'
-                  )}
+                ? t('No verified manifest is available. This run cannot be restored.')
+                : t('Only a complete, verified backup is eligible for a restore test.')}
           {lastGood && lastGood.id !== run.id ? (
             <Button size="small" onClick={() => show({ kind: 'detail', run: lastGood })}>
-              {t('View last verified copy', 'Voir la dernière copie vérifiée')}
+              {t('View last verified copy')}
             </Button>
           ) : null}
         </Feedback>
@@ -121,60 +113,35 @@ function Details({ run: selected }: { run: Run }) {
       {restore ? (
         <Feedback>
           {cleaned
-            ? t(
-                'Verified test files removed. The original receipt is retained.',
-                'Fichiers de test vérifiés supprimés. La preuve d’origine est conservée.'
-              )
+            ? t('Verified test files removed. The original receipt is retained.')
             : run.status === 'verified'
-              ? t(
-                  'Isolated test verified. The backup is unchanged.',
-                  'Test isolé vérifié. La sauvegarde est inchangée.'
-                )
+              ? t('Isolated test verified. The backup is unchanged.')
               : resume
                 ? origin
-                  ? t(
-                      'Test incomplete. Simulate again to check the saved transfers before resuming.',
-                      'Test incomplet. Simulez à nouveau pour vérifier les transferts avant de reprendre.'
-                    )
-                  : t(
-                      'The matching verified point is unavailable. Resume is blocked.',
-                      'Le point vérifié correspondant est indisponible. La reprise est bloquée.'
-                    )
-                : t(
-                    'Only verified, journaled test results can be removed.',
-                    'Seuls les résultats de test vérifiés et journalisés peuvent être supprimés.'
-                  )}
+                  ? t('Test incomplete. Simulate again to check the saved transfers before resuming.')
+                  : t('The matching verified point is unavailable. Resume is blocked.')
+                : t('Only verified, journaled test results can be removed.')}
         </Feedback>
       ) : null}
-      {dirty || plan.pending ? (
-        <small>
-          {t(
-            'Save changes and resolve pending runs before continuing.',
-            'Enregistrez les modifications et traitez les exécutions en attente.'
-          )}
-        </small>
+      {dirty || pending ? (
+        <small>{t('Save changes and resolve pending runs before continuing.')}</small>
       ) : null}
       {restore && !run.book.generator ? (
-        <small>
-          {t(
-            'This earlier test has no ownership journal. Resume and cleanup are unavailable.',
-            'Cet ancien test n’a pas de journal de propriété. Reprise et nettoyage indisponibles.'
-          )}
-        </small>
+        <small>{t('This earlier test has no ownership journal. Resume and cleanup are unavailable.')}</small>
       ) : null}
       {!cleaned ? <RecoveryActions run={run} disabled={blocked} onCleaned={setCleaned} /> : null}
       <ObjectChecks run={run} />
       <RunJournal run={run} cleaned={cleaned} />
       <dl className="facts">
-        <dt>{t('Job duration', 'Durée de la tâche')}</dt>
+        <dt>{t('Job duration')}</dt>
         <dd>
           <Clock run={run} />
         </dd>
-        <dt>{t('Execution ID', 'ID d’exécution')}</dt>
+        <dt>{t('Execution ID')}</dt>
         <dd>
           <code>{run.id}</code>
         </dd>
-        <dt>{t('Workspace', 'Espace de travail')}</dt>
+        <dt>{t('Workspace')}</dt>
         <dd>{run.book.restore?.target.workspace.name ?? gateway.context.workspace.name}</dd>
         <dt>Destination</dt>
         <dd>
@@ -183,11 +150,11 @@ function Details({ run: selected }: { run: Run }) {
         </dd>
         {restore ? (
           <>
-            <dt>{t('Backup point', 'Point sauvegardé')}</dt>
+            <dt>{t('Backup point')}</dt>
             <dd>
               <code>{restore.point}</code>
             </dd>
-            <dt>{t('Exercise ID', 'ID d’exercice')}</dt>
+            <dt>{t('Exercise ID')}</dt>
             <dd>
               <code>{exerciseId(restore)}</code>
             </dd>
@@ -195,7 +162,7 @@ function Details({ run: selected }: { run: Run }) {
         ) : null}
         {run.book.retry ? (
           <>
-            <dt>{t('Retried point', 'Point relancé')}</dt>
+            <dt>{t('Retried point')}</dt>
             <dd>
               <code>{run.book.retry.point}</code>
             </dd>
@@ -205,7 +172,7 @@ function Details({ run: selected }: { run: Run }) {
       {other.length > 1 ? (
         <div className="row">
           <HistoryColor aria-hidden fontSize={22} />
-          {t('Recent runs', 'Historique')}
+          {t('Recent runs')}
           <div className="timeline">
             {other.reverse().map((r) => (
               <button
@@ -213,7 +180,7 @@ function Details({ run: selected }: { run: Run }) {
                 className={r.status}
                 aria-pressed={run.id === r.id}
                 title={utc(r.started)}
-                aria-label={`${utc(r.started)} UTC: ${t(...states[r.status])}`}
+                aria-label={`${utc(r.started)} UTC: ${t(states[r.status])}`}
                 onClick={() => show({ kind: 'detail', run: r })}
               />
             ))}
@@ -223,7 +190,7 @@ function Details({ run: selected }: { run: Run }) {
       {receipt ? (
         <>
           <dl className="facts">
-            <dt>{restore ? t('Attempt', 'Tentative') : t('Point', 'Point')}</dt>
+            <dt>{restore ? t('Attempt') : t('Point')}</dt>
             <dd>
               <code>{receipt.point}</code>
             </dd>
@@ -257,13 +224,11 @@ function Details({ run: selected }: { run: Run }) {
               )
             }
           >
-            {t('Download receipt', 'Télécharger la preuve')}
+            {t('Download receipt')}
           </Button>
         </>
       ) : null}
-      {!gateway.demo ? (
-        <BookLink book={run.book}>{t('Open notebook in Fabric', 'Ouvrir le notebook dans Fabric')}</BookLink>
-      ) : null}
+      {!gateway.demo ? <BookLink book={run.book}>{t('Open notebook in Fabric')}</BookLink> : null}
     </Modal>
   );
 }
@@ -333,17 +298,8 @@ function Restore({ run: selected }: { run: Run }) {
     receiptStatus(run.receipt, run.book, plan.itemId) !== 'verified'
   )
     return (
-      <Modal
-        drawer
-        title={t('Test restore', 'Test de reprise')}
-        footer={<Button onClick={() => show()}>{t('Close', 'Fermer')}</Button>}
-      >
-        <Feedback error>
-          {t(
-            'Select a complete, unexpired backup with a matching manifest.',
-            'Choisissez une sauvegarde complète non expirée avec un manifeste correspondant.'
-          )}
-        </Feedback>
+      <Modal drawer title={t('Test restore')} footer={<Button onClick={() => show()}>{t('Close')}</Button>}>
+        <Feedback error>{t('Select a complete, unexpired backup with a matching manifest.')}</Feedback>
       </Modal>
     );
   const restore = preview?.restore;
@@ -352,61 +308,50 @@ function Restore({ run: selected }: { run: Run }) {
   const blocked =
     !canExecute ||
     dirty ||
-    !!plan.pending ||
+    !!pendingFor(plan, selected.book.id) ||
     refreshFailed ||
     inventory.staleBooks?.includes(selected.book.id);
   const act = () => {
     if (!target || blocked) return;
     if (confirming && preview) {
-      void perform(t('Submitting test restore', 'Lancement du test'), async () => {
+      void perform(t('Submitting test restore'), async () => {
         try {
           submitted(await commands.restore(plan, run, preview, commit, previous));
         } catch (e) {
           confirm(false);
           simulate(undefined);
-          throw new Error(
-            t(`Review and simulate again. ${errorText(e)}`, `Vérifiez et simulez à nouveau. ${errorText(e)}`)
-          );
+          throw new Error(t(`Review and simulate again. ${errorText(e)}`));
         }
       });
     } else if (preview) confirm(true);
     else
-      void perform(
-        t('Checking the manifest and target', 'Vérification du manifeste et de la cible'),
-        async () => {
-          simulate(await commands.simulate(plan, run, target, undefined, previous));
-          setReviewedAt(new Date(gateway.sampleTime ?? Date.now()).toISOString());
-        }
-      );
+      void perform(t('Checking the manifest and target'), async () => {
+        simulate(await commands.simulate(plan, run, target, undefined, previous));
+        setReviewedAt(new Date(gateway.sampleTime ?? Date.now()).toISOString());
+      });
   };
   return (
     <Modal
       drawer
-      title={
-        confirming
-          ? t('Confirm isolated restore', 'Confirmer la reprise isolée')
-          : previous
-            ? t('Resume test', 'Reprendre le test')
-            : t('Test restore', 'Test de reprise')
-      }
+      title={confirming ? t('Confirm isolated restore') : previous ? t('Resume test') : t('Test restore')}
       footer={
         <>
           <Button disabled={busy} onClick={() => show()}>
-            {t('Cancel', 'Annuler')}
+            {t('Cancel')}
           </Button>
           {confirming ? (
             <Button disabled={busy} onClick={() => confirm(false)}>
-              {t('Back', 'Retour')}
+              {t('Back')}
             </Button>
           ) : null}
           <Button disabled={busy || blocked || !target || !!failure} appearance="primary" onClick={act}>
             {confirming
               ? previous
-                ? t('Resume verified transfers', 'Reprendre les transferts')
-                : t('Run restore test', 'Lancer le test')
+                ? t('Resume verified transfers')
+                : t('Run restore test')
               : preview
-                ? t('Continue', 'Continuer')
-                : t('Simulate', 'Simuler')}
+                ? t('Continue')
+                : t('Simulate')}
           </Button>
         </>
       }
@@ -414,7 +359,7 @@ function Restore({ run: selected }: { run: Run }) {
       <div className="point safe">
         <ShieldCheckmarkColor aria-hidden />
         <div>
-          <h3>{t('Verified recovery point', 'Point de reprise vérifié')}</h3>
+          <h3>{t('Verified recovery point')}</h3>
           {utc(run.receipt.asOf)} UTC · {bytes(count(run, 'bytes'))}
           <small>{run.receipt.point}</small>
           <small>
@@ -425,12 +370,7 @@ function Restore({ run: selected }: { run: Run }) {
       </div>
       <FileSummary run={run} />
       {blocked ? (
-        <Feedback error>
-          {t(
-            'Check permissions, history and pending changes before restoring.',
-            'Vérifiez les droits, l’historique et les modifications en attente avant de restaurer.'
-          )}
-        </Feedback>
+        <Feedback error>{t('Check permissions, history and pending changes before restoring.')}</Feedback>
       ) : null}
       {(confirming || previous) && target ? (
         <>
@@ -439,19 +379,16 @@ function Restore({ run: selected }: { run: Run }) {
           </h3>
           {previous?.book.restore ? (
             <p>
-              {t('Original exercise', 'Exercice d’origine')}: <code>{exerciseId(previous.book.restore)}</code>
-              .{' '}
+              {t('Original exercise')}: <code>{exerciseId(previous.book.restore)}</code>.{' '}
               {t(
-                'The target is fixed. Verified objects are checked in place. An unknown object blocks the test.',
-                'La cible est fixe. Les objets vérifiés sont contrôlés sur place. Un objet inconnu bloque le test.'
+                'The target is fixed. Verified objects are checked in place. An unknown object blocks the test.'
               )}
             </p>
           ) : null}
           {confirming ? (
             <p>
               {t(
-                'This creates and runs a notebook in the recovery workspace. It writes only new objects and a separate receipt. Existing data is never replaced.',
-                'Un notebook sera créé et lancé dans l’espace de reprise. Il écrit uniquement de nouveaux objets et une preuve distincte, sans remplacement.'
+                'This creates and runs a notebook in the recovery workspace. It writes only new objects and a separate receipt. Existing data is never replaced.'
               )}
             </p>
           ) : null}
@@ -460,11 +397,10 @@ function Restore({ run: selected }: { run: Run }) {
         <>
           <p>
             {t(
-              'Choose a different workspace. Simulation reads metadata only. No notebook is created or started.',
-              'Choisissez un autre espace de travail. La simulation lit les métadonnées sans créer ni lancer de notebook.'
+              'Choose a different workspace. Simulation reads metadata only. No notebook is created or started.'
             )}
           </p>
-          <Field required label={t('Recovery workspace', 'Espace de reprise')}>
+          <Field required label={t('Recovery workspace')}>
             <Select
               disabled={busy || !spaces?.length}
               value={workspace?.id ?? ''}
@@ -478,10 +414,10 @@ function Restore({ run: selected }: { run: Run }) {
             >
               <option value="">
                 {!spaces
-                  ? t('Loading...', 'Chargement...')
+                  ? t('Loading...')
                   : spaces.length
-                    ? t('Select a workspace', 'Choisir un espace')
-                    : t('No other workspace available', 'Aucun autre espace accessible')}
+                    ? t('Select a workspace')
+                    : t('No other workspace available')}
               </option>
               {spaces?.map((w) => (
                 <option value={w.id} key={w.id}>
@@ -490,7 +426,7 @@ function Restore({ run: selected }: { run: Run }) {
               ))}
             </Select>
           </Field>
-          <Field required label={t('Target lakehouse', 'Lakehouse cible')}>
+          <Field required label={t('Target lakehouse')}>
             <Select
               disabled={busy || !lakes?.length}
               value={target?.lake.id ?? ''}
@@ -502,10 +438,10 @@ function Restore({ run: selected }: { run: Run }) {
             >
               <option value="">
                 {workspace && !lakes
-                  ? t('Loading...', 'Chargement...')
+                  ? t('Loading...')
                   : lakes && !lakes.length
-                    ? t('No lakehouse available', 'Aucun lakehouse accessible')
-                    : t('Select a lakehouse', 'Choisir un lakehouse')}
+                    ? t('No lakehouse available')
+                    : t('Select a lakehouse')}
               </option>
               {lakes?.map((l) => (
                 <option value={l.id} key={l.id}>
@@ -516,7 +452,7 @@ function Restore({ run: selected }: { run: Run }) {
           </Field>
           {failure ? (
             <Feedback error>
-              {failure} <Button onClick={() => retry(attempt + 1)}>{t('Retry', 'Réessayer')}</Button>
+              {failure} <Button onClick={() => retry(attempt + 1)}>{t('Retry')}</Button>
             </Feedback>
           ) : null}
         </>
@@ -525,16 +461,15 @@ function Restore({ run: selected }: { run: Run }) {
         <>
           <Feedback>
             <strong>
-              {t('Simulation', 'Simulation')} · {timestamp(reviewedAt)}
+              {t('Simulation')} · {timestamp(reviewedAt)}
             </strong>
             <br />
             {gateway.demo
-              ? t('Simulated checks passed on sample data.', 'Contrôles simulés sur données fictives.')
+              ? t('Simulated checks passed on sample data.')
               : t(
-                  'Manifest, object metadata, permissions and target conflicts checked. Spark will verify the content.',
-                  'Manifeste, métadonnées, droits et conflits vérifiés. Spark contrôlera le contenu.'
+                  'Manifest, object metadata, permissions and target conflicts checked. Spark will verify the content.'
                 )}{' '}
-            {t('No data written.', 'Aucune donnée écrite.')}
+            {t('No data written.')}
           </Feedback>
           <Button
             size="small"
@@ -563,21 +498,15 @@ function Restore({ run: selected }: { run: Run }) {
               )
             }
           >
-            {t('Download simulation', 'Télécharger la simulation')}
+            {t('Download simulation')}
           </Button>
           <h3>
-            {t('Objects to create', 'Objets à créer')} ({paths.length - reused})
-            {reused ? ` · ${t('Recheck', 'Revérifier')} (${reused})` : ''}
+            {t('Objects to create')} ({paths.length - reused}){reused ? ` · ${t('Recheck')} (${reused})` : ''}
           </h3>
           <ObjectChecks run={run} preview={preview} />
         </>
       ) : null}
-      <small>
-        {t(
-          'Files and Delta snapshots only. No workspace, permission or report recovery.',
-          'Fichiers et instantanés Delta uniquement. Hors espaces, autorisations et rapports.'
-        )}
-      </small>
+      <small>{t('Files and Delta snapshots only. No workspace, permission or report recovery.')}</small>
     </Modal>
   );
 }
@@ -590,7 +519,7 @@ function Gauge({ title, ms, goal, stale }: { title: string; ms?: number; goal: n
       <h3>{title}</h3>
       <div className="gauge-value">
         {ms == null
-          ? t('Not measured', 'Non mesuré')
+          ? t('Not measured')
           : ms < 60000
             ? `${Math.round(ms / 1000)} s`
             : `${Number((ms / 60000).toFixed(1))} min`}{' '}
@@ -601,19 +530,26 @@ function Gauge({ title, ms, goal, stale }: { title: string; ms?: number; goal: n
         <i />
       </div>
       {!goal
-        ? t('Not configured', 'Non défini')
+        ? t('Not configured')
         : stale
-          ? t('Stale evidence', 'Preuve ancienne')
+          ? t('Stale evidence')
           : ratio === undefined
-            ? t('No matching evidence', 'Aucune preuve correspondante')
+            ? t('No matching evidence')
             : ratio > 1
-              ? `${t('Over target by', 'Dépassement de')} ${Math.ceil((ms ?? 0) / 60000 - goal)} min`
-              : t('Within target', 'Objectif atteint')}
+              ? `${t('Over target by')} ${Math.ceil((ms ?? 0) / 60000 - goal)} min`
+              : t('Within target')}
     </div>
   );
 }
 
 function Objectives() {
+  const { panel } = useEditor();
+  const ownerInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (panel?.kind !== 'alerts') return;
+    const frame = requestAnimationFrame(() => ownerInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [panel?.kind]);
   const {
       plan,
       gateway,
@@ -635,6 +571,7 @@ function Objectives() {
   const [days, setDays] = useState(plan.maxExerciseDays ?? 30);
   const [retention, setRetention] = useState(plan.evidenceRetentionDays ?? 90);
   const [owner, setOwner] = useState(plan.objectiveOwner ?? '');
+  const [shared, setShared] = useState(!!plan.sharedAlerts);
   const [archived, setArchived] = useState('');
   const invalidOwner = !!owner && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(owner);
   const now = observedAt ?? gateway.sampleTime ?? Date.now();
@@ -644,38 +581,18 @@ function Objectives() {
     plan.rto !== rto ||
     days !== (plan.maxExerciseDays ?? 30) ||
     retention !== (plan.evidenceRetentionDays ?? 90) ||
-    owner !== (plan.objectiveOwner ?? '');
+    owner !== (plan.objectiveOwner ?? '') ||
+    (!!owner && shared) !== !!plan.sharedAlerts;
   const incomplete = refreshFailed || !!inventory.staleBooks?.length || !!inventory.problems.length;
   const cannotExport = changed || dirty || busy || loading || incomplete || !observedAt;
   const recalculate = () =>
-    perform(t('Refreshing evidence', 'Actualisation des preuves'), async () => {
+    perform(t('Refreshing evidence'), async () => {
       await refresh(true);
     });
   const exportReport = (text: boolean, archive = false) => {
-    const report = {
-      demo: gateway.demo,
-      asOf: new Date(now).toISOString(),
-      policy: {
-        rpoMinutes: plan.rpo,
-        rtoMinutes: plan.rto,
-        maxExerciseDays: days,
-        retentionDays: retention,
-        timeZone: 'UTC',
-      },
-      varianceMs: {
-        rpo: age === undefined || !plan.rpo ? null : age - plan.rpo * 60000,
-        rto: elapsed === undefined || !plan.rto ? null : elapsed - plan.rto * 60000,
-      },
-      exerciseExpired: stale,
-      scope: plan.sources.map((s) => s.path),
-      ageMs: age ?? null,
-      restoreMs: elapsed ?? null,
-      backup: latest?.receipt ?? null,
-      exercise: exercise?.receipt ?? null,
-      exclusions: 'Workspace, roles, reports, semantic models and connections',
-    };
+    const report = recoveryReport(plan, inventory.runs, now, gateway.demo);
     if (archive && gateway.archiveReport)
-      return void perform(t('Archiving report', 'Archivage du rapport'), async () => {
+      return void perform(t('Archiving report'), async () => {
         setArchived('');
         setArchived(await gateway.archiveReport!(plan, JSON.stringify(report, null, 2)));
       });
@@ -708,11 +625,11 @@ function Objectives() {
   return (
     <Modal
       drawer
-      title={t('Recovery objectives', 'Objectifs de reprise')}
+      title={t('Recovery objectives')}
       footer={
         <>
           <Button disabled={busy} onClick={() => show()}>
-            {t('Close', 'Fermer')}
+            {t('Close')}
           </Button>
           {writable ? (
             <Button
@@ -732,10 +649,11 @@ function Objectives() {
                   maxExerciseDays: days,
                   evidenceRetentionDays: retention,
                   objectiveOwner: owner.toLowerCase() || undefined,
+                  sharedAlerts: !!owner && shared,
                 })
               }
             >
-              {t('Save objectives', 'Enregistrer')}
+              {t('Save objectives')}
             </Button>
           ) : null}
         </>
@@ -743,8 +661,7 @@ function Objectives() {
     >
       <p>
         {t(
-          'Current configuration, independent of table filters. RTO uses the last verified exercise for this exact copy.',
-          'Configuration courante, indépendamment des filtres. Le RTO porte sur le dernier exercice vérifié de cette copie exacte.'
+          'Current configuration, independent of table filters. RTO uses the last verified exercise for this exact copy.'
         )}
       </p>
       <div className="row objective-refresh">
@@ -753,39 +670,25 @@ function Objectives() {
           disabled={busy || loading}
           onClick={() => void recalculate()}
         >
-          {t('Refresh RPO/RTO', 'Actualiser RPO/RTO')}
+          {t('Refresh RPO/RTO')}
         </Button>
         <small role="status" aria-live="polite">
           <ClockColor fontSize={18} />{' '}
           {observedAt
             ? `${new Date(observedAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`
-            : t('No reading yet', 'Aucune mesure')}
+            : t('No reading yet')}
         </small>
       </div>
       {refreshFailed ? (
         <Feedback error>
-          {t(
-            'Refresh failed. No new measurement is available.',
-            'Échec de l’actualisation. Aucune nouvelle mesure disponible.'
-          )}{' '}
-          {inventory.problems[0]}
+          {t('Refresh failed. No new measurement is available.')} {inventory.problems[0]}
         </Feedback>
       ) : inventory.problems.length ? (
-        <Feedback>
-          {t(
-            'Incomplete inventory. Check the execution history.',
-            'Inventaire incomplet. Vérifiez l’historique des exécutions.'
-          )}
-        </Feedback>
+        <Feedback>{t('Incomplete inventory. Check the execution history.')}</Feedback>
       ) : null}
+      <Gauge title={t('Recovery point age (RPO)')} ms={age} goal={plan.rpo} stale={incomplete} />
       <Gauge
-        title={t('Recovery point age (RPO)', 'Âge du point (RPO)')}
-        ms={age}
-        goal={plan.rpo}
-        stale={incomplete}
-      />
-      <Gauge
-        title={t('Restore test duration (RTO)', 'Durée du test (RTO)')}
+        title={t('Restore test duration (RTO)')}
         ms={elapsed}
         goal={plan.rto}
         stale={stale || incomplete}
@@ -793,12 +696,12 @@ function Objectives() {
       <div className="row">
         {latest ? (
           <Button size="small" onClick={() => show({ kind: 'detail', run: latest })}>
-            {t('View copy', 'Voir la copie')}
+            {t('View copy')}
           </Button>
         ) : null}
         {exercise ? (
           <Button size="small" onClick={() => show({ kind: 'detail', run: exercise })}>
-            {t('View test', 'Voir le test')}
+            {t('View test')}
           </Button>
         ) : null}
       </div>
@@ -811,7 +714,7 @@ function Objectives() {
             <Field label="RTO (min)">
               <Input type="number" min={0} value={String(rto)} onChange={(_, d) => setRto(+d.value)} />
             </Field>
-            <Field label={t('Test validity (days)', 'Validité du test (jours)')}>
+            <Field label={t('Test validity (days)')}>
               <Input
                 type="number"
                 min={1}
@@ -820,7 +723,7 @@ function Objectives() {
                 onChange={(_, d) => setDays(+d.value)}
               />
             </Field>
-            <Field label={t('Report retention (days)', 'Conservation (jours)')}>
+            <Field label={t('Report retention (days)')}>
               <Input
                 type="number"
                 min={1}
@@ -830,53 +733,59 @@ function Objectives() {
               />
             </Field>
           </div>
-          <small>
-            {t(
-              'Set a target to 0 to disable it. Durations are in minutes.',
-              '0 désactive un objectif. Les durées sont en minutes.'
-            )}
-          </small>
+          <small>{t('Set a target to 0 to disable it. Durations are in minutes.')}</small>
           <Field
-            label={t('Alert owner (Entra object ID)', 'Responsable des alertes (ID objet Entra)')}
-            validationMessage={invalidOwner ? t('Use a valid object ID.', 'ID objet non valide.') : undefined}
+            label={t('Alert owner (Entra object ID)')}
+            validationMessage={invalidOwner ? t('Use a valid object ID.') : undefined}
             hint={t(
-              'Fabric shows alerts to this operator while the plan is open.',
-              'Fabric avertit ce responsable quand il consulte le plan.'
+              'The owner sees alerts in Fabric. Enable the shared inbox for cross-device acknowledgement and background monitoring.'
             )}
           >
-            <Input value={owner} onChange={(_, d) => setOwner(d.value.trim())} />
+            <Input ref={ownerInput} value={owner} onChange={(_, d) => setOwner(d.value.trim())} />
           </Field>
+          {gateway.alertInbox ? (
+            <Checkbox
+              label="Share incident state in ADLS"
+              disabled={!owner || invalidOwner}
+              checked={!!owner && shared}
+              onChange={(_, d) => setShared(d.checked === true)}
+            />
+          ) : null}
+          {gateway.alertInbox && owner && shared ? (
+            <small>
+              To check targets while Fabric is closed, schedule the private alert worker described in Help /
+              Installation. Email is optional.
+            </small>
+          ) : null}
           {gateway.context.actor ? (
             <div className="objective-owner">
               <Button size="small" onClick={() => setOwner(gateway.context.actor!)}>
-                {t('Assign to me', 'Me désigner')}
+                {t('Assign to me')}
               </Button>
             </div>
           ) : null}
         </>
       ) : null}
-      <h3>{t('Export recovery report', 'Exporter le rapport de reprise')}</h3>
+      <h3>{t('Export recovery report')}</h3>
       <div className="actions">
         <Button disabled={cannotExport} icon={<ArrowDownloadRegular />} onClick={() => exportReport(true)}>
-          {t('Text report', 'Rapport texte')}
+          {t('Text report')}
         </Button>
         <Button disabled={cannotExport} onClick={() => exportReport(false)}>
           JSON
         </Button>
         {writable && gateway.archiveReport ? (
           <Button disabled={cannotExport || !latest} onClick={() => exportReport(false, true)}>
-            {t('Archive in ADLS', 'Archiver dans ADLS')}
+            {t('Archive in ADLS')}
           </Button>
         ) : null}
       </div>
       {archived ? (
         <Feedback>
-          {t('Archived and verified', 'Archivé et vérifié')} : {archived}
+          {t('Archived and verified')} : {archived}
         </Feedback>
       ) : null}
-      {changed || dirty ? (
-        <small>{t('Save changes before exporting.', 'Enregistrez avant l’export.')}</small>
-      ) : null}
+      {changed || dirty ? <small>{t('Save changes before exporting.')}</small> : null}
     </Modal>
   );
 }

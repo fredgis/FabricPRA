@@ -1,9 +1,15 @@
 import {
   canonicalHash,
   checkTarget,
+  currentGenerator,
+  definitionKey,
   deployment,
   errorText,
   normalize,
+  notebookRevision,
+  pendingFields,
+  pendingFor,
+  pendingRequests,
   receiptHash,
   receiptStatus,
   reconcilePending,
@@ -17,7 +23,7 @@ import {
   resumeEligible,
   retryEligible,
 } from './recoveryEvidence';
-import type { Deployment, Gateway, Plan, Run, Target } from './types';
+import type { Deployment, Gateway, Plan, Run, Selection, Target } from './types';
 
 export interface CleanupReview {
   readonly job: string;
@@ -31,9 +37,8 @@ export class PlanCommands {
   private reviewed?: CleanupReview;
   constructor(private gateway: Gateway) {}
 
-  private async exclusive<T>(plan: Plan, intent: 'deploy' | 'run', fn: () => Promise<T>) {
-    if (this.active || (intent === 'run' && plan.pending))
-      throw new Error('Review the pending execution before starting another one.');
+  private async exclusive<T>(plan: Plan, fn: () => Promise<T>) {
+    if (this.active) throw new Error('Another plan update is pending. Wait for confirmation.');
     if (!this.gateway.context.canWrite) throw new Error('Read-only plan.');
     if (this.gateway.context.canExecute === false) throw new Error('No permission to run notebooks.');
     validatePlan(plan, this.gateway.context);
@@ -65,14 +70,20 @@ export class PlanCommands {
   }
 
   private async submit(plan: Plan, book: Deployment, save: (p: Plan) => void) {
+    if (pendingFor(plan, book.id))
+      throw new Error('This notebook already has a pending request. Refresh its history.');
+    const others = pendingRequests(plan);
     const pending = { notebookId: book.id, requested: new Date().toISOString() };
-    const reserved = await this.gateway.save({ ...plan, pending });
+    const reserved = await this.gateway.save({ ...plan, ...pendingFields([...others, pending]) });
     save(reserved);
     try {
       const result = await this.gateway.run(book);
       if (result.instanceId)
         save(
-          await this.gateway.save({ ...reserved, pending: { ...pending, instanceId: result.instanceId } })
+          await this.gateway.save({
+            ...reserved,
+            ...pendingFields([...others, { ...pending, instanceId: result.instanceId }]),
+          })
         );
       return result;
     } catch (e) {
@@ -83,7 +94,7 @@ export class PlanCommands {
   }
 
   deploy(plan: Plan) {
-    return this.exclusive(plan, 'deploy', async () => {
+    return this.exclusive(plan, async () => {
       const spec = await deployment(plan);
       const existing = plan.notebooks.find((b) => b.signature === spec.signature);
       if (existing) await this.gateway.verifyCode?.(existing);
@@ -93,10 +104,63 @@ export class PlanCommands {
     });
   }
 
+  updateNotebook(plan: Plan, selected: Deployment, selection: Selection) {
+    return this.exclusive(plan, async () => {
+      const before = plan.notebooks.find(
+        (b) => b.id === selected.id && b.signature === selected.signature && !b.restore && !b.retry
+      );
+      if (!before || before.workspaceId !== plan.workspaceId)
+        throw new Error('Choose a linked backup notebook.');
+      if (pendingFor(plan, before.id))
+        throw new Error('This notebook has a pending request. Refresh before editing.');
+      const draft = { ...plan, sources: selection.sources, destination: normalize(selection.destination) };
+      const spec = await deployment(draft);
+      if (plan.notebooks.some((b) => b.signature === spec.signature))
+        throw new Error('This configuration is already deployed.');
+      const after = { ...spec, id: before.id, name: before.name };
+      const follows =
+        definitionKey(plan) ===
+        definitionKey({ ...plan, sources: before.sources, destination: before.destination });
+      const next: Plan = {
+        ...(follows ? draft : plan),
+        notebooks: plan.notebooks.map((b) => (b.id === before.id ? after : b)),
+        previousNotebooks: [
+          before,
+          ...(plan.previousNotebooks ?? []).filter(
+            (b) => b.id !== before.id || b.signature !== after.signature
+          ),
+        ],
+      };
+      validatePlan(next, this.gateway.context);
+      const latest = await this.gateway.load();
+      if (
+        latest.revision !== plan.revision ||
+        (await canonicalHash(latest.notebooks)) !== (await canonicalHash(plan.notebooks))
+      )
+        throw new Error('The notebook links changed. Reload before editing.');
+      await this.gateway.replaceNotebook(before, after);
+      try {
+        return await this.gateway.save(next);
+      } catch {
+        const saved = await this.gateway.load().catch(() => undefined);
+        if (
+          saved?.notebooks.some((b) => b.id === after.id && b.signature === after.signature) &&
+          notebookRevision(saved, before.id, before.signature)
+        )
+          return saved;
+        throw new Error(
+          'Fabric updated the notebook but the plan was not confirmed. Retry the same update to reconcile the link.'
+        );
+      }
+    });
+  }
+
   execute(plan: Plan, save: (p: Plan) => void, linked?: Deployment) {
-    return this.exclusive(plan, 'run', async () => {
+    return this.exclusive(plan, async () => {
       if (linked) {
-        const book = plan.notebooks.find((n) => n.id === linked.id && !n.restore && !n.retry);
+        const book = plan.notebooks.find(
+          (n) => n.id === linked.id && n.signature === linked.signature && !n.restore && !n.retry
+        );
         if (!book) throw new Error('Only linked backup notebooks can run directly.');
         return this.submit(plan, book, save);
       }
@@ -120,10 +184,10 @@ export class PlanCommands {
       refreshEvidence: true,
       includeSchedules: false,
     });
-    if (reconcilePending(persisted, history.runs).pending)
+    if (pendingFor(reconcilePending(persisted, history.runs), requested.book.id))
       throw new Error('Review the pending request before continuing.');
     const run = history.runs.find((r) => r.id === requested.id && r.book.id === requested.book.id);
-    const link = plan.notebooks.find((b) => b.id === requested.book.id);
+    const link = notebookRevision(persisted, requested.book.id, requested.book.signature);
     if (
       !link ||
       !run ||
@@ -180,17 +244,17 @@ export class PlanCommands {
       throw new Error(`${errorText(e)} Start a full backup if the recorded versions are unavailable.`);
     }
     return deployment({ ...plan, sources: book.sources, destination: book.destination }, undefined, 'named', {
-      generator: '0.4.0',
+      generator: currentGenerator,
       retry: { point: receipt.point, digest: receipt.hash, signature: book.signature },
     });
   }
 
   reviewRetry(plan: Plan, run: Run) {
-    return this.exclusive(plan, 'run', () => this.retrySpec(plan, run));
+    return this.exclusive(plan, () => this.retrySpec(plan, run));
   }
 
   retry(plan: Plan, run: Run, preview: Deployment, save: (p: Plan) => void) {
-    return this.exclusive(plan, 'run', async () => {
+    return this.exclusive(plan, async () => {
       const spec = await this.retrySpec(plan, run);
       if (!preview.retry || preview.signature !== spec.signature)
         throw new Error('The retry scope changed. Review it again.');
@@ -203,7 +267,7 @@ export class PlanCommands {
   async simulate(plan: Plan, run: Run, target: Target, attempt: string = crypto.randomUUID(), prior?: Run) {
     checkTarget(plan, target);
     const proof = run.receipt;
-    const link = plan.notebooks.find((b) => b.id === run.book.id);
+    const link = notebookRevision(plan, run.book.id, run.book.signature);
     if (
       !proof ||
       run.status !== 'verified' ||
@@ -244,13 +308,15 @@ export class PlanCommands {
           : {}),
       },
       run.book.layout ?? 'indexed',
-      { generator: '0.4.0' }
+      { generator: currentGenerator }
     );
   }
 
   restore(plan: Plan, run: Run, preview: Deployment, save: (p: Plan) => void, previous?: Run) {
     const confirmedAt = new Date(this.gateway.sampleTime ?? Date.now()).toISOString();
-    return this.exclusive(plan, 'run', async () => {
+    return this.exclusive(plan, async () => {
+      if (pendingFor(plan, previous?.book.id ?? run.book.id))
+        throw new Error('Review the pending request for this notebook first.');
       if (!preview.restore) throw new Error('Simulate the restore first.');
       const { target, attempt } = preview.restore;
       const checked = await this.simulate(plan, run, target, attempt, previous);
@@ -273,7 +339,7 @@ export class PlanCommands {
   }
 
   reviewCleanup(plan: Plan, selected: Run) {
-    return this.exclusive(plan, 'run', async () => {
+    return this.exclusive(plan, async () => {
       this.reviewed = undefined;
       const run = await this.current(plan, selected);
       if (!this.gateway.cleanupTest || !run.book.restore || !run.receipt || !cleanupEligible(run))
@@ -290,7 +356,7 @@ export class PlanCommands {
   }
 
   cleanup(plan: Plan, selected: Run, review: CleanupReview, confirmedExercise: string) {
-    return this.exclusive(plan, 'run', async () => {
+    return this.exclusive(plan, async () => {
       if (
         !review ||
         this.reviewed !== review ||

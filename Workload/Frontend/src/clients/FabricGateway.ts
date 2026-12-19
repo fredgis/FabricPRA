@@ -10,8 +10,7 @@ import {
   emptyPlan,
   errorText,
   itemName,
-  receiptHash,
-  receiptStatus,
+  notebookRevision,
   validatePlan,
   workloadName,
 } from '../model';
@@ -27,31 +26,21 @@ import type {
   NativeSchedule,
   Node,
   Plan,
-  Receipt,
   Run,
   Selection,
   Target,
 } from '../types';
 import { FabricClient, id, jobId, pooled, RequestError, retryDelay } from './FabricClient';
 import { OneLakeClient } from './OneLakeClient';
+import { readReceipt, timestamp, type Job } from './JobReceipt';
 
 const partName = 'fabricpra.json';
 interface RemoteItem {
   id: string;
+  workspaceId?: string;
   displayName: string;
   description?: string;
   type?: string;
-}
-interface Job {
-  id: string;
-  itemId: string;
-  status: string;
-  invokeType?: string;
-  startTimeUtc: string;
-  endTimeUtc?: string;
-  exitValue?: string;
-  properties?: { exitValue?: string };
-  failureReason?: { errorCode?: string };
 }
 
 export function resolveItem(url: URL) {
@@ -68,7 +57,6 @@ export function resolveItem(url: URL) {
 const decode = (payload: string) =>
   new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
 const itemPath = (book: Deployment) => `workspaces/${id(book.workspaceId)}/items/${id(book.id)}`;
-const timestamp = (s: string) => new Date(/Z$|[+-]\d\d:\d\d$/i.test(s) ? s : s + 'Z').toISOString();
 const marker = (plan: string, book: Deployment) => `FabricPRA/2 ${plan} ${book.signature}`;
 
 async function workspaceWriter(client: WorkloadClientAPI, workspaceObjectId: string) {
@@ -191,6 +179,18 @@ export class FabricGateway implements Gateway {
     );
   }
 
+  async alertInbox(plan: Plan) {
+    if (
+      this.context.canRead === false ||
+      plan.itemId !== this.context.itemId ||
+      plan.workspaceId !== this.context.workspace.id ||
+      !this.context.actor ||
+      plan.objectiveOwner !== this.context.actor
+    )
+      throw new Error('Shared alerts are available to the assigned owner only.');
+    return this.api.alertInbox(plan);
+  }
+
   async archiveReport(plan: Plan, report: string) {
     await this.writable();
     const current = await this.load();
@@ -295,7 +295,7 @@ export class FabricGateway implements Gateway {
       .map((w) => ({ id: id(w.id), name: w.displayName }));
   }
 
-  async verifyCode(book: Deployment) {
+  private async checkedDefinition(book: Deployment, replacement?: Deployment) {
     const { itemId, workspace } = this.context;
     const spec = await deployment(
       { ...emptyPlan(this.context), sources: book.sources, destination: book.destination },
@@ -305,7 +305,7 @@ export class FabricGateway implements Gateway {
     );
     if (spec.signature !== book.signature || spec.workspaceId !== book.workspaceId)
       throw new Error('The notebook link does not match the plan.');
-    const response = await this.api.request(`${itemPath(book)}/getDefinition?format=ipynb`, 'POST');
+    const response = await this.api.request(`${itemPath(book)}/getDefinition?format=ipynb`, 'POST', {});
     const data = await this.api.operation<{ definition: { parts: { path: string; payload: string }[] } }>(
       response
     );
@@ -318,8 +318,96 @@ export class FabricGateway implements Gateway {
       .filter((c) => c.cell_type === 'code')
       .map((c) => (Array.isArray(c.source) ? c.source.join('') : c.source).replaceAll('\r\n', '\n').trim());
     const expected = notebook(spec, itemId, workspace.id);
-    if (code.length !== expected.length || expected.some((cell, i) => cell.code.trim() !== code[i]))
+    const matches = (cells: Cell[]) =>
+      code.length === cells.length && cells.every((cell, i) => cell.code.trim() === code[i]);
+    const next = replacement && notebook(replacement, itemId, workspace.id);
+    const alreadyUpdated = !!next && matches(next);
+    if (!alreadyUpdated && !matches(expected))
       throw new Error('Notebook code changed in Fabric. Review it before running or scheduling.');
+    return { file, next, alreadyUpdated };
+  }
+
+  async verifyCode(book: Deployment) {
+    await this.checkedDefinition(book);
+  }
+
+  async replaceNotebook(before: Deployment, after: Deployment) {
+    const { itemId, workspace } = this.context;
+    if (
+      before.id !== after.id ||
+      before.workspaceId !== workspace.id ||
+      after.workspaceId !== workspace.id ||
+      before.retry ||
+      before.restore ||
+      after.retry ||
+      after.restore
+    )
+      throw new Error('Choose a linked backup notebook.');
+    await this.writable(true);
+    const { permissions } = await this.client.permission.getPermissionsOfItem({
+      itemObjectId: id(before.id),
+      itemType: 'Notebook',
+    });
+    if (!(permissions & Permissions.Read) || !(permissions & Permissions.Write))
+      throw new Error('Notebook read and write access is required.');
+    const path = itemPath(before);
+    const item = await this.api.get<RemoteItem>(path);
+    const oldMarker = marker(itemId, before),
+      newMarker = marker(itemId, after);
+    if (
+      item.id !== before.id ||
+      item.type !== 'Notebook' ||
+      (item.workspaceId && item.workspaceId !== workspace.id) ||
+      (item.description !== oldMarker && item.description !== newMarker)
+    )
+      throw new Error('This notebook is not managed by this plan. No changes made.');
+    const { file, next, alreadyUpdated } = await this.checkedDefinition(before, after);
+    if (!next || (!alreadyUpdated && item.description !== oldMarker))
+      throw new Error('The notebook revision changed. Reload before editing.');
+    if (!alreadyUpdated) {
+      const jobs = await this.api.pages<Job>(`${path}/jobs/instances`);
+      if (
+        jobs.some(
+          (j) =>
+            j.itemId !== before.id ||
+            !['Completed', 'Failed', 'Cancelled', 'Canceled', 'Deduped'].includes(j.status)
+        )
+      )
+        throw new Error('The notebook is running or its state is uncertain. Refresh before updating.');
+      const code = file.cells.filter((c) => c.cell_type === 'code');
+      if (code.length !== next.length)
+        throw new Error('The notebook structure changed. Prepare a separate version.');
+      // Preserve the native notebook, metadata, Markdown cells and schedule binding. Only generated code changes.
+      code.forEach((cell, i) => {
+        cell.source = next[i].code.split('\n').map((line) => line + '\n');
+      });
+      const response = await this.api.request(
+        `workspaces/${workspace.id}/notebooks/${before.id}/updateDefinition`,
+        'POST',
+        {
+          definition: {
+            format: 'ipynb',
+            parts: [
+              {
+                path: 'notebook-content.ipynb',
+                payloadType: 'InlineBase64',
+                payload: base64(JSON.stringify(file)),
+              },
+            ],
+          },
+        }
+      );
+      await this.api.operation<void>(response, false);
+    }
+    if (item.description !== newMarker) {
+      try {
+        await this.api.request(path, 'PATCH', { description: newMarker });
+      } catch {
+        throw new Error('Notebook code updated. Retry the same edit to confirm the Fabric marker and plan.');
+      }
+    }
+    this.completed.clear();
+    this.observed.delete(path);
   }
 
   async deploy(book: Deployment, cells: Cell[]): Promise<Item> {
@@ -388,12 +476,15 @@ export class FabricGateway implements Gateway {
     await this.api.request(`${this.schedulePath(book)}/${id(remote)}`, 'DELETE');
   }
 
-  private async evidence(book: Deployment, job: Job, signal?: AbortSignal): Promise<Run> {
+  private async evidence(plan: Plan, book: Deployment, job: Job, signal?: AbortSignal): Promise<Run> {
     signal?.throwIfAborted();
     const key = `${book.id}/${id(job.id)}`;
     if (job.itemId !== book.id) throw new Error('Unexpected notebook in job history.');
     const cached = this.completed.get(key);
-    if (cached && job.status === 'Completed') return { ...cached, book };
+    if (cached && job.status === 'Completed') {
+      const recorded = notebookRevision(plan, book.id, cached.book.signature);
+      if (recorded) return { ...cached, book: recorded };
+    }
     const run: Run = {
       book,
       id: job.id,
@@ -405,26 +496,11 @@ export class FabricGateway implements Gateway {
     };
     if (job.status === 'Completed') {
       try {
-        const detail =
-          job.exitValue || job.properties?.exitValue
-            ? job
-            : await this.api
-                .get<Job>(
-                  `workspaces/${book.workspaceId}/notebooks/${book.id}/jobs/execute/instances/${job.id}?beta=true`,
-                  signal
-                )
-                .catch(() => this.api.get<Job>(`${itemPath(book)}/jobs/instances/${job.id}`, signal));
-        if (detail.id === job.id && detail.itemId === book.id && detail.status === 'Completed') {
-          const receipt = JSON.parse(detail.exitValue ?? detail.properties?.exitValue ?? 'null') as Receipt;
-          const status = receiptStatus(receipt, book, this.context.itemId);
-          if (status !== 'unverified') {
-            const { hash, ...body } = receipt;
-            if ((await receiptHash(body)) === hash) {
-              const result = { ...run, status, receipt };
-              this.completed.set(key, result);
-              return result;
-            }
-          }
+        const proof = await readReceipt(this.api, plan, book, job, signal);
+        if (proof) {
+          const result = { ...run, ...proof };
+          this.completed.set(key, result);
+          return result;
         }
       } catch {
         /* Fabric may return a job before its exit value is available. */
@@ -519,7 +595,7 @@ export class FabricGateway implements Gateway {
         a.book.id.localeCompare(b.book.id) ||
         a.job.id.localeCompare(b.job.id)
     );
-    result.runs = await pooled(recent, ({ book, job }) => this.evidence(book, job, signal));
+    result.runs = await pooled(recent, ({ book, job }) => this.evidence(plan, book, job, signal));
     signal?.throwIfAborted();
     return result;
   }

@@ -1,0 +1,76 @@
+.sheet.wide-sheet.fui-DialogSurface {
+  width: min(1000px, calc(100vw - 28px));
+  max-width: none;
+}
+.wide-sheet .fui-DialogContent {
+  overflow: hidden;
+  gap: 8px;
+}
+.wide-sheet .fui-TabList {
+  flex-wrap: wrap;
+}
+.wide-sheet .fui-DialogContent .guide-content {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-height: 0;
+  padding: 8px 16px 24px 4px;
+  line-height: 1.55;
+}
+.guide-content :is(p, ul, ol, pre, table, blockquote) {
+  margin-block: 12px;
+}
+.guide-content :is(h1, h2, h3) {
+  margin-block: 20px 8px;
+  line-height: 1.35;
+}
+.guide-content h1:first-child {
+  margin-top: 0;
+}
+.guide-content :is(ul, ol) {
+  padding-inline-start: 24px;
+}
+.guide-content ul {
+  list-style: disc;
+}
+.guide-content img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.guide-content pre,
+.guide-content code {
+  border-radius: var(--borderRadiusMedium);
+  background: var(--wash);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guide-content pre {
+  padding: 12px;
+}
+.guide-content a {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.guide-content td,
+.guide-content th {
+  font-size: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+  white-space: normal;
+}
+.guide-content th {
+  background: var(--wash);
+}
+@media (max-width: 600px) {
+  .wide-sheet [role='tab'] {
+    padding-inline: 8px;
+  }
+  .guide-content table {
+    display: block;
+    overflow-x: auto;
+  }
+  .guide-content td {
+    min-width: 100px;
+  }
+}

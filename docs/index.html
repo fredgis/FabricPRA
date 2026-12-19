@@ -30,15 +30,16 @@
     </style>
   </head>
   <body>
-    <nav aria-label="Project"><strong>FabricPRA</strong><a href="https://github.com/fredgis/FabricPRA/tree/v0.4">Source</a><a href="https://github.com/fredgis/FabricPRA/releases/tag/v0.4">Release</a><a href="https://github.com/fredgis/FabricPRA/issues">Issues</a></nav>
+    <nav aria-label="Project"><strong>FabricPRA</strong><a href="https://github.com/fredgis/FabricPRA/tree/v0.5">Source</a><a href="https://github.com/fredgis/FabricPRA/releases/tag/v0.5">Release</a><a href="https://github.com/fredgis/FabricPRA/issues">Issues</a></nav>
     <main>
       <img src="images/banner.png" width="2073" height="455" alt="FabricPRA: OneLake backup and recovery for Microsoft Fabric">
       <h1>Which OneLake copy can you restore?</h1>
       <p>Back up files and Delta snapshots to Azure Data Lake Storage Gen2. Check the receipt from each Fabric notebook and test a verified copy in a separate workspace.</p>
-      <div class="links"><a class="primary" href="https://pra.asmdb.cloud/demo">Open the sample plan</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.4/docs/DEPLOYMENT.md">Install in Fabric</a></div>
+      <div class="links"><a class="primary" href="https://pra.asmdb.cloud/demo">Open the sample plan</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.5/docs/INSTALLATION.md">Installation</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.5/docs/QUICKSTART.md">Operator guide</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.5/docs/ARCHITECTURE.md">Architecture</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.5/docs/WORKLOAD.md">How a workload works</a></div>
       <figure><img src="images/executions.png" width="1560" height="930" alt="The verified 08:00 copy exceeds its RPO by an hour, but its restore test is within the 30-minute target."><figcaption>Demo data: 47 of 48 files passed the latest check. The previous verified copy remains eligible for a restore test.</figcaption></figure>
-      <section><h2>Run your first backup</h2><p>Choose sources in the OneLake tree, review the generated PySpark cells, then deploy the notebook. Run it once before scheduling it. <a href="https://github.com/fredgis/FabricPRA/blob/v0.4/docs/QUICKSTART.md">Read the operator guide</a></p></section>
+      <section><h2>Choose the right action</h2><p>Use <strong>New notebook</strong> to deploy a separate backup. Use <strong>Edit existing</strong> to change the tables on a linked notebook without moving its schedule. In Executions, refresh active jobs or export the filtered history.</p></section>
+      <section><h2>Follow the data</h2><p>The browser edits the plan, Spark copies the data, and a second workspace verifies the recovery point. <a href="diagrams/fabricpra.html">Explore the interactive architecture diagram</a></p></section>
     </main>
-    <footer>Independent open-source pilot <a href="https://github.com/fredgis/FabricPRA/blob/v0.4/LICENSE">MIT license</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.4/docs/DEPLOYMENT.md#privacy">Data handling</a></footer>
+    <footer>Independent open-source pilot <a href="https://github.com/fredgis/FabricPRA/blob/v0.5/LICENSE">MIT license</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.5/docs/INSTALLATION.md#privacy">Data handling</a></footer>
   </body>
 </html>
