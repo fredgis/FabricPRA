@@ -5,6 +5,38 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 const select = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 const snapshot = new Date('2026-03-09T10:00:00Z');
 
+test('holds both charts through overlapping requests and updates after the last backup', async ({ page }) => {
+  await page.clock.install({ time: snapshot });
+  await page.goto('/demo');
+  await button(page, 'Load saved selection').click();
+  await page.clock.pauseAt(new Date('2026-03-09T10:01:30Z'));
+  await button(page, 'Execute').click();
+  await button(page, 'Run backup').click();
+  const gauges = page.locator('.goal-reading strong');
+  const previous = ['2 h 00 min', '23 min'];
+  await expect(gauges).toHaveText(previous);
+  await page.clock.fastForward(1600);
+  await tab(page, 'Notebooks').click();
+  await page.locator('.books .item-button').nth(1).click();
+  await button(page, 'Run').click();
+  await button(page, 'Run backup').click();
+  await button(page, 'Refresh RPO/RTO').click();
+  const rows = page.locator('.jobs tbody tr');
+  await expect(rows.first()).toContainText('Queued');
+  await expect(gauges).toHaveText(previous, { timeout: 1500 });
+  await expect(page.locator('.objective-scope')).toContainText('Previous reading');
+  await page.clock.fastForward(3000);
+  await expect(rows.nth(1)).toContainText('Verified');
+  await expect(rows.first()).toContainText('Running');
+  await expect(gauges).toHaveText(previous);
+  await expect(page.getByRole('button', { name: 'Verified point 08:00 UTC' })).toBeVisible();
+  await page.clock.fastForward(2200);
+  await expect(rows.first()).toContainText('Verified');
+  await expect(gauges).toHaveText(['<1 min', 'Not measured']);
+  await expect(page.locator('.objective-scope')).not.toContainText('Previous reading');
+  await expect(page.getByRole('button', { name: 'Verified point 10:01 UTC' })).toBeVisible();
+});
+
 test('keeps verified objectives after deploying another selection, including on reopen', async ({ page }) => {
   await open(page);
   await tab(page, 'Configuration').click();

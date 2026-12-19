@@ -30,18 +30,18 @@
     </style>
   </head>
   <body>
-    <nav aria-label="Project"><strong>FabricPRA</strong><a href="https://github.com/fredgis/FabricPRA/tree/v0.7">Source</a><a href="https://github.com/fredgis/FabricPRA/releases/tag/v0.7">Release</a><a href="https://github.com/fredgis/FabricPRA/issues">Issues</a></nav>
+    <nav aria-label="Project"><strong>FabricPRA</strong><a href="https://github.com/fredgis/FabricPRA/tree/v0.8">Source</a><a href="https://github.com/fredgis/FabricPRA/releases/tag/v0.8">Release</a><a href="https://github.com/fredgis/FabricPRA/issues">Issues</a></nav>
     <main>
       <img src="images/banner.png" width="2073" height="455" alt="FabricPRA: OneLake backup and recovery for Microsoft Fabric">
       <h1>Which OneLake copy can you restore?</h1>
       <p>Back up files and Delta snapshots to Azure Data Lake Storage Gen2. Check the receipt from each Fabric notebook and test a verified copy in a separate workspace.</p>
-      <div class="links"><a class="primary" href="https://pra.asmdb.cloud/demo">Open the sample plan</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.7/docs/INSTALLATION.md">Installation</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.7/docs/QUICKSTART.md">Operator guide</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.7/docs/ARCHITECTURE.md">Architecture</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.7/docs/WORKLOAD.md">How a workload works</a></div>
-      <section><h2>Recover without the original workspace</h2><p>Open <code>fabricpra/catalog/</code> in the backup container. Choose a verified point and read its <code>RECOVERY.txt</code>. <a href="https://github.com/fredgis/FabricPRA/blob/v0.7/docs/QUICKSTART.md#recover-manually-from-adls">Follow the manual recovery steps</a></p></section>
+      <div class="links"><a class="primary" href="https://pra.asmdb.cloud/demo">Open the sample plan</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.8/docs/INSTALLATION.md">Installation</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.8/docs/QUICKSTART.md">Operator guide</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.8/docs/ARCHITECTURE.md">Architecture</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.8/docs/WORKLOAD.md">How a workload works</a></div>
+      <section><h2>Recover without the original workspace</h2><p>Open <code>fabricpra/catalog/</code> in the backup container. Choose a verified point and read its <code>RECOVERY.txt</code>. <a href="https://github.com/fredgis/FabricPRA/blob/v0.8/docs/QUICKSTART.md#recover-manually-from-adls">Follow the manual recovery steps</a></p></section>
       <figure><img src="images/executions.png" width="1560" height="930" alt="The verified 08:00 copy exceeds its RPO by an hour, but its restore test is within the 30-minute target."><figcaption>Demo data: 47 of 48 files passed the latest check. The previous verified copy remains eligible for a restore test.</figcaption></figure>
       <section><h2>Configure a backup</h2><p>Start with an empty tree or load your saved selection. Choose <strong>Edit existing</strong> to change tables without moving a schedule. You can follow the deployment in the ribbon while you check the calendar.</p></section>
-      <section><h2>Check an earlier copy</h2><p>Choose a backup in <strong>Executions &gt; Recovery scope</strong>. The two gauges compare its age and its restore time with your targets. A notebook that has never run cannot supply those measurements.</p></section>
+      <section><h2>Follow several backups</h2><p>Open <strong>Pending requests</strong> in the ribbon to see individual job IDs and states. History updates throughout the run. The charts keep the previous reading until the last overlapping backup finishes. Use <strong>Executions &gt; Recovery scope</strong> to inspect one backup.</p></section>
       <section><h2>Follow the data</h2><p>The browser edits the plan, Spark copies the data, and a second workspace verifies the recovery point. <a href="diagrams/fabricpra.html">Open the interactive architecture diagram</a></p></section>
     </main>
-    <footer>Independent open-source pilot <a href="https://github.com/fredgis/FabricPRA/blob/v0.7/LICENSE">MIT license</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.7/docs/INSTALLATION.md#privacy">Data handling</a></footer>
+    <footer>Independent open-source project <a href="https://github.com/fredgis/FabricPRA/blob/v0.8/LICENSE">MIT license</a><a href="https://github.com/fredgis/FabricPRA/blob/v0.8/docs/INSTALLATION.md#privacy">Data handling</a></footer>
   </body>
 </html>

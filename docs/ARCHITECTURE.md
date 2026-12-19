@@ -53,7 +53,9 @@ The editor sorts the source paths, normalizes the storage destination and calcul
 4. The notebook checks its inputs, writes a new point and returns a receipt. During refresh the editor reads all accessible job pages, then requests missing exit values. A passive poll yields to a manual refresh. Neither kind of refresh resubmits a job.
 5. A terminal result releases only the reservation for that notebook and instance. A missing instance ID leaves a request for the operator to review. Clearing that request does not cancel the job. A job that ended successfully can still have an unverified backup.
 
-The editor respects Fabric's initial retry delay. It checks accepted jobs about every 30 seconds while the editor is visible, for up to 15 minutes in the submission loop. Executions also refreshes visible running or queued jobs. Closing the editor stops browser polling, not the job. Use **View > Session activity** for actions from this tab and **Executions** for Fabric runs.
+**Pending requests** in the ribbon counts the plan's unresolved reservations. It can include a request with no job ID. **Active executions** counts queued and running jobs in the filtered history, including native scheduled jobs. These counts need not agree. **View > Session activity** lists actions taken in this editor, not notebook history.
+
+The editor respects Fabric's initial retry delay. It checks accepted jobs about every 30 seconds while visible, for up to 15 minutes in the submission loop. The visible **Executions** tab continues to check queued and running jobs after that. If Fabric reports `Completed` before it returns the exit value, the page keeps checking for up to two minutes after the reported end time. A read never resubmits the job. Closing the editor stops browser polling, not Spark.
 
 ### Scheduled runs
 
@@ -144,7 +146,13 @@ The source tree is a working selection. **Recovery scope** in Executions chooses
 
 Suppose A protects a table and has a verified point. Deploy B for a different set of files. B has no receipt yet. Saving the second selection keeps A's notebook ID in `objectiveNotebookId` when A was the linked default. Choose B explicitly and both gauges show **Not measured** until it has evidence of its own.
 
-If the monitored notebook has no jobs in a complete inventory, the dashboard can open on a different notebook with a verified copy. A note names the notebook with no runs and the picker identifies the backup on display. This often happens when you reopen a plan last saved with an earlier editor. The fallback does not write the plan, redirect alerts or assign another notebook's results to B. Selecting a scope explicitly always takes precedence.
+If the monitored scope has no usable point in a complete inventory, the dashboard can show the newest verified backup for another linked scope. A queued job, a running job or a partial copy does not end this fallback. The note names the monitored notebook. The picker names the notebook actually shown. Choosing a scope explicitly always takes precedence. An older generator's receipt can still count if its recorded selection and destination match. Changing the sources or the destination breaks that match.
+
+### While backups overlap
+
+Suppose the last reading at 10:00 shows a two-hour-old point with a 23-minute restore test. Start two backups. If the first finishes at 10:04, the table shows its result immediately. The gauges, trend lines, objectives window and dashboard export still use the 10:00 reading, marked **Previous reading**. When the second job finishes, the editor evaluates both receipts together. An unverified result cannot displace a verified point. If the chosen point changes, a restore test for the old one cannot supply the new RTO.
+
+The editor keeps this reading in memory. It does not save a second history in Fabric, ADLS or Cosmos DB. Reopening the editor starts with the accessible job history. Lost access, incomplete inventory or expired evidence can invalidate a reading before the run finishes. Alert evaluation and **Manage alerts** always use the current inventory for the monitored scope, never the dashboard fallback.
 
 | Reading | Calculation | What can change it |
 | --- | --- | --- |
@@ -172,7 +180,7 @@ Reports can be downloaded or archived at `reports/<sha256>.json` under the plan 
 | RPO is visible but RTO is missing | Exact point ID, hash and test date | The latest verified copy may never have been tested. Test that copy, or inspect the previous exercise separately. |
 | Restore simulation succeeds, Spark cannot read ADLS | Target workspace endpoints and Spark identity | The operator and the Spark job use separate network paths and permissions. |
 
-For implementation details, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/journalNotebook.ts), [manual recovery files](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/recoveryDocuments.py), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/clients/JobReceipt.ts) and [scope selection](https://github.com/fredgis/FabricPRA/blob/v0.7/Workload/Frontend/src/recoveryScope.ts).
+For implementation details, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/journalNotebook.ts), [manual recovery files](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/recoveryDocuments.py), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/clients/JobReceipt.ts) and [dashboard readings](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/recoveryScope.ts).
 
 ## Optional Cosmos history worker
 

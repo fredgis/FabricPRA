@@ -9,7 +9,13 @@ import {
   reconcilePending,
 } from '../model';
 import { PlanCommands } from '../operations';
-import { monitoredPlan, recoverySelection } from '../recoveryScope';
+import {
+  awaitingResult,
+  monitoredPlan,
+  recoveryReading,
+  recoverySelection,
+  type RecoveryReading,
+} from '../recoveryScope';
 import { initialHistory } from '../components/executionHistory';
 import { RequestError } from '../clients/FabricClient';
 import type { Deployment, Gateway, Inventory, Plan, Rule, Run, RunRequest, Selection } from '../types';
@@ -21,7 +27,7 @@ export type Panel =
   | { kind: 'delete'; rule: Rule }
   | { kind: 'detail' | 'restore'; run: Run }
   | { kind: 'objectives'; monitored?: boolean }
-  | { kind: 'reset' | 'updateNotebook' | 'help' | 'alerts' | 'activity' }
+  | { kind: 'reset' | 'updateNotebook' | 'help' | 'about' | 'requests' | 'alerts' | 'activity' }
   | { kind: 'release'; request: RunRequest }
   | { kind: 'execute'; book?: Deployment };
 type Notice = { message: string; error?: boolean };
@@ -78,22 +84,23 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   const [selectionVisible, setSelectionVisible] = useState(false);
   const [inventory, setInventory] = useState(empty);
   const [observedAt, setObservedAt] = useState<number>();
+  const [reading, setReading] = useState<RecoveryReading>();
   const [refreshFailed, setRefreshFailed] = useState(false);
   // Opening an item must not write to it. The next deliberate save persists the reconciled request.
   const basePlan = useMemo(() => reconcilePending(saved, inventory.runs), [saved, inventory.runs]);
   const [scope, setScope] = useState<string>();
   const policyPlan = useMemo(() => monitoredPlan(basePlan), [basePlan]);
-  const recovery = useMemo(
-    () =>
-      recoverySelection(
-        basePlan,
-        inventory.runs,
-        observedAt ?? 0,
-        scope,
-        !refreshFailed && !inventory.problems.length
-      ),
-    [basePlan, inventory, observedAt, scope, refreshFailed]
-  );
+  const recovery = useMemo(() => {
+    const complete = !refreshFailed && !inventory.problems.length && !inventory.staleBooks?.length;
+    const runs = reading?.runs ?? inventory.runs;
+    const at = reading?.at ?? observedAt;
+    return {
+      ...recoverySelection(basePlan, runs, at ?? 0, scope, complete),
+      runs,
+      at,
+      held: runs !== inventory.runs || at !== observedAt,
+    };
+  }, [basePlan, inventory, observedAt, scope, refreshFailed, reading]);
   const staged = useMemo(
     () => (draft === saved ? basePlan : reconcilePending(draft, inventory.runs)),
     [draft, saved, basePlan, inventory.runs]
@@ -182,7 +189,10 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
           );
           return { ...next, schedules };
         });
-        setObservedAt(gateway.sampleTime ?? Date.now());
+        const now = gateway.sampleTime ?? Date.now();
+        const current = source.current;
+        setReading((last) => recoveryReading(last, current, next, now));
+        setObservedAt(now);
         setRefreshFailed(false);
         return next;
       } catch (e) {
@@ -226,10 +236,10 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   }, [watching, busy, poll, refresh]);
   useEffect(() => {
     if (!watching || busy || poll || loading || refreshFailed) return;
-    if (!inventory.runs.some((run) => run.status === 'running' || run.status === 'queued')) return;
+    if (!recovery.held && !inventory.runs.some((run) => awaitingResult(run, observedAt ?? 0))) return;
     const timer = setTimeout(() => void refresh(false, { background: true }), 30000);
     return () => clearTimeout(timer);
-  }, [watching, busy, poll, loading, refreshFailed, inventory.runs, refresh]);
+  }, [watching, busy, poll, loading, refreshFailed, inventory.runs, observedAt, recovery.held, refresh]);
   const perform = useCallback(
     async (label: string, action: () => Promise<void>, reportFailure?: (error: string) => void) => {
       if (lock.current) return;
@@ -263,11 +273,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   function submitted(result: { instanceId?: string; retryAfter: number }) {
     setPanel(undefined);
     selectPage('Executions');
-    notify({
-      message: result.instanceId
-        ? t('Request accepted. Waiting for the job, not yet verified.')
-        : t('No job ID returned. Review the history before retrying.'),
-    });
+    if (!result.instanceId) notify({ message: t('No job ID returned. Review the history before retrying.') });
     const now = Date.now();
     setPoll((current) => ({
       when: Math.min(current?.when ?? Infinity, now + result.retryAfter * 1000),

@@ -38,10 +38,10 @@ For **Azure portal > Storage browser**, select **Microsoft Entra user account**.
 
 ## 1. Host the frontend
 
-Download `FabricPRA-v0.7.zip` and `FabricPRA-v0.7.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.7). Put both files in the same directory, then run:
+Download `FabricPRA-v0.8.zip` and `FabricPRA-v0.8.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.8). Put both files in the same directory, then run:
 
 ```powershell
-$zip = 'FabricPRA-v0.7.zip'
+$zip = 'FabricPRA-v0.8.zip'
 $expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive $zip -DestinationPath FabricPRA
@@ -111,27 +111,31 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.6.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
 3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload. In the workspace, choose **New item > PRA recovery plan** and follow the [first backup guide](QUICKSTART.md).
 
-Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.7.0`, tag `v0.7`) from the Fabric package (`1.6.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
+Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.8.0`, tag `v0.8`) from the default Fabric package (`1.6.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
 
 ## 4. Confirm the installation
 
-1. Open the workload in the source workspace. Create a recovery plan. Close and reopen it. The workspace should be correct and the **Demo** label absent. **Help > Open documentation** should open the bundled guides inside the editor.
+1. Open the workload in the source workspace. Create a recovery plan. Close and reopen it. The workspace should be correct and the **Demo** label absent. Select **About** beside **Help** to confirm the editor version. **Help > Open documentation** opens the bundled guides inside the editor.
 2. Expand your lakehouse and select just the disposable file and table. Enter the **account name only**, the container and the relative folder. Choose **Check access**, then **Save** and **Deploy**. The ribbon shows the deployment while you move between tabs. Skip the schedule for now. Verify that one notebook exists and no transfer started.
-3. Choose **Execute**. Refresh on **Executions** until the job finishes. Verify the manifest in storage and confirm the file and table counts in **Details**. A completed job without evidence is not a successful backup.
+3. Choose **Execute** and confirm. Use **Pending requests** to check the job ID and **Executions** to follow the result. Verify the manifest in storage and confirm the file and table counts in **Details**. A completed job without evidence is not a successful backup.
 4. Follow [Rehearse recovery](QUICKSTART.md#rehearse-recovery) in the separate workspace. Read the file and Delta rows back. Only enable schedules after this exercise succeeds.
 5. From the recovery network, use a separate authorized storage reader to open `<folder>/fabricpra/catalog/`. Follow a verified entry. Check that `RECOVERY.txt` and `recovery.json` identify the correct lakehouse, schema and path without opening FabricPRA. Check `metadataWarnings`: if Spark cannot read the plan settings or native triggers, the source map still exists but you must record those settings separately.
 
 ## Upgrade
 
-1. Close older editor tabs. Keep the existing registration, hostname, workload name, item type and storage account. Save a copy of the previous site files so you can restore them if deployment fails.
+**From v0.7 to v0.8, only update the site.** No notebook upgrade, trigger change, new registration or catalog upload is needed. In-progress jobs belong to Fabric. Do not stop or resubmit them to refresh the page.
+
+1. Save any editor changes before reloading. Keep the existing registration, hostname, workload name, item type and storage account. Save a copy of the previous site files so you can restore them if deployment fails.
 2. Publish the new `site` contents and check the three routes above. Reopen the existing plan. The initial tree has no checkmarks. Use **Load saved selection** to verify the saved sources, then check **Notebooks** and **Schedules**. Do not redeploy a notebook to make it appear in the tree.
-3. Check **Executions > Recovery scope**. If your previous editor saved a new notebook that has never run, the chart names the older backup it can measure. Choose the new notebook to see its actual state. Under **Manage alerts**, verify the backup and owner before enabling shared monitoring.
-4. If you use a private alert worker, update its checkout as well. Its approved destination must match the monitored notebook. For restore simulation, check `OneLake.Read.All` on the existing registration. Running `Register.ps1` with the same hostname declares this permission without granting tenant consent.
-5. To refresh the catalog description or screenshots, upload `1.6.0` as a new version of the same workload. The hosted editor can update without this catalog step. Do not uninstall the workload or recreate the items.
+3. Confirm **About** shows `0.8.0`. Check **Executions > Recovery scope**. If the monitored notebook has no verified copy, the picker can show a different, explicitly identified backup. Choose the monitored notebook to inspect it alone. Check the owner and monitored scope under **Manage alerts**.
 
-6. To use the full journal reader and write manual recovery files, open **Configuration > Edit existing**. Choose a backup that isn't running. Select **Upgrade notebook** and review the ID, sources, destination and schedules. **Confirm update** replaces the generated code without starting a job. Check the next scheduled run and the catalog entry. If you prefer a parallel deployment, use **Notebooks > Prepare new version** instead.
+### Optional changes for older installations
 
-Updating the site alone does not change code inside existing notebooks. Keep the v0.7 reader when you start using the v0.7 generator. Plan schema 2 retains the previous deployment definitions for older receipts. An upgrade never renames, rewrites or deletes historical backup objects. Keep the mappings for any older points that lack recovery files while the original plan is still available.
+1. If you use a private alert worker, check that its approved destination matches the monitored notebook. For restore simulation, check `OneLake.Read.All` on the existing registration. Running `Register.ps1` with the same hostname declares this permission without granting tenant consent.
+2. To refresh the catalog description or screenshots, build a package with a version higher than the one already installed. Do not uninstall the workload or recreate the items.
+3. For generators older than 0.7, open **Configuration > Edit existing**. Choose a backup that isn't running. Select **Upgrade notebook** and review the ID, sources, destination and schedules. **Confirm update** replaces the generated code without starting a job. Check the next scheduled run and the catalog entry. If you prefer a parallel deployment, use **Notebooks > Prepare new version** instead.
+
+The v0.8 editor still uses generator 0.7.0. Do not roll the site back below v0.7 once a plan uses this generator. Plan schema 2 retains previous deployment definitions for older receipts. An upgrade never renames, rewrites or deletes historical backup objects. Keep the mappings for any older points that lack recovery files while the original plan is still available.
 
 ## Optional background alerts
 
@@ -159,7 +163,8 @@ To also deliver mail while the editor is closed, first authorize a dedicated sen
 | --- | --- |
 | The editor is blank | Verify SPA fallback, HTTPS, frame policy, the editor path and the app ID in your package. A standalone demo is not proof of tenant activation. |
 | No item or a read-only plan | Confirm the active workload version, capacity and plan permissions. Fabric and Storage enforce permissions on each operation. |
-| A run is pending | Refresh the history. Other notebooks can run in parallel. Clear only the matching request after reviewing that specific job in Fabric. |
+| A run is pending | Open **Pending requests** and compare its ID with Fabric's job history. Do not clear a running job. Other notebooks can run in parallel. |
+| The charts show Previous reading | Check the live rows in **Executions**. The charts update after the last overlapping backup and receipt check. A new RTO requires a test of the new copy. |
 | No checkmarks after reopening | **New notebook** starts empty. Choose **Load saved selection** or **Edit existing** to inspect the saved sources. |
 | Missing RPO or RTO after deployment | Check the named recovery scope. A new notebook needs a verified backup before it has an RPO. A matching restore test supplies the RTO. |
 | Completed but unverified | Inspect the notebook output. FabricPRA needs the matching receipt, including the manifest digest. A missing exit value or an inaccessible job cannot prove protection. |
@@ -169,7 +174,7 @@ To also deliver mail while the editor is closed, first authorize a dedicated sen
 
 ## Scope
 
-FabricPRA is a pilot, not a certified Microsoft workload or a managed backup service. Validate recovery on your own data before relying on it. Each run consumes Spark capacity and creates a full copy. SHA-256 file inventories and bidirectional Delta comparisons add reads, compute and possible cross-region transfer fees. Start small. Empty folders, unsupported Delta data types and concurrent file changes can prevent verification.
+FabricPRA is an independent open-source project, not a certified Microsoft workload or a managed backup service. Validate recovery on your own data before relying on it. Each full backup consumes Spark capacity and writes a new copy. SHA-256 file inventories and bidirectional Delta comparisons add reads, compute and possible cross-region transfer fees. Start small. Empty folders, unsupported Delta data types and concurrent file changes can prevent verification.
 
 The editor uses Fabric job history and a per-run ADLS manifest. Notebook `exitValue` retrieval uses a beta endpoint with a generic job detail fallback. History may expire. Archive reports separately and configure backup retention and immutability on the storage account. Report expiry is not a backup deletion policy. Background alerts require a separately scheduled worker. There is no automatic failover or in-place restore. Restoring data does not rebuild the rest of a Fabric solution.
 

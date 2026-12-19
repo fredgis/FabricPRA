@@ -309,9 +309,7 @@ function Comparison({
       <small className={unknown || delta === 0 ? 'goal-message' : 'sr-only'}>
         {result}
         {value === undefined && !stale && goal
-          ? point
-            ? ' · No verified copy'
-            : ' · No test for this copy'
+          ? ` · ${point ? t('No verified copy') : t('No test for this copy')}`
           : ''}
       </small>
       {trends && value !== undefined ? (
@@ -326,7 +324,6 @@ export default function RecoveryCharts() {
     recovery,
     setScope,
     inventory,
-    observedAt,
     refresh,
     refreshFailed,
     show,
@@ -337,13 +334,13 @@ export default function RecoveryCharts() {
     writable,
   } = useEditor();
   const t = useWords();
-  const { plan, book, books, monitored, fallback } = recovery;
+  const { plan, book, books, monitored, fallback, runs, at: observedAt, held } = recovery;
   const name = (b: (typeof books)[number]) => inventory.available.find((i) => i.id === b.id)?.name ?? b.name;
   const measures = useMemo(() => {
     if (observedAt === undefined) return;
-    const reading = objectives(plan, inventory.runs, observedAt);
+    const reading = objectives(plan, runs, observedAt);
     const scope = definitionKey(plan);
-    const incomplete = inventory.runs.find(
+    const incomplete = runs.find(
       (r) =>
         !r.book.restore &&
         r.receipt &&
@@ -354,13 +351,13 @@ export default function RecoveryCharts() {
     return {
       ...reading,
       incomplete,
-      ages: ageHistory(plan, inventory.runs, observedAt, reading.age),
-      times: testHistory(inventory.runs, observedAt, reading.latest),
+      ages: ageHistory(plan, runs, observedAt, reading.age),
+      times: testHistory(runs, observedAt, reading.latest),
     };
-  }, [plan, inventory.runs, observedAt]);
+  }, [plan, runs, observedAt]);
   const stale = refreshFailed || !!inventory.staleBooks?.length || !!inventory.problems.length;
   const lakes = [...new Set(plan.sources.map((s) => s.lake.name))];
-  const context = lakes.length === 1 ? lakes[0] : `${lakes.length} lakehouses`;
+  const context = lakes.length === 1 ? lakes[0] : `${lakes.length} ${t('lakehouses')}`;
   const when =
     observedAt &&
     new Intl.DateTimeFormat(t('en-US'), {
@@ -397,7 +394,8 @@ export default function RecoveryCharts() {
             </Select>
           ) : null}
           <small role="status" title={t('History filters do not change these measurements.')}>
-            {context} &nbsp; / &nbsp; {when ? `${when} UTC` : t('No reading yet')}
+            {held ? t('Previous reading') : context} &nbsp; / &nbsp;{' '}
+            {when ? `${when} UTC` : t('No reading yet')}
           </small>
         </div>
         <div className="actions">
@@ -422,7 +420,7 @@ export default function RecoveryCharts() {
             onClick={() =>
               saveFile(
                 'FabricPRA-recovery.json',
-                JSON.stringify(recoveryReport(plan, inventory.runs, observedAt!, gateway.demo), null, 2)
+                JSON.stringify(recoveryReport(plan, runs, observedAt!, gateway.demo), null, 2)
               )
             }
           >
@@ -433,7 +431,8 @@ export default function RecoveryCharts() {
       {fallback && monitored ? (
         <p className="scope-note" role="status">
           <InfoRegular aria-hidden />
-          {t('No runs found for')} {name(monitored)}. {t('Showing the most recent verified backup instead.')}
+          {t('No verified copy for')} {name(monitored)}.{' '}
+          {t('Showing the most recent verified backup instead.')}
         </p>
       ) : null}
       {measures ? (
