@@ -5,7 +5,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $out = [IO.Directory]::CreateDirectory((Join-Path $root 'build\out')).FullName
-$version = [version](Get-Content (Join-Path $root 'Workload\Frontend\package.json') -Raw | ConvertFrom-Json).version
+$version = [version](Get-Content (Join-Path $root 'build\versions.json') -Raw | ConvertFrom-Json).product
 $filename = "FabricPRA-v$($version.ToString(2)).zip"
 $target = Join-Path $out $filename
 $site = Join-Path $root 'Workload\Frontend\dist'
@@ -23,12 +23,12 @@ try {
         } finally { $inputFile.Dispose() }
     }
     foreach ($path in @('LICENSE','README.md','CONTRIBUTING.md','THIRD-PARTY-NOTICES.txt','docs\DEPLOYMENT.md','docs\QUICKSTART.md','docs\IMPLEMENTATION_SUMMARY.md',
-        'build\scripts\Package.ps1','build\scripts\Register.ps1','Workload\Manifest\WorkloadManifest.xml',
+        'build\scripts\Package.ps1','build\scripts\Register.ps1','build\versions.json','Workload\Manifest\WorkloadManifest.xml',
         'Workload\Manifest\Product.json','Workload\Manifest\assets\pra.png','Workload\Manifest\assets\banner.png',
         'Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.json','Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.xml')) {
         Include-File (Join-Path $root $path) $path
     }
-    foreach ($screen in 'banner','configuration','executions','schedules','notebooks','restore','details','objectives') {
+    foreach ($screen in 'banner','configuration','executions','schedules','notebooks','restore','details','objectives','overlays') {
         Include-File (Join-Path $root "docs\images\$screen.png") "docs/images/$screen.png"
     }
     foreach ($file in (Get-ChildItem $site -Recurse -File | Sort-Object FullName)) {

@@ -1,9 +1,25 @@
 import { CosmosClient, Database, Container } from '@azure/cosmos';
 import { DefaultAzureCredential } from '@azure/identity';
-import { CopyJob, Schedule, Execution, AuditEntry } from '../types';
+import { CopyJob, Schedule, Execution, AuditEntry, ExecutionQuery } from '../types';
+import { executionFilter } from './execution-query';
 import { logger } from './logger';
 
 const DATABASE_NAME = process.env.COSMOS_DATABASE_NAME || 'pra-workload';
+let sharedClient: CosmosClient | undefined;
+export interface Cursor {
+  id: string;
+  workspaceId: string;
+  _etag?: string;
+  owner: string;
+  expires: number;
+  continuation?: string;
+  kind: 'sync-cursor';
+}
+export const conflict = (error: unknown) => [409, 412].includes(Number((error as { code?: number })?.code));
+export function disposeCosmos() {
+  sharedClient?.dispose();
+  sharedClient = undefined;
+}
 
 const CONTAINERS = {
   jobs: { id: 'jobs', partitionKey: '/workspaceId' },
@@ -18,15 +34,23 @@ export class CosmosDbService {
   private containers: Record<string, Container> = {};
   private initPromise: Promise<void> | null = null;
 
-  constructor() {
+  constructor(
+    client?: CosmosClient,
+    private readonly databaseId = DATABASE_NAME
+  ) {
+    if (client) {
+      this.client = client;
+      return;
+    }
     const endpoint = process.env.COSMOS_ENDPOINT;
     if (!endpoint) {
       throw new Error('COSMOS_ENDPOINT environment variable is required');
     }
 
-    // Always use Managed Identity (DefaultAzureCredential)
-    const credential = new DefaultAzureCredential();
-    this.client = new CosmosClient({ endpoint, aadCredentials: credential });
+    this.client = sharedClient ??= new CosmosClient({
+      endpoint,
+      aadCredentials: new DefaultAzureCredential(),
+    });
   }
 
   private async initialize(): Promise<void> {
@@ -42,19 +66,10 @@ export class CosmosDbService {
   }
 
   private async _initialize(): Promise<void> {
-    logger.info(`Initializing CosmosDB database: ${DATABASE_NAME}`);
-
-    const { database } = await this.client.databases.createIfNotExists({ id: DATABASE_NAME });
-    this.database = database;
-
+    // RBAC data-plane identities use containers provisioned through ARM, not account keys.
+    this.database = this.client.database(this.databaseId);
     for (const config of Object.values(CONTAINERS)) {
-      const { container } = await database.containers.createIfNotExists({
-        id: config.id,
-        partitionKey: { paths: [config.partitionKey] },
-        ...(('defaultTtl' in config) ? { defaultTtl: config.defaultTtl } : {}),
-      });
-      this.containers[config.id] = container;
-      logger.info(`Container ready: ${config.id}`);
+      this.containers[config.id] = this.database.container(config.id);
     }
   }
 
@@ -95,8 +110,17 @@ export class CosmosDbService {
           parameters: [{ name: '@workspaceId', value: workspaceId }],
         }
       : { query: 'SELECT * FROM c ORDER BY c.createdAt DESC' };
-    const { resources } = await container.items.query<CopyJob>(query).fetchAll();
-    return resources;
+    const pages = container.items.query<CopyJob>(query, {
+      ...(workspaceId ? { partitionKey: workspaceId } : {}),
+      maxItemCount: 100,
+    });
+    const jobs: CopyJob[] = [];
+    while (pages.hasMoreResults()) {
+      const page = await pages.fetchNext();
+      jobs.push(...page.resources);
+      logger.info('Jobs page', { count: page.resources.length, ru: page.requestCharge });
+    }
+    return jobs;
   }
 
   async getJobByCallbackToken(token: string): Promise<CopyJob | null> {
@@ -209,8 +233,47 @@ export class CosmosDbService {
 
   async updateExecution(execution: Execution): Promise<Execution> {
     const container = await this.getContainer('executions');
-    const { resource } = await container.items.upsert<Execution>(execution);
+    if (!execution._etag) throw new Error('Execution update requires a current revision.');
+    const { resource } = await container.item(execution.id, execution.jobId).replace<Execution>(execution, {
+      accessCondition: { type: 'IfMatch', condition: execution._etag },
+    });
     return resource as Execution;
+  }
+
+  async claim(workspaceId: string, notebookId: string, owner: string): Promise<Cursor | null> {
+    const c = await this.getContainer('audit-log');
+    const id = `cursor-${notebookId}`;
+    const item = c.item(id, workspaceId);
+    const old = (await item.read<Cursor>()).resource;
+    const now = Date.now();
+    if (old && old.expires > now) return null;
+    const next: Cursor = {
+      id,
+      workspaceId,
+      owner,
+      expires: now + 120000,
+      kind: 'sync-cursor',
+      continuation: old?.continuation,
+    };
+    try {
+      const result = old
+        ? await item.replace<Cursor>(next, { accessCondition: { type: 'IfMatch', condition: old._etag } })
+        : await c.items.create<Cursor>(next);
+      return result.resource!;
+    } catch (e) {
+      if (conflict(e)) return null;
+      throw e;
+    }
+  }
+
+  async checkpoint(cursor: Cursor, continuation?: string, release = false): Promise<Cursor> {
+    const c = await this.getContainer('audit-log');
+    if (!cursor._etag) throw new Error('Missing lease revision');
+    const next = { ...cursor, continuation, expires: release ? 0 : Date.now() + 120000 };
+    const result = await c
+      .item(cursor.id, cursor.workspaceId)
+      .replace<Cursor>(next, { accessCondition: { type: 'IfMatch', condition: cursor._etag } });
+    return result.resource!;
   }
 
   // ── Audit Log ─────────────────────────────────────────────────────────────
@@ -225,7 +288,8 @@ export class CosmosDbService {
     const container = await this.getContainer('audit-log');
     const { resources } = await container.items
       .query<AuditEntry>({
-        query: 'SELECT * FROM c WHERE c.workspaceId = @workspaceId ORDER BY c.timestamp DESC',
+        query:
+          'SELECT * FROM c WHERE c.workspaceId = @workspaceId AND IS_DEFINED(c.action) ORDER BY c.timestamp DESC',
         parameters: [{ name: '@workspaceId', value: workspaceId }],
       })
       .fetchAll();
@@ -234,91 +298,72 @@ export class CosmosDbService {
 
   // ── Paginated Executions ─────────────────────────────────────────────────
 
-  async listAllExecutions(options?: {
-    status?: string;
-    jobId?: string;
-    workspaceId?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<{ items: Execution[]; total: number }> {
+  async listAllExecutions(options?: ExecutionQuery): Promise<{ items: Execution[]; total: number }> {
     const container = await this.getContainer('executions');
-
-    const conditions: string[] = [];
-    const parameters: { name: string; value: string | number }[] = [];
-
-    if (options?.status) {
-      conditions.push('c.status = @status');
-      parameters.push({ name: '@status', value: options.status });
-    }
-    if (options?.jobId) {
-      conditions.push('c.jobId = @jobId');
-      parameters.push({ name: '@jobId', value: options.jobId });
-    }
-    if (options?.workspaceId) {
-      conditions.push('c.workspaceId = @workspaceId');
-      parameters.push({ name: '@workspaceId', value: options.workspaceId });
-    }
-
-    const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const { where, parameters } = executionFilter(options);
+    const scope = options?.jobId ? { partitionKey: options.jobId } : {};
 
     // Count query
     const countQuery = { query: `SELECT VALUE COUNT(1) FROM c${where}`, parameters };
-    const { resources: countRes } = await container.items.query<number>(countQuery).fetchAll();
+    const { resources: countRes, requestCharge: countRU } = await container.items
+      .query<number>(countQuery, scope)
+      .fetchAll();
     const total = countRes[0] ?? 0;
 
     // Data query with pagination
     const limit = options?.limit ?? 20;
     const offset = options?.offset ?? 0;
     const dataQuery = {
-      query: `SELECT * FROM c${where} ORDER BY c.startedAt DESC OFFSET @offset LIMIT @limit`,
+      query: `SELECT * FROM c${where} ORDER BY c.startedAt DESC, c.id ASC OFFSET @offset LIMIT @limit`,
       parameters: [...parameters, { name: '@offset', value: offset }, { name: '@limit', value: limit }],
     };
-    const { resources: items } = await container.items.query<Execution>(dataQuery).fetchAll();
+    const { resources: items, requestCharge: pageRU } = await container.items
+      .query<Execution>(dataQuery, scope)
+      .fetchAll();
+    logger.info('Execution page', { count: items.length, ru: countRU + pageRU });
 
     return { items, total };
   }
 
   // ── Dashboard Stats ──────────────────────────────────────────────────────
 
-  async getDashboardStats(options?: { workspaceId?: string }): Promise<{
+  async getDashboardStats(options?: ExecutionQuery): Promise<{
     totalExecutions: number;
     successCount: number;
     failureCount: number;
+    partialCount: number;
     runningCount: number;
     avgDurationMs: number;
   }> {
     const container = await this.getContainer('executions');
 
-    const wsParam = options?.workspaceId
-      ? [{ name: '@workspaceId', value: options.workspaceId }]
-      : [];
-
-    /**
-     * Build a WHERE clause that optionally includes a status condition and/or a
-     * workspace condition, and optionally restricts to rows where durationMs is defined.
-     */
-    const buildWhere = (opts: { status?: string; requireDuration?: boolean }): string => {
-      const parts: string[] = [];
-      if (opts.status) parts.push(`c.status = '${opts.status}'`);
-      if (opts.requireDuration) parts.push('IS_DEFINED(c.durationMs)');
-      if (options?.workspaceId) parts.push('c.workspaceId = @workspaceId');
-      return parts.length > 0 ? ` WHERE ${parts.join(' AND ')}` : '';
+    const { where, parameters } = executionFilter(options);
+    const aggregate = async (predicate = '', metric = 'COUNT(1)') => {
+      const clause = predicate ? `${where ? ' AND ' : ' WHERE '}${predicate}` : '';
+      const result = await container.items
+        .query<number>(
+          { query: `SELECT VALUE ${metric} FROM c${where}${clause}`, parameters },
+          options?.jobId ? { partitionKey: options.jobId } : {}
+        )
+        .fetchAll();
+      return result.resources[0] ?? 0;
     };
-
-    const [totals, successes, failures, running, avgDur] = await Promise.all([
-      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({})}`, parameters: wsParam }).fetchAll(),
-      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({ status: 'completed' })}`, parameters: wsParam }).fetchAll(),
-      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({ status: 'failed' })}`, parameters: wsParam }).fetchAll(),
-      container.items.query<number>({ query: `SELECT VALUE COUNT(1) FROM c${buildWhere({ status: 'running' })}`, parameters: wsParam }).fetchAll(),
-      container.items.query<number>({ query: `SELECT VALUE AVG(c.durationMs) FROM c${buildWhere({ requireDuration: true })}`, parameters: wsParam }).fetchAll(),
+    const [totals, successes, failures, partial, running, avgDur] = await Promise.all([
+      aggregate(),
+      aggregate("c.integrity = 'verified'"),
+      aggregate("(c.status='failed' OR c.integrity='failed')"),
+      aggregate("c.integrity='partial'"),
+      aggregate("c.status IN ('running','queued')"),
+      aggregate('IS_DEFINED(c.durationMs)', 'AVG(c.durationMs)'),
     ]);
 
     return {
-      totalExecutions: totals.resources[0] ?? 0,
-      successCount: successes.resources[0] ?? 0,
-      failureCount: failures.resources[0] ?? 0,
-      runningCount: running.resources[0] ?? 0,
-      avgDurationMs: avgDur.resources[0] ?? 0,
+      totalExecutions: totals,
+      successCount: successes,
+      failureCount: failures,
+      partialCount: partial,
+      runningCount: running,
+      avgDurationMs: avgDur,
     };
   }
 }

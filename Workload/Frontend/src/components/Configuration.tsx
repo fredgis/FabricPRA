@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button as FabricButton } from '@fabric-msft/fabric-react';
+import { Badge, Button as FabricButton } from '@fabric-msft/fabric-react';
 import { Button, Field, Input } from '@fluentui/react-components';
 import {
   ArrowDownloadRegular,
@@ -8,7 +8,8 @@ import {
   CloudColor,
   CodeBlockColor,
   CodeRegular,
-  DatabaseColor,
+  DocumentColor,
+  TableColor,
   DismissRegular,
   NotebookColor,
   PlayRegular,
@@ -27,13 +28,15 @@ import {
 } from '../model';
 import { ipynb, notebook } from '../notebook';
 import type { Cell, Deployment, Destination } from '../types';
-import { saveFile } from './common';
+import { Modal, saveFile } from './common';
+import { PortablePlan } from './PortablePlan';
 import OneLakeTreeBrowser, { nameOf, SourceIcon } from './OneLakeTreeBrowser';
 
 function DestinationForm() {
   const { plan, update, writable, busy } = useEditor(),
     t = useWords();
   const d = plan.destination;
+  const [choosing, choose] = useState(false);
   const dest = normalize(d);
   const fields: [keyof Destination, string, string][] = [
     ['account', t('Storage account', 'Compte de stockage'), 'myaccount'],
@@ -42,7 +45,41 @@ function DestinationForm() {
   ];
   return (
     <section className="destination">
-      <h2>{t('Destination', 'Destination')}</h2>
+      <div className="row provider-heading">
+        <h2>Destination</h2>
+        {writable ? (
+          <Button size="small" appearance="subtle" disabled={busy} onClick={() => choose(true)}>
+            {t('Change cloud', 'Changer de cloud')}
+          </Button>
+        ) : null}
+      </div>
+      {choosing ? (
+        <Modal
+          title={t('Storage provider', 'Fournisseur de stockage')}
+          onDismiss={() => choose(false)}
+          footer={<Button onClick={() => choose(false)}>{t('Cancel', 'Annuler')}</Button>}
+        >
+          <div className="providers">
+            <Button icon={<CloudColor />} appearance="primary" onClick={() => choose(false)}>
+              Azure Data Lake Storage Gen2
+            </Button>
+            {['AWS', 'GCP'].map((label) => (
+              <Button key={label} disabled>
+                {label}{' '}
+                <Badge color="informative" appearance="tint">
+                  {t('Soon', 'À venir')}
+                </Badge>
+              </Button>
+            ))}
+          </div>
+          <p>
+            {t(
+              'Only Azure storage is available. Your current settings will be kept.',
+              'Seul le stockage Azure est disponible. Vos paramètres seront conservés.'
+            )}
+          </p>
+        </Modal>
+      ) : null}
       <div className="azure-tile">
         <CloudColor />
         <div>
@@ -213,7 +250,7 @@ function Preview({ preview }: { preview?: { book: Deployment; cells: Cell[] } })
 }
 
 export default function Configuration() {
-  const { plan, update, writable, busy, deploy, show } = useEditor(),
+  const { plan, update, writable, busy, deploy, show, canExecute } = useEditor(),
     t = useWords();
   const [current, setCurrent] = useState<{ book: Deployment; cells: Cell[]; key: string }>();
   const [revision, generate] = useState(0);
@@ -241,7 +278,7 @@ export default function Configuration() {
     };
   }, [key, plan, revision]);
   const { sources } = plan;
-  const blocked = busy || !writable || !preview;
+  const blocked = busy || !canExecute || !preview;
   const problem = !sources.length
     ? t(
         'Select at least one source to generate a notebook.',
@@ -264,22 +301,40 @@ export default function Configuration() {
           </span>
         </div>
         <div className="builder-body">
-          <div className="flow" aria-label={t('Backup path', 'Chemin de sauvegarde')}>
-            <div>
-              <DatabaseColor />
-              OneLake
+          <PortablePlan />
+          <figure
+            className="source-route"
+            aria-label={t(
+              'Backup path: OneLake to ADLS Gen2 through PySpark',
+              'Chemin de sauvegarde : OneLake vers ADLS Gen2 via PySpark'
+            )}
+          >
+            <div className="route-inputs">
+              <span>
+                <TableColor aria-hidden />
+                <strong>{sources.filter((s) => s.kind === 'delta').length}</strong> Delta
+              </span>
+              <span>
+                <DocumentColor aria-hidden />
+                <strong>{sources.filter((s) => s.kind !== 'delta').length}</strong> Files
+              </span>
             </div>
-            <span />
-            <div>
-              <NotebookColor />
-              PySpark
+            <svg viewBox="0 0 60 64" aria-hidden="true" preserveAspectRatio="none">
+              <path d="M0 13 C34 13 18 32 54 32 M0 51 C34 51 18 32 54 32" />
+              <circle cx="54" cy="32" r="3" />
+            </svg>
+            <div className="route-node">
+              <NotebookColor aria-hidden />
+              <strong>PySpark</strong>
             </div>
-            <span />
-            <div>
-              <CloudColor />
-              ADLS Gen2
+            <svg viewBox="0 0 60 64" aria-hidden="true" preserveAspectRatio="none">
+              <path d="M3 32 H56 M49 26 L56 32 L49 38" />
+            </svg>
+            <div className="route-node">
+              <CloudColor aria-hidden />
+              <strong>ADLS Gen2</strong>
             </div>
-          </div>
+          </figure>
           <div className="sources-title">
             <h3>{t('Selected sources', 'Sources sélectionnées')}</h3>
             {writable && sources.length ? (
@@ -338,7 +393,12 @@ export default function Configuration() {
             }
             aria-live="polite"
           >
-            {problem ||
+            {(!canExecute && writable
+              ? t(
+                  'Workspace write access is required to deploy or execute.',
+                  'Droit d’écriture requis sur l’espace pour déployer ou exécuter.'
+                )
+              : problem) ||
               (plan.pending
                 ? t(
                     'You can deploy. Review the previous run before executing again.',

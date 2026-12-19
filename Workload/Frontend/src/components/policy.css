@@ -1,0 +1,139 @@
+.portable-plan {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.portable-plan .actions {
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.portable-plan > .fui-Button {
+  max-width: 100%;
+  gap: 4px;
+}
+.portable-plan .operation-log {
+  flex-basis: 100%;
+}
+.provider-heading {
+  justify-content: space-between;
+}
+.providers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.providers button {
+  gap: 8px;
+  min-height: 48px;
+}
+.providers button:first-child {
+  grid-column: 1/-1;
+}
+.portable-plan svg {
+  color: var(--brand);
+  font-size: 18px;
+}
+.operation-log {
+  font-size: var(--fontSizeBase200);
+  max-height: 180px;
+  overflow: auto;
+  padding: 4px;
+}
+.operation-log div {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.operation-log small {
+  display: block;
+}
+.policy-alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 20px;
+  gap: 8px;
+  font-size: 13px;
+  background: var(--colorStatusWarningBackground1);
+}
+.policy-alert.resolved {
+  background: var(--colorStatusSuccessBackground1);
+}
+.policy-alert > svg {
+  font-size: 18px;
+}
+.objective-owner {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.objective-owner .fui-Input {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.source-route {
+  display: grid;
+  grid-template-columns: minmax(87px, 1.2fr) minmax(18px, 0.8fr) minmax(64px, 0.85fr) minmax(
+      18px,
+      0.6fr
+    ) minmax(73px, 1fr);
+  gap: 4px;
+  align-items: center;
+  border-radius: var(--borderRadiusXLarge);
+  border: 1px solid color-mix(in srgb, var(--brand) 19%, var(--line));
+  background: linear-gradient(110deg, var(--wash), color-mix(in srgb, var(--soft) 72%, var(--paper)));
+  margin: 0;
+  padding: 14px;
+  font-size: var(--fontSizeBase200);
+}
+.source-route > svg {
+  width: 100%;
+  height: 70px;
+  fill: var(--brand);
+}
+.source-route > svg path {
+  stroke: var(--brand);
+  stroke-width: 1.6;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.route-inputs,
+.route-node {
+  display: grid;
+  gap: 8px;
+}
+.route-node {
+  place-items: center;
+  gap: 4px;
+}
+.route-node > svg {
+  font-size: 32px;
+}
+.route-inputs span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--paper);
+  padding: 5px;
+  box-shadow: var(--shadow2);
+}
+.route-inputs svg {
+  font-size: 19px;
+}
+@media (max-width: 380px) {
+  .source-route {
+    padding: 6px;
+    gap: 0;
+  }
+}
+@media (forced-colors: active) {
+  .source-route > svg path {
+    stroke: CanvasText;
+  }
+  .source-route > svg {
+    fill: CanvasText;
+  }
+}

@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, normalize, reconcilePending } from '../model';
 import { PlanCommands } from '../operations';
+import { initialHistory } from '../components/executionHistory';
+import { RequestError } from '../clients/FabricClient';
 import type { Deployment, Gateway, Inventory, Plan, Rule, Run } from '../types';
 
 export type Page = 'Configuration' | 'Executions' | 'Schedules' | 'Notebooks';
@@ -12,6 +14,7 @@ export type Panel =
   | { kind: 'objectives' | 'reset' | 'release' }
   | { kind: 'execute'; book?: Deployment };
 type Notice = { message: string; error?: boolean };
+type Layer = { panel: Panel; trigger: Element | null };
 const empty: Inventory = { runs: [], problems: [], available: [], schedules: {} };
 export const Words = createContext((en: string, fr: string) =>
   document.documentElement.lang === 'fr' ? fr : en
@@ -21,30 +24,40 @@ export const useWords = () => useContext(Words);
 export function useEditorState(gateway: Gateway, initial: Plan, modified: (value: boolean) => void) {
   const t = useWords();
   const [page, setPage] = useState<Page>('Configuration');
-  const [panel, selectPanel] = useState<Panel>();
-  const trigger = useRef<HTMLElement>();
+  const [history, setHistory] = useState(initialHistory);
+  const [layers, setLayers] = useState<Layer[]>([]);
+  const panel = layers.at(-1)?.panel;
+  const previous = useRef(layers);
   const setPanel = useCallback((next?: Panel) => {
-    if (
-      next &&
-      !trigger.current &&
-      document.activeElement instanceof HTMLElement &&
-      document.activeElement !== document.body
-    ) {
-      trigger.current = document.activeElement;
-    }
-    selectPanel(next);
+    const trigger = document.activeElement;
+    setLayers((stack) => {
+      if (!next) return [];
+      const current = stack.at(-1);
+      // Browsing the history strip changes the selection, not the depth of the drawer.
+      if (next.kind === 'detail' && current?.panel.kind === 'detail')
+        return [...stack.slice(0, -1), { ...current, panel: next }];
+      return [...stack, { panel: next, trigger }];
+    });
   }, []);
   useEffect(() => {
-    if (panel || !trigger.current) return;
-    const previous = trigger.current;
+    const closed = previous.current[layers.length];
+    previous.current = layers;
+    if (!closed) return;
     const frame = requestAnimationFrame(() => {
-      trigger.current = undefined;
-      if (previous.isConnected && !previous.matches(':disabled')) previous.focus({ preventScroll: true });
-      else
-        document.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true });
+      const { trigger } = closed;
+      const target =
+        trigger instanceof HTMLElement &&
+        trigger !== document.body &&
+        trigger.isConnected &&
+        !trigger.matches(':disabled,[aria-disabled=true]')
+          ? trigger
+          : document.querySelector<HTMLElement>(
+              layers.length ? '.sheet:not([inert])' : '.nav [role=tab][aria-selected=true]'
+            );
+      target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [panel]);
+  }, [layers]);
   const [saved, setSaved] = useState(initial);
   const [draft, setPlan] = useState(initial);
   const [inventory, setInventory] = useState(empty);
@@ -54,14 +67,28 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
   const plan = useMemo(() => reconcilePending(draft, inventory.runs), [draft, inventory.runs]);
   const [notice, notify] = useState<Notice>();
   const [working, setWorking] = useState('');
+  const [activity, setActivity] = useState<
+    { actor: string; action: string; result: 'ok' | 'error'; at: string; reference: string }[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [poll, setPoll] = useState<{ when: number; until: number }>();
   const [treeKey, setTreeKey] = useState(0);
   const lock = useRef(false);
-  const seq = useRef(0);
+  const request = useRef<{ controller: AbortController; background: boolean }>();
+  const [visible, setVisible] = useState(!document.hidden);
+  const [, setAccessRevision] = useState(0);
   const source = useRef(initial);
   const commands = useMemo(() => new PlanCommands(gateway), [gateway]);
-  const writable = gateway.context.canWrite;
+  const readable = gateway.context.canRead !== false;
+  const writable = readable && gateway.context.canWrite;
+  const canExecute = writable && gateway.context.canExecute !== false;
+  const refreshPermissions = useCallback(async () => {
+    try {
+      return (await gateway.refreshPermissions?.()) ?? gateway.context;
+    } finally {
+      setAccessRevision((version) => version + 1);
+    }
+  }, [gateway]);
   const busy = !!working;
   const dirty = saved !== draft;
   useEffect(() => {
@@ -74,44 +101,113 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     setPlan(p);
   }, []);
   const refresh = useCallback(
-    async (refreshEvidence = false) => {
-      const current = ++seq.current;
+    async (refreshEvidence = false, { background = false, includeSchedules = true } = {}) => {
+      if (gateway.context.canRead === false) return;
+      request.current?.controller.abort();
+      const controller = new AbortController();
+      const { signal } = controller;
+      request.current = { controller, background };
       setLoading(true);
       try {
-        const next = await gateway.inventory(source.current, { refreshEvidence });
-        if (current !== seq.current) return;
-        setInventory(next);
+        const next = await gateway.inventory(source.current, {
+          refreshEvidence,
+          signal,
+          includeSchedules,
+        });
+        if (signal.aborted) return;
+        setLayers((stack) => {
+          const inaccessible = stack.findIndex(
+            ({ panel }) =>
+              'run' in panel && ['denied', 'missing'].includes(next.notebookStates?.[panel.run.book.id] ?? '')
+          );
+          return inaccessible < 0 ? stack : stack.slice(0, inaccessible);
+        });
+        setInventory((last) => {
+          if (includeSchedules) return next;
+          const schedules = Object.fromEntries(
+            Object.entries(last.schedules).filter(
+              ([id]) => !['denied', 'missing'].includes(next.notebookStates?.[id] ?? '')
+            )
+          );
+          return { ...next, schedules };
+        });
         setObservedAt(gateway.sampleTime ?? Date.now());
         setRefreshFailed(false);
         return next;
       } catch (e) {
-        if (current === seq.current) {
+        if (!signal.aborted) {
           setRefreshFailed(true);
           setInventory((last) => ({ ...last, problems: [errorText(e)] }));
         }
       } finally {
-        if (current === seq.current) setLoading(false);
+        if (request.current?.controller === controller) {
+          request.current = undefined;
+          setLoading(false);
+        }
       }
     },
     [gateway]
   );
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  const perform = useCallback(async (label: string, action: () => Promise<void>) => {
-    if (lock.current) return;
-    lock.current = true;
-    notify(undefined);
-    setWorking(label);
-    try {
-      await action();
-    } catch (e) {
-      notify({ message: errorText(e), error: true });
-    } finally {
-      lock.current = false;
-      setWorking('');
-    }
+    if (readable) void refresh();
+    else setPanel();
+    return () => request.current?.controller.abort();
+  }, [readable, refresh, setPanel]);
+  useEffect(() => {
+    const changed = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
   }, []);
+  const watching = page === 'Executions' && visible && readable;
+  const resume = useRef(false);
+  useEffect(() => {
+    if (!watching) {
+      resume.current = true;
+      if (request.current?.background) {
+        request.current.controller.abort();
+        request.current = undefined;
+        setLoading(false);
+      }
+      return;
+    }
+    if (resume.current && !busy && !poll && !request.current) void refresh();
+    resume.current = false;
+  }, [watching, busy, poll, refresh]);
+  useEffect(() => {
+    if (!watching || busy || poll || loading || refreshFailed) return;
+    if (!inventory.runs.some((run) => run.status === 'running' || run.status === 'queued')) return;
+    const timer = setTimeout(() => void refresh(false, { background: true }), 30000);
+    return () => clearTimeout(timer);
+  }, [watching, busy, poll, loading, refreshFailed, inventory.runs, refresh]);
+  const perform = useCallback(
+    async (label: string, action: () => Promise<void>) => {
+      if (lock.current) return;
+      lock.current = true;
+      notify(undefined);
+      setWorking(label);
+      let reference: string = crypto.randomUUID();
+      let result: 'ok' | 'error' = 'ok';
+      try {
+        await action();
+      } catch (e) {
+        result = 'error';
+        if (e instanceof RequestError) reference = e.reference;
+        notify({ message: errorText(e), error: true });
+      } finally {
+        const event = {
+          actor: gateway.context.actor?.slice(-8) ?? 'session',
+          action: label,
+          result,
+          at: new Date().toISOString(),
+          reference,
+        };
+        setActivity((items) => [event, ...items].slice(0, 40));
+        lock.current = false;
+        setWorking('');
+      }
+    },
+    [gateway]
+  );
   function submitted(result: { instanceId?: string; retryAfter: number }) {
     setPanel(undefined);
     setPage('Executions');
@@ -128,13 +224,14 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     });
     setPoll({ when: Date.now() + result.retryAfter * 1000, until: Date.now() + 15 * 60000 });
   }
+  const pollSchedules = page !== 'Configuration' || panel?.kind === 'deployed';
   useEffect(() => {
-    if (!poll || busy) return;
+    if (!poll || busy || !visible || !readable) return;
     let cancelled = false;
     const timer = setTimeout(
       async () => {
         if (lock.current) return;
-        const next = await refresh();
+        const next = await refresh(false, { includeSchedules: pollSchedules });
         if (cancelled) return;
         const previous = source.current;
         const pending = previous.pending;
@@ -157,7 +254,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [poll, busy, refresh, perform, gateway, t]);
+  }, [poll, busy, visible, readable, pollSchedules, refresh, perform, gateway, t]);
   const update = (changes: Partial<Plan>) => {
     if (!writable || busy) return;
     notify(undefined);
@@ -197,14 +294,19 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     notify(undefined);
   };
   const show = (next?: Panel) => {
-    if (!lock.current) {
-      setPanel(next);
-      if (next) notify(undefined);
-    }
+    if (lock.current || !readable) return;
+    if (!canExecute && (next?.kind === 'execute' || next?.kind === 'restore')) return;
+    if (next) setPanel(next);
+    else setLayers((stack) => stack.slice(0, -1));
+    notify(undefined);
   };
   return {
     page,
     navigate,
+    history,
+    setHistory,
+    layers,
+    panelIndex: layers.length - 1,
     panel,
     show,
     setPanel,
@@ -223,6 +325,10 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     notice,
     notify,
     working,
+    activity,
+    readable,
+    canExecute,
+    refreshPermissions,
     writable,
     busy,
     dirty,

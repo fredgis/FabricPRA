@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { DemoGateway, demoTime } from '../../src/clients/DemoGateway';
+import { metrics, objectives } from '../../src/model';
+import { assess, transition } from '../../src/policy';
+import { exportTemplate, parseTemplate, bindTemplate } from '../../src/portable';
+import { historyRows, initialHistory } from '../../src/components/executionHistory';
+
+describe('recovery policy', () => {
+  it('measures to the last object check, excluding Spark shutdown', async () => {
+    const g = await DemoGateway.create();
+    const plan = await g.load();
+    const { runs } = await g.inventory(plan);
+    const exercise = runs.find((r) => r.book.restore)!;
+    exercise.ended = new Date(Date.parse(exercise.ended!) + 120000).toISOString();
+    expect(objectives(plan, runs, demoTime).elapsed).toBe(23 * 60000);
+  });
+  it('keeps expired successes in the rate, not in the usable point or the RPO and RTO', async () => {
+    const g = await DemoGateway.create();
+    const plan = await g.load();
+    const { runs } = await g.inventory(plan);
+    const { latest, exercise } = objectives(plan, runs, demoTime);
+    latest.receipt!.expiresAt = new Date(demoTime).toISOString();
+    expect(metrics([latest], demoTime).rate).toBe(100);
+    expect(objectives(plan, [latest, exercise!], demoTime)).toMatchObject({
+      latest: undefined,
+      age: undefined,
+      elapsed: undefined,
+    });
+    expect(objectives(plan, runs, demoTime).age).toBeGreaterThan(7200000);
+  });
+
+  it('filters 21 results across a daylight saving change, by exact plan scope and current name before counting', async () => {
+    const g = await DemoGateway.create();
+    const plan = await g.load();
+    const inventory = await g.inventory(plan);
+    const copy = metrics(inventory.runs).latest;
+    const before = Date.parse('2026-03-28T23:59:59.999Z');
+    const runs = Array.from({ length: 23 }, (_, i) => ({
+      ...copy,
+      id: crypto.randomUUID(),
+      started: new Date(i === 22 ? before + 86400001 : before + i).toISOString(),
+    }));
+    inventory.runs = [...runs, inventory.runs.find((r) => r.book.restore)!];
+    inventory.available = [{ id: copy.book.id, name: 'Renamed daily' }];
+    const matches = historyRows(
+      inventory,
+      { ...initialHistory, workspace: plan.workspaceId, query: 'renAMED' },
+      '2026-03-29',
+      '2026-03-29'
+    );
+    expect(matches).toEqual(runs.slice(1, 22));
+    expect(metrics(matches).successful).toBe(21);
+  });
+  it('distinguishes disabled, unknown, expired, over and met at the exact limit', async () => {
+    const g = await DemoGateway.create();
+    const plan = await g.load();
+    const { runs } = await g.inventory(plan);
+    const now = objectives(plan, runs, demoTime);
+    expect(assess(now.age, 0).state).toBe('unset');
+    expect(assess(undefined, 30).state).toBe('unknown');
+    expect(assess(now.age, 60)).toMatchObject({ state: 'over', deltaMs: 3600000 });
+    expect(assess(now.age, 120).state).toBe('met');
+    const stale = objectives({ ...plan, maxExerciseDays: 1 }, runs, demoTime + 86400000);
+    expect(stale.stale).toBe(true);
+    expect(assess(stale.elapsed, 30, stale.stale).state).toBe('expired');
+  });
+  it('deduplicates an incident, retains acknowledgement across a partial copy and signals recovery once', () => {
+    const opened = transition(undefined, 'over', 1000);
+    expect(opened.event).toBe('opened');
+    const ack = { ...opened.incident!, acknowledgedAt: 1100 };
+    expect(transition(ack, 'over', 2000)).toEqual({ incident: ack });
+    expect(transition(ack, 'unknown', 2500)).toEqual({ incident: ack });
+    const resolved = transition(ack, 'met', 4000);
+    expect(resolved.event).toBe('resolved');
+    expect(transition(resolved.incident, 'met', 5000).event).toBeUndefined();
+    expect(transition(resolved.incident, 'over', 6000).incident?.openedAt).toBe(6000);
+  });
+});
+
+it('round-trips portable intent, requires explicit rebinding and does not replace live links or remote schedules', async () => {
+  const g = await DemoGateway.create();
+  const plan = await g.load();
+  const encoded = exportTemplate(plan);
+  for (const id of [
+    plan.itemId,
+    plan.workspaceId,
+    plan.notebooks[0].id,
+    plan.sources[0].lake.id,
+    plan.rules[0].remoteId!,
+  ])
+    expect(encoded).not.toContain(id);
+  const parsed = parseTemplate(encoded);
+  expect(() => bindTemplate(plan, parsed, {})).toThrow(/lakehouse/i);
+  const lake = { id: crypto.randomUUID(), name: 'Rebound' };
+  const result = bindTemplate(plan, parsed, { '1': lake });
+  expect(result.sources.every((s) => s.lake.id === lake.id)).toBe(true);
+  expect(result.notebooks).toEqual(plan.notebooks);
+  expect(result.rules).toEqual(plan.rules);
+  expect(result.revision).toBe(plan.revision);
+  expect(() => parseTemplate(encoded.replace('Files/miniTPCH/', 'Files/../'))).toThrow();
+  expect(() => parseTemplate(encoded.replace('retailrecovery', 'https://wrong.example'))).toThrow();
+});

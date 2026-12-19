@@ -1,0 +1,539 @@
+.executions {
+  --edge: clamp(12px, 2vw, 24px);
+  min-width: 0;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.executions .view-heading,
+.execution-heading,
+.history-links,
+.pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 16px;
+}
+.executions .view-heading {
+  padding: 12px var(--edge);
+}
+.executions .view-heading .actions,
+.execution-heading .text-button,
+.pager {
+  margin-inline-start: auto;
+}
+.recovery-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-inline: var(--edge);
+  padding-block: 4px 16px;
+  gap: 16px;
+}
+.comparison {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(212px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--edge);
+  padding: 16px var(--edge);
+  --measured: var(--brand);
+  --excess: var(--caution);
+  --tint: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--tint) 18%, var(--line));
+  border-radius: var(--borderRadiusXLarge);
+  box-shadow: var(--shadow2);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--tint) 7%, var(--paper)), var(--paper) 73%);
+}
+.comparison.over {
+  --tint: var(--caution);
+}
+.comparison.unknown {
+  --tint: var(--secondary);
+}
+.comparison figcaption {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.comparison .source-issue {
+  font-size: var(--fontSizeBase200);
+  color: var(--caution);
+  max-width: 100%;
+  width: fit-content;
+  text-align: start;
+  overflow-wrap: anywhere;
+  min-height: 24px;
+}
+.comparison h3,
+.reading,
+.comparison .result,
+.evidence-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.comparison h3 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.comparison h3 strong {
+  color: var(--brand);
+}
+.reading {
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.reading strong {
+  font-size: 26px;
+  line-height: 32px;
+}
+.target-key::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  border-top: 2px dashed var(--secondary);
+  vertical-align: middle;
+  margin-inline-end: 4px;
+}
+.comparison .result {
+  font-size: 13px;
+  font-weight: 600;
+}
+.comparison .result svg {
+  font-size: 16px;
+}
+.comparison.within .result {
+  color: var(--good);
+}
+.comparison.over .result {
+  color: var(--caution);
+}
+.comparison.unknown {
+  --measured: var(--colorNeutralForeground3);
+  --excess: var(--measured);
+}
+.comparison.unknown .result,
+.evidence-link,
+.history-links {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--secondary);
+}
+.age-plot,
+.duration-plot,
+.plot-empty {
+  color: var(--measured);
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.age-plot {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.age-plot .plot-axis {
+  grid-column: 2;
+}
+.plot-ticks,
+.plot-axis {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--secondary);
+}
+.plot-ticks {
+  flex-direction: column;
+  align-items: end;
+}
+.plot-ticks b,
+.plot-axis b {
+  position: absolute;
+  transform: translateY(-50%);
+}
+.plot-axis b {
+  transform: translateX(-50%);
+}
+.age-plot svg,
+.duration-plot svg {
+  display: block;
+  width: 100%;
+  height: 80px;
+  overflow: visible;
+  align-self: center;
+}
+.plot-guide,
+.plot-target,
+.plot-line {
+  fill: none;
+  stroke: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+.plot-target {
+  stroke: var(--secondary);
+  stroke-dasharray: 4 4;
+  stroke-width: 1.5;
+}
+.plot-line {
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.comparison .excess,
+.comparison.over .current-test {
+  color: var(--excess);
+}
+.comparison circle {
+  fill: currentColor;
+  stroke: var(--paper);
+  stroke-width: 1.5;
+}
+.plot-band,
+.current-test,
+.past-test {
+  fill: currentColor;
+}
+.plot-band {
+  opacity: 0.08;
+}
+.past-test {
+  opacity: 0.6;
+}
+.plot-empty {
+  background: var(--wash);
+  color: var(--secondary);
+  text-align: center;
+  place-content: center;
+  min-height: 80px;
+  padding: 12px;
+  border-radius: var(--borderRadiusMedium);
+}
+.empty-target {
+  display: block;
+  height: 52px;
+  width: 100%;
+  color: var(--secondary);
+}
+.empty-target text {
+  font: 12px var(--fontFamilyBase);
+  fill: currentColor;
+}
+.execution-heading {
+  padding: 12px var(--edge) 0;
+}
+.execution-heading h3 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.execution-heading .text-button {
+  font-size: 13px;
+}
+.execution-heading svg {
+  font-size: 18px;
+}
+.executions .toolbar {
+  padding: 8px var(--edge) 12px;
+}
+.toolbar > .fui-Input {
+  flex: 1 0 200px;
+  max-width: 320px;
+}
+.toolbar > .workspace-filter {
+  max-width: 196px;
+}
+.toolbar .fui-Field {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.toolbar .fui-Label {
+  padding: 0 4px 0 0;
+}
+.advanced-filters:not([hidden]) {
+  padding: 12px;
+  margin: 0 var(--edge) 12px;
+  background: var(--wash);
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr 1fr;
+  gap: 8px 12px;
+}
+.advanced-filters small {
+  grid-column: 1 / -1;
+}
+.advanced-filters .fui-Field {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.advanced-filters .fui-Select,
+.toolbar .fui-Input,
+.toolbar .fui-Select,
+.toolbar .fui-Field {
+  min-width: 0;
+  max-inline-size: 100%;
+}
+.executions > .problem {
+  padding: 0 var(--edge) 12px;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-inline: var(--edge);
+  border-block-start: 1px solid var(--line);
+  padding-block: 12px;
+}
+.metrics > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline-start: var(--edge);
+  border-inline-start: 1px solid var(--line);
+}
+.metrics > div:first-child {
+  padding-inline-start: 0;
+  border: 0;
+}
+.metrics svg {
+  font-size: 28px;
+}
+.metrics dd {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.metrics .no-result {
+  font-size: 16px;
+}
+.metrics small {
+  margin-inline-start: 4px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.points {
+  display: flex;
+  gap: 12px;
+  margin-inline: var(--edge);
+}
+.points .point {
+  gap: 12px;
+  padding: 8px 16px;
+}
+.points .point > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.points h3 {
+  flex-basis: 100%;
+}
+.points .point > svg {
+  font-size: 28px;
+}
+.history-links {
+  padding: 8px var(--edge);
+  min-height: 40px;
+}
+.pager {
+  gap: 8px;
+}
+.pager fabric-pagination {
+  max-width: 100%;
+}
+.table-scroll {
+  overflow: auto;
+  padding-inline: var(--edge);
+}
+.jobs {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.jobs th {
+  background: var(--wash);
+  color: var(--secondary);
+}
+.jobs td,
+.jobs th {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--line);
+}
+.jobs .book-name {
+  max-width: 230px;
+}
+.jobs .text-button,
+.history-links .text-button,
+.execution-heading .text-button,
+.evidence-link .text-button {
+  min-height: 24px;
+}
+.jobs .text-button:focus-visible {
+  outline-color: var(--colorStrokeFocus2);
+}
+.jobs .duration {
+  min-width: 64px;
+  position: relative;
+}
+.jobs .duration i {
+  display: block;
+  height: 3px;
+  position: absolute;
+  bottom: -4px;
+  background: var(--colorCompoundBrandBackground);
+  border-radius: 1px;
+}
+.integrity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.integrity svg {
+  width: 56px;
+  height: 6px;
+  border-radius: 1px;
+}
+.executions .pane-note {
+  border: 0;
+  padding: 12px var(--edge);
+}
+@media (forced-colors: active) {
+  .comparison {
+    --measured: Highlight;
+    --excess: LinkText;
+  }
+  .plot-line,
+  .current-test,
+  .past-test,
+  .plot-target,
+  .integrity svg {
+    forced-color-adjust: none;
+  }
+  .plot-target {
+    stroke: CanvasText;
+  }
+  .integrity svg {
+    --caution: CanvasText;
+    --brand: Highlight;
+  }
+}
+@media (max-width: 1150px) {
+  .metrics > div {
+    gap: 8px;
+    padding-inline-start: 12px;
+  }
+  .metrics small {
+    margin: 0;
+    display: block;
+    white-space: normal;
+  }
+  .comparison {
+    grid-template-columns: 1.25fr minmax(0, 1fr);
+    gap: 12px;
+  }
+  .pager {
+    margin-inline-start: 0;
+  }
+  .jobs td,
+  .jobs th {
+    padding-inline: 8px;
+  }
+  .jobs .book-name {
+    max-width: 168px;
+  }
+}
+@media (max-width: 940px) {
+  .executions .view-heading .actions {
+    margin-inline-start: 0;
+  }
+  .recovery-charts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .comparison,
+  .comparison + .comparison {
+    grid-template-columns: 1fr minmax(0, 1.25fr);
+    padding-inline: 12px;
+  }
+  .comparison + .comparison {
+    border-block-start: 1px solid var(--line);
+    padding-block-start: 12px;
+  }
+  .advanced-filters:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .points {
+    flex-direction: column;
+  }
+  .execution-heading .text-button {
+    margin-inline-start: 0;
+  }
+}
+@media (max-width: 767px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+  .metrics > div:nth-child(odd) {
+    border: 0;
+    padding: 0;
+  }
+  .metrics svg {
+    font-size: 20px;
+  }
+  .toolbar > .fui-Input {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .toolbar .workspace-filter {
+    max-width: 100%;
+  }
+  .pager {
+    max-width: 100%;
+  }
+  .history-links .text-button,
+  .jobs .text-button,
+  .evidence-link .text-button,
+  .execution-heading .text-button {
+    min-height: 44px;
+  }
+  .jobs {
+    white-space: normal;
+  }
+  .jobs td,
+  .jobs th {
+    border: 0;
+    padding: 4px;
+  }
+}
+@media (max-width: 639px) {
+  /* The compact Fabric pager reserves 130px for its 160px dropdown. Keep Next clickable. */
+  .pager fabric-pagination {
+    --spacingHorizontalS: 32px;
+  }
+}
+@media (max-width: 535px) {
+  .comparison,
+  .comparison + .comparison,
+  .advanced-filters:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .age-plot svg,
+  .duration-plot svg {
+    height: 64px;
+  }
+  .toolbar > .fui-Select {
+    flex: 1 1 136px;
+  }
+  .toolbar .fui-Field {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .metrics > div {
+    align-items: start;
+    gap: 4px;
+    padding-inline-start: 8px;
+  }
+  .metrics dt {
+    overflow-wrap: anywhere;
+  }
+}

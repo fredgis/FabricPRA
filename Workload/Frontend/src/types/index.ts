@@ -7,6 +7,9 @@ export interface Context {
   itemId: string;
   workspace: Item;
   canWrite: boolean;
+  canRead?: boolean;
+  canExecute?: boolean;
+  actor?: string;
 }
 
 export interface Source {
@@ -45,7 +48,16 @@ export interface Deployment extends Item, Selection {
   workspaceId: string;
   signature: string;
   layout?: BackupLayout;
-  restore?: { target: Target; point: string; digest: string; attempt: string };
+  generator?: '0.4.0';
+  retry?: { point: string; digest: string; signature: string };
+  restore?: {
+    target: Target;
+    point: string;
+    digest: string;
+    attempt: string;
+    confirmedAt?: string;
+    resume?: { exercise: string; checkpoints: (string | null)[] };
+  };
 }
 
 export interface Rule {
@@ -71,19 +83,33 @@ export interface Plan extends Selection {
   rules: Rule[];
   rpo: number;
   rto: number;
+  maxExerciseDays?: number;
+  objectiveOwner?: string;
+  evidenceRetentionDays?: number;
+  detached?: { bookId: string; at: string }[];
   pending?: { notebookId: string; requested: string; instanceId?: string };
 }
 
-export interface Check {
-  source: string;
-  backupPath?: string;
+export interface TransferCounts {
   files: number;
   verified: number;
   bytes: number;
+  errors?: number;
+  omitted?: number;
+}
+
+export interface Check extends TransferCounts {
+  source: string;
+  backupPath?: string;
   ok: boolean;
   digest?: string;
   version?: number;
   reason?: string;
+  checkedAt?: string;
+  fingerprint?: string;
+  journal?: string;
+  reused?: boolean;
+  retryable?: boolean;
 }
 
 export interface Receipt {
@@ -92,8 +118,11 @@ export interface Receipt {
   signature: string;
   point: string;
   asOf: string;
+  expiresAt?: string;
+  confirmedAt?: string;
   operation: 'backup' | 'test';
   checks: Check[];
+  totals?: Required<TransferCounts>;
   hash: string;
 }
 
@@ -105,6 +134,7 @@ export interface Run {
   ended?: string;
   status: Status;
   fabricStatus?: string;
+  invokeType?: string;
   receipt?: Receipt;
   message?: string;
 }
@@ -128,6 +158,15 @@ export interface Inventory {
   available: Item[];
   schedules: Record<string, NativeSchedule[] | undefined>;
   problems: string[];
+  notebookStates?: Record<string, 'available' | 'missing' | 'denied' | 'unavailable'>;
+  lastSeen?: Record<string, string>;
+  staleBooks?: string[];
+}
+
+export interface InventoryOptions {
+  refreshEvidence?: boolean;
+  signal?: AbortSignal;
+  includeSchedules?: boolean;
 }
 
 export interface Cell {
@@ -140,10 +179,21 @@ export interface Gateway {
   readonly sampleTime?: number;
   readonly context: Context;
   load(): Promise<Plan>;
+  listNotebooks?(): Promise<(Item & { managed: boolean })[]>;
+  confirmMissing?(book: Deployment): Promise<boolean>;
+  refreshPermissions?(): Promise<Context>;
+  notifyIncident?(
+    key: string,
+    title: string,
+    message: string,
+    resolved: boolean,
+    label: string
+  ): Promise<void>;
+  archiveReport?(plan: Plan, report: string): Promise<string>;
   save(plan: Plan): Promise<Plan>;
   children(parent?: Node): Promise<Node[]>;
   check(selection: Selection): Promise<void>;
-  inventory(plan: Plan, options?: { refreshEvidence?: boolean }): Promise<Inventory>;
+  inventory(plan: Plan, options?: InventoryOptions): Promise<Inventory>;
   deploy(deployment: Deployment, cells: Cell[]): Promise<Item>;
   verifyCode?(book: Deployment): Promise<void>;
   run(book: Deployment): Promise<{ instanceId?: string; retryAfter: number }>;
@@ -152,5 +202,7 @@ export interface Gateway {
   listSchedules(book: string): Promise<NativeSchedule[]>;
   workspaces(): Promise<Item[]>;
   lakes(workspaceId: string): Promise<(Item & { schema: string })[]>;
-  verifyRestore(run: Run, target: Target, attempt: string): Promise<void>;
+  verifyRestore(run: Run, target: Target, attempt: string, previous?: Run): Promise<void | (string | null)[]>;
+  verifyRetry?(run: Run): Promise<void>;
+  cleanupTest?(run: Run, confirmedExercise?: string): Promise<void>;
 }

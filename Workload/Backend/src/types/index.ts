@@ -75,13 +75,18 @@ export interface Schedule {
 
 export interface Execution {
   id: string;
+  _etag?: string;
+  planId?: string;
+  notebookName?: string;
+  origin?: 'callback' | 'fabric' | 'scheduled' | 'external';
+  integrity?: 'unverified' | 'partial' | 'verified' | 'failed';
   jobId: string;
   workspaceId?: string;
   scheduleId?: string;
   notebookId?: string;
   /** Fabric job instance ID (returned by the Fabric trigger API). Used by SyncService for reconciliation. */
   fabricJobInstanceId?: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown';
   startedAt: string;
   completedAt?: string;
   durationMs?: number;
@@ -90,6 +95,8 @@ export interface Execution {
   logs: string[];
   ttl?: number;
 }
+
+export type { ExecutionQuery, OperationFailure } from '../../../contracts';
 
 export interface AuditEntry {
   id: string;

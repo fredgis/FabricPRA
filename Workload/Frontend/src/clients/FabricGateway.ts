@@ -1,4 +1,9 @@
-import { PayloadType, Permissions, type WorkloadClientAPI } from '@ms-fabric/workload-client';
+import {
+  NotificationType,
+  PayloadType,
+  Permissions,
+  type WorkloadClientAPI,
+} from '@ms-fabric/workload-client';
 import {
   deployment,
   editorPath,
@@ -17,6 +22,7 @@ import type {
   Deployment,
   Gateway,
   Inventory,
+  InventoryOptions,
   Item,
   NativeSchedule,
   Node,
@@ -26,7 +32,7 @@ import type {
   Selection,
   Target,
 } from '../types';
-import { FabricClient, id, jobId, pooled, retryDelay } from './FabricClient';
+import { FabricClient, id, jobId, pooled, RequestError, retryDelay } from './FabricClient';
 import { OneLakeClient } from './OneLakeClient';
 
 const partName = 'fabricpra.json';
@@ -40,6 +46,7 @@ interface Job {
   id: string;
   itemId: string;
   status: string;
+  invokeType?: string;
   startTimeUtc: string;
   endTimeUtc?: string;
   exitValue?: string;
@@ -64,10 +71,21 @@ const itemPath = (book: Deployment) => `workspaces/${id(book.workspaceId)}/items
 const timestamp = (s: string) => new Date(/Z$|[+-]\d\d:\d\d$/i.test(s) ? s : s + 'Z').toISOString();
 const marker = (plan: string, book: Deployment) => `FabricPRA/2 ${plan} ${book.signature}`;
 
+async function workspaceWriter(client: WorkloadClientAPI, workspaceObjectId: string) {
+  try {
+    const access = await client.permission.getPermissionsOfWorkspace({ workspaceObjectId });
+    return !!(access.permissions & Permissions.Write);
+  } catch {
+    // A missing workspace grant must not erase a separately confirmed item read grant.
+    return false;
+  }
+}
+
 export class FabricGateway implements Gateway {
   readonly demo = false;
   private readonly lake: OneLakeClient;
   private readonly completed = new Map<string, Run>();
+  private readonly observed = new Map<string, { at: string; name: string; instances: Job[] }>();
 
   private constructor(
     private client: WorkloadClientAPI,
@@ -83,21 +101,119 @@ export class FabricGateway implements Gateway {
     if (item.id !== itemId || item.type !== `${workloadName}.${itemName}`)
       throw new Error('This is not the requested FabricPRA item.');
     const api = new FabricClient(client);
-    const [access, workspace] = await Promise.all([
+    const [access, workspace, writer] = await Promise.all([
       client.permission.getPermissionsOfItem({ itemObjectId: itemId, itemType: item.type }),
       api.get<RemoteItem>(`workspaces/${id(item.workspaceId)}`),
+      workspaceWriter(client, item.workspaceId),
     ]);
     if (!(access.permissions & Permissions.Read) || workspace.id !== item.workspaceId)
       throw new Error('No read access to this plan.');
     return new FabricGateway(client, api, {
       itemId,
       workspace: { id: item.workspaceId, name: workspace.displayName },
+      actor: api.actor,
+      canRead: true,
       canWrite: !!(access.permissions & Permissions.Write),
+      canExecute: writer && !!(access.permissions & Permissions.Write),
     });
   }
 
-  private writable() {
-    if (!this.context.canWrite) throw new Error('This plan is read-only.');
+  async refreshPermissions(): Promise<Context> {
+    const ctx = this.context;
+    try {
+      const item = await this.client.permission.getPermissionsOfItem({
+        itemObjectId: ctx.itemId,
+        itemType: `${workloadName}.${itemName}`,
+      });
+      ctx.canRead = !!(item.permissions & Permissions.Read);
+      ctx.canWrite = ctx.canRead && !!(item.permissions & Permissions.Write);
+      ctx.canExecute = ctx.canWrite && (await workspaceWriter(this.client, ctx.workspace.id));
+    } catch {
+      ctx.canRead = false;
+      ctx.canWrite = false;
+      ctx.canExecute = false;
+    }
+    if (!ctx.canRead) {
+      this.observed.clear();
+      this.completed.clear();
+      throw new Error('No read access to this plan. Check Fabric permissions.');
+    }
+    return { ...ctx };
+  }
+
+  private async writable(execution = false, workspace?: string) {
+    const ctx = await this.refreshPermissions();
+    if (!ctx.canWrite) throw new Error('This plan is read-only.');
+    if (execution && !ctx.canExecute)
+      throw new Error('Workspace write access is required to manage notebooks and jobs.');
+    if (execution && workspace && workspace !== ctx.workspace.id) {
+      if (!(await workspaceWriter(this.client, id(workspace))))
+        throw new Error('No write access to the selected recovery workspace.');
+    }
+  }
+
+  async notifyIncident(key: string, title: string, message: string, resolved: boolean, label: string) {
+    await this.client.notification.open({
+      notificationId: key,
+      title,
+      message,
+      notificationType: resolved ? NotificationType.Success : NotificationType.Warning,
+      buttons: [
+        {
+          label,
+          workloadName,
+          iframeType: 'worker',
+          action: 'pra.openObjectives',
+          data: { itemId: this.context.itemId },
+        },
+      ],
+    });
+  }
+
+  async listNotebooks() {
+    await this.refreshPermissions();
+    const rows = await this.api.pages<RemoteItem>(
+      `workspaces/${this.context.workspace.id}/items?type=Notebook&recursive=true`
+    );
+    return Array.from(
+      new Map(
+        rows
+          .filter((n) => n.type === 'Notebook')
+          .map((n) => [
+            n.id,
+            {
+              id: id(n.id),
+              name: n.displayName,
+              managed: /^FabricPRA\/2 [a-f0-9-]{36} [a-f0-9]{64}$/i.test(n.description ?? ''),
+            },
+          ])
+      ).values()
+    );
+  }
+
+  async archiveReport(plan: Plan, report: string) {
+    await this.writable();
+    const current = await this.load();
+    if (current.revision !== plan.revision || current.itemId !== plan.itemId)
+      throw new Error('Reload changed plan before archiving.');
+    return this.api.putReport(
+      current.destination,
+      current.itemId,
+      report,
+      current.evidenceRetentionDays ?? 90
+    );
+  }
+
+  async confirmMissing(book: Deployment) {
+    await this.writable(true, book.workspaceId);
+    if (book.restore || book.workspaceId !== this.context.workspace.id) return false;
+    try {
+      await this.api.get(itemPath(book));
+      return false;
+    } catch (e) {
+      if (!(e instanceof RequestError && e.status === 404)) throw e;
+    }
+    return !(await this.listNotebooks()).some((n) => n.id === book.id);
   }
 
   private async read() {
@@ -116,7 +232,7 @@ export class FabricGateway implements Gateway {
   }
 
   async save(plan: Plan) {
-    this.writable();
+    await this.writable();
     validatePlan(plan, this.context);
     const current = await this.read();
     if (current.plan.revision !== plan.revision)
@@ -147,8 +263,29 @@ export class FabricGateway implements Gateway {
   lakes(workspace: string) {
     return this.lake.lakes(workspace);
   }
-  verifyRestore(run: Run, target: Target, attempt: string) {
-    return this.lake.verifyRestore(run, target, this.context.itemId, attempt);
+  private async requireRecoveryAccess(target: Target) {
+    await this.writable(true, target.workspace.id);
+    const access = await this.client.permission.getPermissionsOfItem({
+      itemObjectId: id(target.lake.id),
+      itemType: 'Lakehouse',
+    });
+    if (!(access.permissions & Permissions.Read) || !(access.permissions & Permissions.Write))
+      throw new Error('Read and write permissions on the recovery lakehouse are required.');
+  }
+  async verifyRestore(run: Run, target: Target, attempt: string, previous?: Run) {
+    await this.requireRecoveryAccess(target);
+    if (previous) await this.verifyCode(previous.book);
+    return this.lake.verifyRestore(run, target, this.context.itemId, attempt, previous);
+  }
+  async verifyRetry(run: Run) {
+    await this.writable(true);
+    return this.lake.verifyRetry(run, this.context.itemId);
+  }
+  async cleanupTest(run: Run, confirmedExercise?: string) {
+    if (!run.book.restore) throw new Error('Select a test restore.');
+    await this.requireRecoveryAccess(run.book.restore.target);
+    await this.verifyCode(run.book);
+    return this.lake.cleanupTest(run, this.context.itemId, confirmedExercise);
   }
 
   async workspaces(): Promise<Item[]> {
@@ -163,7 +300,8 @@ export class FabricGateway implements Gateway {
     const spec = await deployment(
       { ...emptyPlan(this.context), sources: book.sources, destination: book.destination },
       book.restore,
-      book.layout ?? 'indexed'
+      book.layout ?? 'indexed',
+      book
     );
     if (spec.signature !== book.signature || spec.workspaceId !== book.workspaceId)
       throw new Error('The notebook link does not match the plan.');
@@ -185,7 +323,7 @@ export class FabricGateway implements Gateway {
   }
 
   async deploy(book: Deployment, cells: Cell[]): Promise<Item> {
-    this.writable();
+    await this.writable(true, book.workspaceId);
     const ws = id(book.workspaceId);
     const links = await this.api.pages<RemoteItem>(`workspaces/${ws}/items?type=Notebook&recursive=true`);
     const matches = links.filter((n) => n.displayName === book.name);
@@ -217,7 +355,7 @@ export class FabricGateway implements Gateway {
   }
 
   async run(book: Deployment) {
-    this.writable();
+    await this.writable(true, book.workspaceId);
     await this.verifyCode(book);
     const response = await this.api.request(`${itemPath(book)}/jobs/RunNotebook/instances`, 'POST');
     if (response.status !== 202)
@@ -228,13 +366,13 @@ export class FabricGateway implements Gateway {
   private schedulePath(book: string) {
     return `workspaces/${this.context.workspace.id}/items/${id(book)}/jobs/RunNotebook/schedules`;
   }
-  listSchedules(book: string) {
-    return this.api.pages<NativeSchedule>(this.schedulePath(book));
+  listSchedules(book: string, signal?: AbortSignal) {
+    return this.api.pages<NativeSchedule>(this.schedulePath(book), signal);
   }
   async putSchedule(book: string, body: Omit<NativeSchedule, 'id'>, remote?: string) {
-    this.writable();
+    await this.writable(true);
     if (body.enabled) {
-      const link = (await this.load()).notebooks.find((n) => n.id === book && !n.restore);
+      const link = (await this.load()).notebooks.find((n) => n.id === book && !n.restore && !n.retry);
       if (!link) throw new Error('Choose a deployed backup notebook.');
       await this.verifyCode(link);
     }
@@ -246,11 +384,12 @@ export class FabricGateway implements Gateway {
     return remote ?? id((await response.json()).id);
   }
   async deleteSchedule(book: string, remote: string) {
-    this.writable();
+    await this.writable(true);
     await this.api.request(`${this.schedulePath(book)}/${id(remote)}`, 'DELETE');
   }
 
-  private async evidence(book: Deployment, job: Job): Promise<Run> {
+  private async evidence(book: Deployment, job: Job, signal?: AbortSignal): Promise<Run> {
+    signal?.throwIfAborted();
     const key = `${book.id}/${id(job.id)}`;
     if (job.itemId !== book.id) throw new Error('Unexpected notebook in job history.');
     const cached = this.completed.get(key);
@@ -261,6 +400,7 @@ export class FabricGateway implements Gateway {
       started: timestamp(job.startTimeUtc),
       ended: job.endTimeUtc ? timestamp(job.endTimeUtc) : undefined,
       fabricStatus: job.status,
+      invokeType: job.invokeType,
       status: 'unverified',
     };
     if (job.status === 'Completed') {
@@ -270,9 +410,10 @@ export class FabricGateway implements Gateway {
             ? job
             : await this.api
                 .get<Job>(
-                  `workspaces/${book.workspaceId}/notebooks/${book.id}/jobs/execute/instances/${job.id}?beta=true`
+                  `workspaces/${book.workspaceId}/notebooks/${book.id}/jobs/execute/instances/${job.id}?beta=true`,
+                  signal
                 )
-                .catch(() => this.api.get<Job>(`${itemPath(book)}/jobs/instances/${job.id}`));
+                .catch(() => this.api.get<Job>(`${itemPath(book)}/jobs/instances/${job.id}`, signal));
         if (detail.id === job.id && detail.itemId === book.id && detail.status === 'Completed') {
           const receipt = JSON.parse(detail.exitValue ?? detail.properties?.exitValue ?? 'null') as Receipt;
           const status = receiptStatus(receipt, book, this.context.itemId);
@@ -298,39 +439,88 @@ export class FabricGateway implements Gateway {
     return run;
   }
 
-  async inventory(plan: Plan, options?: { refreshEvidence?: boolean }): Promise<Inventory> {
+  async inventory(plan: Plan, options: InventoryOptions = {}): Promise<Inventory> {
     validatePlan(plan, this.context);
-    if (options?.refreshEvidence) this.completed.clear();
-    const result: Inventory = { runs: [], available: [], schedules: {}, problems: [] };
+    const { signal, refreshEvidence, includeSchedules = true } = options;
+    signal?.throwIfAborted();
+    await this.refreshPermissions();
+    if (refreshEvidence) this.completed.clear();
+    const notebookStates: NonNullable<Inventory['notebookStates']> = {},
+      lastSeen: Record<string, string> = {},
+      staleBooks: string[] = [];
+    const result: Inventory = {
+      runs: [],
+      available: [],
+      schedules: {},
+      problems: [],
+      notebookStates,
+      lastSeen,
+      staleBooks,
+    };
     const jobs: { book: Deployment; job: Job }[] = [];
     await pooled(plan.notebooks, async (book) => {
+      signal?.throwIfAborted();
       const path = itemPath(book);
       const [item, instances, schedules] = await Promise.allSettled([
-        this.api.get<RemoteItem>(path),
-        this.api.pages<Job>(path + '/jobs/instances'),
-        book.restore ? Promise.resolve([]) : this.listSchedules(book.id),
+        this.api.get<RemoteItem>(path, signal),
+        this.api.pages<Job>(path + '/jobs/instances', signal),
+        !includeSchedules
+          ? Promise.resolve(undefined)
+          : book.restore
+            ? Promise.resolve([])
+            : this.listSchedules(book.id, signal),
       ]);
-      if (item.status === 'fulfilled' && item.value.id === book.id && item.value.type === 'Notebook')
-        result.available.push({ id: book.id, name: item.value.displayName });
+      signal?.throwIfAborted();
+      const errors = [item, instances]
+        .filter((v): v is PromiseRejectedResult => v.status === 'rejected')
+        .map((v) => v.reason);
+      const denied = errors.some((e) => e instanceof RequestError && [401, 403].includes(e.status));
+      const missing =
+        item.status === 'rejected' && item.reason instanceof RequestError && item.reason.status === 404;
+      const accessible =
+        item.status === 'fulfilled' && item.value.id === book.id && item.value.type === 'Notebook';
+      notebookStates[book.id] = denied
+        ? 'denied'
+        : missing
+          ? 'missing'
+          : accessible
+            ? 'available'
+            : 'unavailable';
+      if (accessible && !denied) result.available.push({ id: book.id, name: item.value.displayName });
       else result.problems.push(`${book.name}: cannot read the notebook. Its link was kept.`);
       if (schedules.status === 'fulfilled') result.schedules[book.id] = schedules.value;
       else result.problems.push(`${book.name}: cannot read schedules. ${errorText(schedules.reason)}`);
-      if (instances.status === 'fulfilled') {
-        for (const job of instances.value) jobs.push({ book, job });
-      } else result.problems.push(`${book.name}: cannot read history. ${errorText(instances.reason)}`);
+      if (instances.status === 'rejected')
+        result.problems.push(`${book.name}: cannot read history. ${errorText(instances.reason)}`);
+      if (denied || missing) {
+        this.observed.delete(path);
+        delete result.schedules[book.id];
+        for (const key of this.completed.keys())
+          if (key.startsWith(book.id + '/')) this.completed.delete(key);
+        return;
+      }
+      if (accessible && instances.status === 'fulfilled')
+        this.observed.set(path, {
+          at: new Date().toISOString(),
+          name: item.value.displayName,
+          instances: instances.value,
+        });
+      const snapshot = this.observed.get(path);
+      if (!snapshot) return;
+      lastSeen[book.id] = snapshot.at;
+      if (!accessible || instances.status === 'rejected') staleBooks.push(book.id);
+      for (const job of snapshot.instances) if (job.itemId === book.id) jobs.push({ book, job });
     });
-    const distinct = new Map(jobs.map((j) => [`${j.book.id}/${j.job.id}`, j]));
-    const recent = Array.from(distinct.values()).sort((a, b) =>
-      b.job.startTimeUtc.localeCompare(a.job.startTimeUtc)
+    signal?.throwIfAborted();
+    const distinct = new Map(jobs.map((j) => [`${j.book.workspaceId}/${j.book.id}/${j.job.id}`, j]));
+    const recent = Array.from(distinct.values()).sort(
+      (a, b) =>
+        Date.parse(timestamp(b.job.startTimeUtc)) - Date.parse(timestamp(a.job.startTimeUtc)) ||
+        a.book.id.localeCompare(b.book.id) ||
+        a.job.id.localeCompare(b.job.id)
     );
-    if (recent.length > 100) result.problems.push('Only the 100 most recent jobs are displayed.');
-    const visible = recent.slice(0, 100);
-    const pending = plan.pending;
-    if (pending?.instanceId) {
-      const tracked = distinct.get(`${pending.notebookId}/${pending.instanceId}`);
-      if (tracked && !visible.includes(tracked)) visible[visible.length - 1] = tracked;
-    }
-    result.runs = await pooled(visible, ({ book, job }) => this.evidence(book, job));
+    result.runs = await pooled(recent, ({ book, job }) => this.evidence(book, job, signal));
+    signal?.throwIfAborted();
     return result;
   }
 }

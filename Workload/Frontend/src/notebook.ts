@@ -1,4 +1,6 @@
 import type { Cell, Deployment } from './types';
+import { journalCells } from './journalNotebook';
+import { exerciseId } from './recoveryEvidence';
 import {
   backupPaths,
   checkTarget,
@@ -6,10 +8,11 @@ import {
   manifestPath,
   recoveryPaths,
   uuid,
+  validateGeneration,
   validateSelection,
 } from './model';
 
-const helpers = String.raw`def _json(value):
+const io = String.raw`def _json(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 def _hash(text):
@@ -17,9 +20,9 @@ def _hash(text):
 
 def _fs(uri):
     path = jvm.org.apache.hadoop.fs.Path(uri)
-    return path.getFileSystem(conf), path
+    return path.getFileSystem(conf), path`;
 
-def _inventory(uri, *, restored_delta=False):
+const legacyInventory = String.raw`def _inventory(uri, *, restored_delta=False):
     fs, path = _fs(uri)
     prefix = path.toUri().getPath().rstrip("/")
     rows = []
@@ -41,9 +44,9 @@ def _inventory(uri, *, restored_delta=False):
         rows.append((absolute[len(prefix):], entry.getLen(), checksum))
     if not rows:
         raise ValueError("No files found")
-    return sorted(rows)
+    return sorted(rows)`;
 
-def _copy(src, dst):
+const copyAndCompare = String.raw`def _copy(src, dst):
     source_fs, source = _fs(src)
     target_fs, target = _fs(dst)
     if target_fs.exists(target):
@@ -142,6 +145,7 @@ notebookutils.notebook.exit(_json(receipt))`;
 /** Build the preview and deployed IPYNB from the same immutable selection. */
 export function notebook(book: Deployment, planId: string, workspaceId: string): Cell[] {
   validateSelection(book);
+  validateGeneration(book);
   if (!uuid.test(workspaceId) || !uuid.test(planId)) throw new Error('Invalid Fabric context.');
   const d = book.destination;
   const root =
@@ -154,8 +158,19 @@ export function notebook(book: Deployment, planId: string, workspaceId: string):
     if (!uuid.test(point) || !uuid.test(attempt) || !/^[a-f\d]{64}$/.test(digest))
       throw new Error('Invalid recovery point.');
     const dest = `abfss://${target.workspace.id}@onelake.dfs.fabric.microsoft.com/${target.lake.id}`;
-    const destinations = recoveryPaths(book.sources, target, attempt).map((path) => `${dest}/${path}`);
-    restore = { workspace: target.workspace.id, point, digest, attempt, destinations };
+    const destinations = recoveryPaths(book.sources, target, exerciseId(book.restore)).map(
+      (path) => `${dest}/${path}`
+    );
+    restore = {
+      workspace: target.workspace.id,
+      point,
+      digest,
+      attempt,
+      destinations,
+      ...(book.generator
+        ? { resume: book.restore.resume ?? null, confirmedAt: book.restore.confirmedAt }
+        : {}),
+    };
   }
   const named = book.layout === 'named';
   const paths = backupPaths(book);
@@ -165,17 +180,22 @@ export function notebook(book: Deployment, planId: string, workspaceId: string):
     root,
     signature: book.signature,
     restore,
+    ...(book.generator ? { retry: book.retry ?? null } : {}),
     sources: book.sources.map((s, i) => ({
       source: keyOf(s),
       kind: s.kind,
-      ...(named ? { backupPath: paths[i] } : {}),
+      ...(named || book.generator ? { backupPath: paths[i] } : {}),
     })),
   };
   const encoded = JSON.stringify(spec, null, 2).replaceAll('"""', '\\u0022\\u0022\\u0022');
   const code = `import json, uuid, hashlib\nfrom datetime import datetime, timezone\nfrom delta.tables import DeltaTable\nimport notebookutils\n\njvm = spark._jvm\nconf = spark._jsc.hadoopConfiguration()\nPLAN = json.loads(r"""${encoded}""")`;
+  if (book.generator) return journalCells(book, code, `${io}\n\n${copyAndCompare}`, recordPaths);
   return [
     { title: 'Imports & configuration', code },
-    { title: 'File inventory and integrity checks', code: helpers },
+    {
+      title: 'File inventory and integrity checks',
+      code: `${io}\n\n${legacyInventory}\n\n${copyAndCompare}`,
+    },
     {
       title: restore ? 'Recheck the recovery point' : 'Prepare a unique recovery point',
       code: prepare(named),

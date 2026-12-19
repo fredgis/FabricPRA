@@ -11,13 +11,18 @@ router.use(authenticateCallback);
 // POST /api/callbacks/execution-start
 router.post('/execution-start', async (req: Request, res: Response) => {
   try {
-    const { jobId, notebookId, scheduleId } = req.body;
+    const { jobId, notebookId, scheduleId, fabricJobInstanceId } = req.body;
 
     if (!jobId) {
       return res.status(400).json({ error: 'jobId is required' });
     }
 
-    const execution = await executionService.startExecution({ jobId, notebookId, scheduleId });
+    const execution = await executionService.startExecution({
+      jobId,
+      notebookId,
+      scheduleId,
+      fabricJobInstanceId,
+    });
     res.status(201).json(execution);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to start execution';

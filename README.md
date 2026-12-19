@@ -1,16 +1,18 @@
 ![FabricPRA: OneLake backup and recovery for Microsoft Fabric](docs/images/banner.png)
 
-[![Release v0.3](https://img.shields.io/badge/release-v0.3-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.3)
+[![Release v0.4](https://img.shields.io/badge/release-v0.4-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-354954)](LICENSE)
 [![Microsoft Fabric](https://img.shields.io/badge/Microsoft_Fabric-Extensibility_Toolkit-117865)](https://learn.microsoft.com/fabric/extensibility-toolkit/extensibility-toolkit-overview)
 
 **FabricPRA backs up OneLake files and Delta tables to Azure Data Lake Storage Gen2.** It runs PySpark notebooks in your Fabric workspace and checks the copy before offering a restore test. A completed Spark job alone does not count as a verified backup.
 
-**[Open the live demo](https://pra.asmdb.cloud/demo)** · [Download v0.3](https://github.com/fredgis/FabricPRA/releases/download/v0.3/FabricPRA-v0.3.zip) · [Installation](#installation) · [First backup](docs/QUICKSTART.md) · [Roadmap](https://github.com/fredgis/FabricPRA/issues/26)
+**[Open the live demo](https://pra.asmdb.cloud/demo)** · [Download v0.4](https://github.com/fredgis/FabricPRA/releases/download/v0.4/FabricPRA-v0.4.zip) · [Installation](#installation) · [First backup](docs/QUICKSTART.md) · [Roadmap](https://github.com/fredgis/FabricPRA/issues/26)
 
-The demo uses sample data in your browser. It never accesses your tenant. Reload to reset it.
+The demo uses sample data in your browser. It never accesses your tenant. Open **Executions** to explore the charts. Reload to reset the demo.
 
-![Configuration: OneLake tree, five selected sources, ADLS Gen2 destination and generated PySpark cells](docs/images/configuration.png)
+![Executions: the last verified point is 120 minutes old against a 60-minute target. Its restore test took 23 of the allowed 30 minutes.](docs/images/executions.png)
+
+**Which copy can I restore?** At 10:00 UTC, the 09:00 backup has verified only 47 of 48 files. The 08:00 copy is still the latest usable point. Its age exceeds the recovery point objective (RPO) by an hour. Its restore test finished seven minutes inside the recovery time objective (RTO). **Refresh RPO/RTO** checks the latest evidence without starting a job.
 
 ## Installation
 
@@ -19,17 +21,17 @@ The demo uses sample data in your browser. It never accesses your tenant. Reload
 Use Node.js 22.12 or later. You don't need an Azure account for the demo.
 
 ```powershell
-git clone --branch v0.3 --depth 1 https://github.com/fredgis/FabricPRA.git
+git clone --branch v0.4 --depth 1 https://github.com/fredgis/FabricPRA.git
 Set-Location FabricPRA\Workload\Frontend
 npm ci
 npm run dev
 ```
 
-Open [localhost:60006/demo](http://127.0.0.1:60006/demo). Use `?empty` for a blank plan or `?readonly` for the viewer experience.
+Open [localhost:60006/demo](http://127.0.0.1:60006/demo). Use `?empty` for a blank plan, `?readonly` for the viewer experience or `?interrupted` for a restore that needs to resume.
 
 ### Install in your Fabric tenant
 
-Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.3). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Spark-enabled Fabric workspace and a private ADLS Gen2 container. [Prepare storage and permissions](docs/DEPLOYMENT.md#before-you-start) first.
+Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.4). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Spark-enabled Fabric workspace and a private ADLS Gen2 container. [Prepare storage and permissions](docs/DEPLOYMENT.md#before-you-start) first.
 
 1. Publish the **contents of `site`** to a dedicated host such as `pra.example.org`. Use one DNS label under your verified domain. Test `/demo` and `/close` over HTTPS.
 2. From the extracted folder, sign in to the target tenant and build your package. Replace the example hostname.
@@ -42,19 +44,21 @@ $appId = .\build\scripts\Register.ps1 -TenantId $tenant -Hostname $hostname
 .\build\scripts\Package.ps1 -AppId $appId -Hostname $hostname
 ```
 
-3. A Fabric admin opens **OneLake catalog > Govern > Configurations > Workloads > Publish**, uploads `build\out\Org.PRAZoneManager.1.2.0.nupkg`, selects the version and chooses **Add**. Confirm **Active in tenant**, then create a **PRA recovery plan** in your workspace.
+3. A Fabric admin opens **OneLake catalog > Govern > Configurations > Workloads > Publish**, uploads `build\out\Org.PRAZoneManager.1.3.0.nupkg`, selects the version and chooses **Add**. Confirm **Active in tenant**, then create a **PRA recovery plan** in your workspace.
 
-The GitHub release is **v0.3**, the Fabric package **1.2.0**. No App Service, Cosmos DB or client secret is required. [Installation and upgrades](docs/DEPLOYMENT.md)
+The public ZIP contains the website and packaging tools. Keep your generated Fabric package private. The editor needs no App Service, Cosmos DB or client secret. [Installation and upgrades](docs/DEPLOYMENT.md)
 
-## Upgrading from v0.2
+## Already using v0.2 or v0.3?
 
-Keep your plan and existing schedules. Change the selection or destination, then choose **Deploy** to add a second notebook without starting a job. New notebooks keep source names such as `Files/retail/orders.csv` and `Tables/dbo/stores` inside each recovery point. Old points remain readable in place. To use the new layout for a previously deployed notebook, select **Notebooks > Prepare new version** and [follow the upgrade steps](docs/QUICKSTART.md#keep-existing-backups).
+Keep the same workload, hostname, plan and storage. Update the website, then reopen the plan. [Review the new delegated shortcut permission](docs/DEPLOYMENT.md#upgrade-from-v02-or-v03) before a restore. Updating the editor does not redeploy notebooks or reassign schedules.
 
-## Which copy can I restore?
+For per-object journals and selective retries, choose **Notebooks > Prepare new version**. Check the preview, **Deploy**, then **Execute** once. [Move a schedule only after verifying the new copy](docs/QUICKSTART.md#keep-existing-backups). Older points stay readable in place.
 
-In this example, the 09:00 backup verified 47 of 48 files. FabricPRA keeps the 08:00 copy as the last verified point. Select **Review copy** to see which source failed, or **Test restore** to check a separate lakehouse before you write anything.
+## From OneLake to a recovery test
 
-![Executions: the verified 08:00 recovery point remains available after a partial 09:00 copy](docs/images/executions.png)
+![Configuration: selected OneLake files and tables flow into PySpark and ADLS Gen2 alongside the notebook preview](docs/images/configuration.png)
+
+**Configuration** keeps the OneLake tree, destination and generated notebook side by side. New copies preserve names such as `Files/retail/orders.csv` and `Tables/dbo/stores`. Export a selection to reuse it in a different workspace without copying live notebook or schedule IDs.
 
 | Inspect a partial copy | Simulate an isolated restore |
 | --- | --- |
@@ -62,7 +66,10 @@ In this example, the 09:00 backup verified 47 of 48 files. FabricPRA keeps the 0
 | **Schedules** | **Notebooks** |
 | [![UTC calendar with active triggers and a draft](docs/images/schedules.png)](docs/images/schedules.png) | [![Linked notebook, trigger and run history](docs/images/notebooks.png)](docs/images/notebooks.png) |
 
-These screenshots come from the running v0.3 demo. Choose [**Recovery objectives > Refresh RPO/RTO**](docs/images/objectives.png) to read the latest job evidence without closing the drawer. **Execute** requests one run. A schedule without a notebook is a draft and cannot start a job.
+| **Set targets and export evidence** | **Keep the previous windows in view** |
+| [![Objectives, exercise freshness and reporting](docs/images/objectives.png)](docs/images/objectives.png) | [![Restore simulation layered over the copy detail and objectives](docs/images/overlays.png)](docs/images/overlays.png) |
+
+These are screenshots of the running v0.4 demo. From **Recovery objectives > View copy > Test restore**, press **Esc** to go back one step. Unsaved targets, table filters and scroll position stay in place.
 
 ## Scope
 

@@ -37,7 +37,7 @@ function Get-Api([string]$Resource, [string[]]$Scopes) {
     @{ resourceAppId = $Resource; resourceAccess = @($access) }
 }
 
-$existing = @(az ad app list --display-name $appName --query '[].{id:id,appId:appId,identifierUris:identifierUris,spa:spa,api:api}' --only-show-errors -o json | ConvertFrom-Json | ForEach-Object { $_ })
+$existing = @(az ad app list --display-name $appName --query '[].{id:id,appId:appId,identifierUris:identifierUris,spa:spa,api:api,requiredResourceAccess:requiredResourceAccess}' --only-show-errors -o json | ConvertFrom-Json | ForEach-Object { $_ })
 if ($LASTEXITCODE -or $existing.Count -gt 1) { throw 'Cannot identify a unique registration.' }
 $redirects = @("https://$Hostname/close", "https://app.fabric.microsoft.com/workloadSignIn/$TenantId/$name", "https://app.powerbi.com/workloadSignIn/$TenantId/$name")
 $powerBi = '00000009-0000-0000-c000-000000000000'
@@ -47,6 +47,13 @@ if ($existing.Count) {
     $scope = @($app.api.oauth2PermissionScopes | Where-Object value -eq 'FabricWorkloadControl')
     if ($scope.Count -ne 1) { throw 'Review the existing workload scope before continuing.' }
     $scopeId = $scope[0].id
+    $readShortcuts = Get-Api $powerBi @('OneLake.Read.All')
+    $resource = @($app.requiredResourceAccess | Where-Object resourceAppId -eq $powerBi)
+    if ($resource.Count -ne 1) { throw 'Review the existing Fabric permissions before upgrading.' }
+    if ($readShortcuts.resourceAccess[0].id -notin $resource[0].resourceAccess.id) {
+        $resource[0].resourceAccess += $readShortcuts.resourceAccess[0]
+        Send-Graph PATCH "applications/$($app.id)" @{requiredResourceAccess=$app.requiredResourceAccess} | Out-Null
+    }
 } else {
     $scopeId = [guid]::NewGuid().ToString()
     $app = Send-Graph POST applications @{
@@ -55,7 +62,7 @@ if ($existing.Count) {
         spa = @{ redirectUris = $redirects }
         identifierUris = @($uri)
         requiredResourceAccess = @(
-            Get-Api $powerBi @('Fabric.Extend','Workspace.Read.All','Item.ReadWrite.All','Item.Execute.All')
+            Get-Api $powerBi @('Fabric.Extend','Workspace.Read.All','Item.ReadWrite.All','Item.Execute.All','OneLake.Read.All')
             Get-Api 'e406a681-f3d4-42a8-90b6-c2b029497af1' @('user_impersonation')
         )
         api = @{ requestedAccessTokenVersion = 2; oauth2PermissionScopes = @(@{

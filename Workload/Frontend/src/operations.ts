@@ -1,18 +1,47 @@
-import { checkTarget, deployment, errorText, normalize, receiptStatus, validatePlan } from './model';
+import {
+  canonicalHash,
+  checkTarget,
+  deployment,
+  errorText,
+  normalize,
+  receiptHash,
+  receiptStatus,
+  reconcilePending,
+  validatePlan,
+} from './model';
 import { notebook } from './notebook';
+import {
+  cleanupEligible,
+  exerciseId,
+  expiredEvidence,
+  resumeEligible,
+  retryEligible,
+} from './recoveryEvidence';
 import type { Deployment, Gateway, Plan, Run, Target } from './types';
+
+export interface CleanupReview {
+  readonly job: string;
+  readonly exercise: string;
+  readonly hash: string;
+  readonly revision: string;
+}
 
 export class PlanCommands {
   private active = false;
+  private reviewed?: CleanupReview;
   constructor(private gateway: Gateway) {}
 
   private async exclusive<T>(plan: Plan, intent: 'deploy' | 'run', fn: () => Promise<T>) {
     if (this.active || (intent === 'run' && plan.pending))
       throw new Error('Review the pending execution before starting another one.');
     if (!this.gateway.context.canWrite) throw new Error('Read-only plan.');
+    if (this.gateway.context.canExecute === false) throw new Error('No permission to run notebooks.');
     validatePlan(plan, this.gateway.context);
     this.active = true;
     try {
+      const permissions = await this.gateway.refreshPermissions?.();
+      if (permissions && (!permissions.canWrite || permissions.canExecute === false))
+        throw new Error('Permission changed. Reload before continuing.');
       if ((await this.gateway.load()).revision !== plan.revision)
         throw new Error('Plan changed. Reload before continuing.');
       return await fn();
@@ -67,7 +96,7 @@ export class PlanCommands {
   execute(plan: Plan, save: (p: Plan) => void, linked?: Deployment) {
     return this.exclusive(plan, 'run', async () => {
       if (linked) {
-        const book = plan.notebooks.find((n) => n.id === linked.id && !n.restore);
+        const book = plan.notebooks.find((n) => n.id === linked.id && !n.restore && !n.retry);
         if (!book) throw new Error('Only linked backup notebooks can run directly.');
         return this.submit(plan, book, save);
       }
@@ -80,34 +109,207 @@ export class PlanCommands {
     });
   }
 
-  async simulate(plan: Plan, run: Run, target: Target, attempt: string = crypto.randomUUID()) {
+  private async current(plan: Plan, requested: Run) {
+    const persisted = await this.gateway.load();
+    if (
+      persisted.revision !== plan.revision ||
+      (await canonicalHash(persisted.notebooks)) !== (await canonicalHash(plan.notebooks))
+    )
+      throw new Error('The linked notebooks changed. Reload first.');
+    const history = await this.gateway.inventory(persisted, {
+      refreshEvidence: true,
+      includeSchedules: false,
+    });
+    if (reconcilePending(persisted, history.runs).pending)
+      throw new Error('Review the pending request before continuing.');
+    const run = history.runs.find((r) => r.id === requested.id && r.book.id === requested.book.id);
+    const link = plan.notebooks.find((b) => b.id === requested.book.id);
+    if (
+      !link ||
+      !run ||
+      history.staleBooks?.includes(link.id) ||
+      run.status !== requested.status ||
+      run.receipt?.hash !== requested.receipt?.hash ||
+      (run.receipt && (await canonicalHash(run.receipt)) !== (await canonicalHash(requested.receipt))) ||
+      (await canonicalHash(link)) !== (await canonicalHash(requested.book)) ||
+      (await canonicalHash(link)) !== (await canonicalHash(run.book))
+    )
+      throw new Error('Execution evidence changed or is unavailable. Refresh before continuing.');
+    if (link.restore) {
+      const exercise = exerciseId(link.restore);
+      const attempts = plan.notebooks.filter((b) => b.restore && exerciseId(b.restore) === exercise);
+      const incomplete = attempts.some(
+        (b) =>
+          history.staleBooks?.includes(b.id) ||
+          (history.notebookStates && history.notebookStates[b.id] !== 'available')
+      );
+      if (
+        incomplete ||
+        attempts[0]?.id !== link.id ||
+        history.runs.some(
+          (r) =>
+            r.book.restore &&
+            exerciseId(r.book.restore) === exercise &&
+            (['running', 'queued'].includes(r.status) ||
+              (r.id !== run.id && Date.parse(r.started) >= Date.parse(run.started)))
+        )
+      )
+        throw new Error('Review the latest attempt for this exercise.');
+    }
+    if (run.receipt) {
+      const { hash, ...body } = run.receipt;
+      if (receiptStatus(run.receipt, link, plan.itemId) !== run.status || (await receiptHash(body)) !== hash)
+        throw new Error('Invalid execution receipt.');
+    }
+    return run;
+  }
+
+  private async retrySpec(plan: Plan, requested: Run) {
+    const run = await this.current(plan, requested);
+    const { receipt, book } = run;
+    if (
+      !receipt ||
+      !retryEligible(run) ||
+      !this.gateway.verifyRetry ||
+      expiredEvidence(run, this.gateway.sampleTime ?? Date.now())
+    )
+      throw new Error('Versions are unavailable. Start a full backup.');
+    try {
+      await this.gateway.verifyRetry(run);
+    } catch (e) {
+      throw new Error(`${errorText(e)} Start a full backup if the recorded versions are unavailable.`);
+    }
+    return deployment({ ...plan, sources: book.sources, destination: book.destination }, undefined, 'named', {
+      generator: '0.4.0',
+      retry: { point: receipt.point, digest: receipt.hash, signature: book.signature },
+    });
+  }
+
+  reviewRetry(plan: Plan, run: Run) {
+    return this.exclusive(plan, 'run', () => this.retrySpec(plan, run));
+  }
+
+  retry(plan: Plan, run: Run, preview: Deployment, save: (p: Plan) => void) {
+    return this.exclusive(plan, 'run', async () => {
+      const spec = await this.retrySpec(plan, run);
+      if (!preview.retry || preview.signature !== spec.signature)
+        throw new Error('The retry scope changed. Review it again.');
+      const linked = await this.link(plan, spec);
+      save(linked.plan);
+      return this.submit(linked.plan, linked.book, save);
+    });
+  }
+
+  async simulate(plan: Plan, run: Run, target: Target, attempt: string = crypto.randomUUID(), prior?: Run) {
     checkTarget(plan, target);
     const proof = run.receipt;
+    const link = plan.notebooks.find((b) => b.id === run.book.id);
     if (
       !proof ||
       run.status !== 'verified' ||
       run.book.restore ||
-      !plan.notebooks.some((b) => b.id === run.book.id && b.signature === run.book.signature) ||
+      !link ||
+      (await canonicalHash(link)) !== (await canonicalHash(run.book)) ||
+      expiredEvidence(run, this.gateway.sampleTime ?? Date.now()) ||
       receiptStatus(proof, run.book, plan.itemId) !== 'verified'
     )
       throw new Error('Choose a verified backup.');
-    await this.gateway.verifyRestore(run, target, attempt);
+    const { hash, ...body } = proof;
+    if ((await receiptHash(body)) !== hash) throw new Error('Invalid recovery point receipt.');
+    const previous = prior && (await this.current(plan, prior));
+    const original = previous?.book.restore;
+    if (
+      previous &&
+      (!original ||
+        !resumeEligible(previous) ||
+        original.point !== proof.point ||
+        original.digest !== proof.hash ||
+        (await canonicalHash(original.target)) !== (await canonicalHash(target)))
+    )
+      throw new Error('A resumed exercise must use the original point and target.');
+    const checkpoints = await this.gateway.verifyRestore(run, target, attempt, previous);
+    if (previous && !checkpoints) throw new Error('Cannot verify the original test journal.');
     return deployment(
       { ...plan, sources: run.book.sources, destination: run.book.destination },
-      { target, point: proof.point, digest: proof.hash, attempt },
-      run.book.layout ?? 'indexed'
+      {
+        target,
+        point: proof.point,
+        digest: proof.hash,
+        attempt,
+        ...(original && checkpoints
+          ? {
+              confirmedAt: original.confirmedAt,
+              resume: { exercise: exerciseId(original), checkpoints },
+            }
+          : {}),
+      },
+      run.book.layout ?? 'indexed',
+      { generator: '0.4.0' }
     );
   }
 
-  restore(plan: Plan, run: Run, preview: Deployment, save: (p: Plan) => void) {
+  restore(plan: Plan, run: Run, preview: Deployment, save: (p: Plan) => void, previous?: Run) {
+    const confirmedAt = new Date(this.gateway.sampleTime ?? Date.now()).toISOString();
     return this.exclusive(plan, 'run', async () => {
       if (!preview.restore) throw new Error('Simulate the restore first.');
-      const spec = await this.simulate(plan, run, preview.restore.target, preview.restore.attempt);
-      if (spec.signature !== preview.signature || plan.notebooks.some((b) => b.signature === spec.signature))
+      const { target, attempt } = preview.restore;
+      const checked = await this.simulate(plan, run, target, attempt, previous);
+      if (
+        !checked.restore ||
+        checked.signature !== preview.signature ||
+        plan.notebooks.some((b) => b.restore?.attempt === attempt)
+      )
         throw new Error('This simulation is stale. Start a new one.');
+      const spec = await deployment(
+        { ...plan, sources: checked.sources, destination: checked.destination },
+        { ...checked.restore, confirmedAt: checked.restore.confirmedAt ?? confirmedAt },
+        checked.layout ?? 'indexed',
+        checked
+      );
       const linked = await this.link(plan, spec);
       save(linked.plan);
       return this.submit(linked.plan, linked.book, save);
+    });
+  }
+
+  reviewCleanup(plan: Plan, selected: Run) {
+    return this.exclusive(plan, 'run', async () => {
+      this.reviewed = undefined;
+      const run = await this.current(plan, selected);
+      if (!this.gateway.cleanupTest || !run.book.restore || !run.receipt || !cleanupEligible(run))
+        throw new Error('Only journaled test output can be removed.');
+      await this.gateway.cleanupTest(run);
+      this.reviewed = Object.freeze({
+        job: run.id,
+        exercise: exerciseId(run.book.restore),
+        hash: run.receipt.hash,
+        revision: plan.revision,
+      });
+      return this.reviewed;
+    });
+  }
+
+  cleanup(plan: Plan, selected: Run, review: CleanupReview, confirmedExercise: string) {
+    return this.exclusive(plan, 'run', async () => {
+      if (
+        !review ||
+        this.reviewed !== review ||
+        review.revision !== plan.revision ||
+        review.exercise !== confirmedExercise ||
+        review.job !== selected.id ||
+        !this.gateway.cleanupTest
+      )
+        throw new Error('Review the test results and confirm the exact exercise ID.');
+      this.reviewed = undefined;
+      const run = await this.current(plan, selected);
+      if (
+        !run.book.restore ||
+        exerciseId(run.book.restore) !== confirmedExercise ||
+        run.receipt?.hash !== review.hash ||
+        !cleanupEligible(run)
+      )
+        throw new Error('The exercise changed.');
+      await this.gateway.cleanupTest(run, confirmedExercise);
     });
   }
 }
