@@ -12,6 +12,14 @@ Enter an ADLS Gen2 account **name**, a container and an optional relative folder
 
 Select **Save** to persist your plan. Inspect the generated cells or download the IPYNB. **Deploy** creates or links the matching notebook and offers scheduling options. Choose **Skip** for your first run. Neither saving nor deployment starts a transfer.
 
+## Keep existing backups
+
+To deploy a second notebook, change the selected sources or the destination, then click **Deploy**. The first notebook, its schedule and earlier recovery points remain available. Repeating the same configuration reuses the matching notebook. A pending job blocks another execution, not another deployment.
+
+New backups use `<folder>/fabricpra/<plan-id>/<point-id>/Files/` and `Tables/`. For example, the file `Files/check/message.txt` retains its full path, and the Delta table `Tables/dbo/stores` retains its schema, table name and `_delta_log` directory.
+
+An older notebook keeps writing `data/0`, `data/1`, etc. In **Notebooks**, select it and choose **Prepare new version**. This copies its sources and destination into an editable draft. Review the configuration and choose **Deploy**. Run and verify a backup before explicitly moving the existing trigger using **Assign existing**. Skip scheduling if you want to keep the old trigger untouched. Do not move or rename existing backup objects.
+
 ## Run once
 
 Select **Execute** and confirm. Under **Executions**, find the job by its instance ID. An accepted request is not proof of completion. If a response is interrupted, check the notebook's job history in Fabric before clearing the pending request. Clearing the request does not cancel a job.
@@ -32,6 +40,10 @@ Choose **Test restore** on a verified backup. Select a different workspace and a
 ![A read-only restore simulation](images/restore.png)
 
 **Run restore test** uses Spark in the target workspace. Check its receipt and inspect the new objects. Keep the evidence you need before removing test data. **Recovery objectives** compares the age of the last verified point and the duration of its last verified exercise with your configured targets. Export a text or JSON report.
+
+Select **Refresh RPO/RTO** inside the drawer to reload notebook jobs and receipts and recalculate both measurements in UTC. It keeps unsaved targets and table filters. A backup without a matching verified exercise has no measured RTO. Refreshing does not start a test.
+
+![Recovery objectives with manual refresh and UTC measurement time](images/objectives.png)
 
 ## Schedule the next backup
 

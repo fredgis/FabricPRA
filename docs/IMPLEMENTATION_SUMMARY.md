@@ -1,4 +1,4 @@
-# How FabricPRA v0.2 works
+# How FabricPRA v0.3 works
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,7 @@ flowchart LR
     R -->|New objects only| T[Isolated lakehouse]
 ```
 
-The `FERemote` workload hosts a static React application. Fabric owns authentication, item storage and scheduling. Only the notebook moves backup data. The browser can read directory metadata, manifests and execution receipts. The [v0.1 API and its diagrams](https://github.com/fredgis/FabricPRA/tree/v0.1) describe a different deployment. The development API in `Workload/Backend` is not part of the v0.2 runtime.
+The `FERemote` workload hosts a static React application. Fabric owns authentication, item storage and scheduling. Only the notebook moves backup data. The browser can read directory metadata, manifests and execution receipts. The [v0.1 API and its diagrams](https://github.com/fredgis/FabricPRA/tree/v0.1) describe a different deployment. The development API in `Workload/Backend` is not part of the runtime.
 
 ## Plan and job identity
 
@@ -21,11 +21,13 @@ The `FERemote` workload hosts a static React application. Fabric owns authentica
 
 The item, workspace, normalized selection and generator version determine the notebook name. The client never picks a notebook by prefix. It checks existing code before manual submission or enabling a trigger. Changing a plan does not retarget previous deployments or their schedules. Review old rules when you change a selection.
 
-Creating a notebook may return an operation ID. Running it returns a separate job instance. FabricPRA saves a pending request before submitting a job and never automatically repeats an ambiguous write. Refresh uses exact notebook and job IDs, not timestamp proximity. Up to 100 recent jobs across the plan are displayed. A lost response can require operator reconciliation.
+Creating a notebook may return an operation ID. Running it returns a separate job instance. FabricPRA saves a pending request before submitting a job and never automatically repeats an ambiguous write. The request locks execution, not deployment. Reopening or refreshing the editor matches the exact notebook and job IDs. A confirmed terminal job releases the lock even when its backup is unverified. A read does not rewrite the plan; the next save persists the reconciled state. The history includes up to 100 jobs and retains the tracked instance if present. A lost response can require operator reconciliation.
 
 ## Evidence
 
-Each run writes to `<folder>/fabricpra/<plan-id>/<point-id>/` in the selected container. `data/<index>` holds a file, directory tree or new Delta table. `manifest.json` records the ordered source keys, counts, verified bytes, digests, Delta versions and outcome. The notebook reads the manifest back and returns its SHA-256 hash with the receipt. A hash is a consistency check, not a signature from an independent authority.
+Each run writes to `<folder>/fabricpra/<plan-id>/<point-id>/` in the selected container. For new deployments the notebook preserves the original `Files/` and `Tables/` paths. If a selection spans lakehouses, the next directory is the lakehouse name, or its stable ID if names are ambiguous or unsuitable. `manifest.json` records each `backupPath` alongside the ordered source keys, counts, verified bytes, digests, Delta versions and outcome. The notebook reads the manifest back and returns its SHA-256 hash with the receipt. A hash is a consistency check, not a signature from an independent authority.
+
+Deployments without a `layout` field retain the original generator and `data/<index>` paths. The verifier, simulation and restore notebook derive the expected paths from the deployment, rather than trusting an arbitrary manifest path. Neither old notebooks nor old recovery points are rewritten.
 
 For files the notebook compares relative names, lengths and SHA-256 digests, then rechecks the source. For Delta it pins a version, materializes a new snapshot, compares schema and rows in both directions, and inventories the output. A failed check cannot yield a verified point. Delta history, table properties, shortcuts and access controls are not replicated.
 

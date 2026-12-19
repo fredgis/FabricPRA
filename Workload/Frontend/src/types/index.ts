@@ -39,9 +39,12 @@ export interface Target {
   schema: string;
 }
 
+export type BackupLayout = 'indexed' | 'named';
+
 export interface Deployment extends Item, Selection {
   workspaceId: string;
   signature: string;
+  layout?: BackupLayout;
   restore?: { target: Target; point: string; digest: string; attempt: string };
 }
 
@@ -73,6 +76,7 @@ export interface Plan extends Selection {
 
 export interface Check {
   source: string;
+  backupPath?: string;
   files: number;
   verified: number;
   bytes: number;
@@ -100,6 +104,7 @@ export interface Run {
   started: string;
   ended?: string;
   status: Status;
+  fabricStatus?: string;
   receipt?: Receipt;
   message?: string;
 }
@@ -138,7 +143,7 @@ export interface Gateway {
   save(plan: Plan): Promise<Plan>;
   children(parent?: Node): Promise<Node[]>;
   check(selection: Selection): Promise<void>;
-  inventory(plan: Plan): Promise<Inventory>;
+  inventory(plan: Plan, options?: { refreshEvidence?: boolean }): Promise<Inventory>;
   deploy(deployment: Deployment, cells: Cell[]): Promise<Item>;
   verifyCode?(book: Deployment): Promise<void>;
   run(book: Deployment): Promise<{ instanceId?: string; retryAfter: number }>;

@@ -35,7 +35,7 @@ jobs:
         with:
           name: FabricPRA-installation-kit
           path: |
-            build/out/FabricPRA-v0.2.zip
-            build/out/FabricPRA-v0.2.zip.sha256
+            build/out/FabricPRA-v*.zip
+            build/out/FabricPRA-v*.zip.sha256
           if-no-files-found: error
           retention-days: 14

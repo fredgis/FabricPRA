@@ -91,6 +91,12 @@ function DestinationForm() {
           abfss://{dest.container}@{dest.account}.dfs.core.windows.net/{dest.prefix}
         </div>
       ) : null}
+      <small>
+        {t(
+          'New backups keep the original names under Files/ and Tables/.',
+          'Les nouvelles sauvegardes conservent les noms d’origine sous Files/ et Tables/.'
+        )}
+      </small>
     </section>
   );
 }
@@ -235,7 +241,7 @@ export default function Configuration() {
     };
   }, [key, plan, revision]);
   const { sources } = plan;
-  const blocked = busy || !writable || !preview || !!plan.pending;
+  const blocked = busy || !writable || !preview;
   const problem = !sources.length
     ? t(
         'Select at least one source to generate a notebook.',
@@ -333,9 +339,17 @@ export default function Configuration() {
             aria-live="polite"
           >
             {problem ||
-              (linked
-                ? t('Linked notebook. Deploy does not run it.', 'Notebook lié. Déployer ne le lance pas.')
-                : t('Deploy only creates the notebook.', 'Déployer crée uniquement le notebook.'))}
+              (plan.pending
+                ? t(
+                    'You can deploy. Review the previous run before executing again.',
+                    'Déploiement possible. Vérifiez la demande précédente avant de relancer.'
+                  )
+                : linked
+                  ? t(
+                      'Already linked. Change the selection or destination for a new notebook.',
+                      'Notebook déjà lié. Modifiez la sélection ou la destination pour en créer un autre.'
+                    )
+                  : t('Deploy only creates the notebook.', 'Déployer crée uniquement le notebook.'))}
           </p>
           <div className="actions">
             <Button
@@ -364,7 +378,11 @@ export default function Configuration() {
               </span>
               {t('Deploy', 'Déployer')}
             </FabricButton>
-            <Button icon={<PlayRegular />} disabled={blocked} onClick={() => show({ kind: 'execute' })}>
+            <Button
+              icon={<PlayRegular />}
+              disabled={blocked || !!plan.pending}
+              onClick={() => show({ kind: 'execute' })}
+            >
               {t('Execute', 'Exécuter')}
             </Button>
           </div>

@@ -29,10 +29,10 @@ For **Azure portal > Storage browser**, select **Microsoft Entra user account**.
 
 ## 1. Host the frontend
 
-Download `FabricPRA-v0.2.zip` and its `.sha256` file from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.2). Verify the archive before extracting it:
+Download `FabricPRA-v0.3.zip` and its `.sha256` file from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.3). Verify the archive before extracting it:
 
 ```powershell
-$zip = 'FabricPRA-v0.2.zip'
+$zip = 'FabricPRA-v0.3.zip'
 $expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive $zip -DestinationPath FabricPRA
@@ -82,10 +82,14 @@ For `pra.example.org`, the application ID URI is `https://example.org/fe/be/Org.
 ## 3. Activate in Fabric
 
 1. Sign in as Fabric admin. Open **OneLake catalog > Govern > Configurations > Workloads > Publish**.
-2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.1.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
+2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.2.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
 3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload. In the workspace, choose **New item > PRA recovery plan** and follow the [first backup guide](QUICKSTART.md).
 
-Fabric requires a new package version for each upload. If `1.1.0` is already registered, rerun `Package.ps1` with a higher version, for example `-Version 1.1.1`. The release version, package version and manifest schema version are independent.
+Fabric requires a new package version for each upload. If `1.2.0` is already registered, rerun `Package.ps1` with a higher version, for example `-Version 1.2.1`. The release version, package version and manifest schema version are independent.
+
+### Upgrade from v0.2
+
+Keep the same hostname, app registration, workload, item type and storage account. Deploy the new static site to the existing origin, then reopen the item. The editor works with the existing `1.1.0` registration. To update catalog metadata, upload `1.2.0` as a new version of the same workload. Do not remove the workload or recreate items. Existing plans retain schema 2, notebook IDs, schedules and prior receipts. Previously deployed notebook code does not change. [Switch a notebook to named backup paths](QUICKSTART.md#keep-existing-backups) only when ready.
 
 ## Troubleshooting
 

@@ -4,7 +4,8 @@ import { FabricClient, jobId } from '../../src/clients/FabricClient';
 import { FabricGateway, resolveItem } from '../../src/clients/FabricGateway';
 import { OneLakeClient } from '../../src/clients/OneLakeClient';
 import { DemoGateway } from '../../src/clients/DemoGateway';
-import { emptyPlan, metrics } from '../../src/model';
+import { deployment, digest, emptyPlan, metrics, receiptStatus, reconcilePending } from '../../src/model';
+import type { Receipt } from '../../src/types';
 import { base64, ipynb, notebook } from '../../src/notebook';
 
 vi.mock('@ms-fabric/workload-client', () => ({
@@ -137,6 +138,75 @@ it('preserves other item parts, round-trips UTF-8 and refuses stale or read-only
   await expect(readOnly.gateway.save(emptyPlan(readOnly.gateway.context))).rejects.toThrow('read-only');
   expect(readOnly.update).not.toHaveBeenCalled();
 });
+
+it('refreshes evidence for an existing job without saving the plan or equating terminal with verified', async () => {
+  const demo = await DemoGateway.create();
+  const plan = await demo.load();
+  const run = metrics((await demo.inventory(plan)).runs).latest;
+  const { gateway, fetch, update } = await host(true, plan.workspaceId, plan.itemId);
+  plan.notebooks = [run.book];
+  plan.rules = [];
+  plan.pending = { notebookId: run.book.id, requested: run.started, instanceId: run.id };
+  const job = {
+    id: run.id,
+    itemId: run.book.id,
+    status: 'Completed',
+    startTimeUtc: run.started,
+    endTimeUtc: run.ended,
+  };
+  for (const returned of [run.receipt, null]) {
+    fetch
+      .mockResolvedValueOnce(response({ id: run.book.id, type: 'Notebook', displayName: run.book.name }))
+      .mockResolvedValueOnce(response({ value: [job] }))
+      .mockResolvedValueOnce(response({ value: [] }))
+      .mockResolvedValueOnce(response({ ...job, exitValue: JSON.stringify(returned) }));
+  }
+  expect((await gateway.inventory(plan)).runs[0].status).toBe('verified');
+  const fresh = await gateway.inventory(plan, { refreshEvidence: true });
+  expect(fresh.runs[0].status).toBe('unverified');
+  expect(reconcilePending(plan, fresh.runs).pending).toBeUndefined();
+  expect(update).not.toHaveBeenCalled();
+});
+
+it.each(['named', 'indexed'] as const)(
+  'uses the %s layout for restore preflight, never a path supplied by an untrusted receipt',
+  async (layout) => {
+    const demo = await DemoGateway.create();
+    const plan = await demo.load();
+    const run = metrics((await demo.inventory(plan)).runs).latest;
+    const target = plan.notebooks.find((b) => b.restore)!.restore!.target;
+    run.book = { ...(await deployment(plan, undefined, layout)), id: run.book.id };
+    const receipt = run.receipt!;
+    receipt.signature = run.book.signature;
+    if (layout === 'indexed') for (const check of receipt.checks) delete check.backupPath;
+    const manifest = JSON.stringify({ ...receipt, hash: undefined });
+    receipt.hash = await digest(manifest);
+    const reads: string[] = [];
+    const fetch = vi.fn(async (url: URL, init: RequestInit) => {
+      if (url.hostname === 'api.fabric.microsoft.com')
+        return response({ id: target.lake.id, properties: { defaultSchema: target.schema } });
+      if (url.pathname.endsWith('/manifest.json')) return new Response(manifest);
+      expect(init.method).toBe('HEAD');
+      if (url.hostname === 'onelake.dfs.fabric.microsoft.com')
+        return response(null, url.pathname.endsWith('/Files') ? 200 : 404);
+      reads.push(url.pathname.split(receipt.point + '/')[1]);
+      return response(null);
+    });
+    vi.stubGlobal('fetch', fetch);
+    const api = new OneLakeClient(client(), plan.workspaceId);
+    await api.verifyRestore(run, target, plan.itemId, crypto.randomUUID());
+    expect(reads).toContain(layout === 'named' ? 'Files/miniTPCH/orders.parquet' : 'data/0');
+    expect(reads).toContain(layout === 'named' ? 'Tables/dbo/t_nation/_delta_log' : 'data/1/_delta_log');
+    if (layout === 'named') {
+      const changed: Receipt = structuredClone(receipt);
+      changed.checks[0].backupPath = 'Files/other.csv';
+      expect(receiptStatus(changed, run.book, plan.itemId)).toBe('unverified');
+      await expect(
+        api.verifyRestore({ ...run, receipt: changed }, target, plan.itemId, crypto.randomUUID())
+      ).rejects.toThrow('No verified');
+    }
+  }
+);
 
 it('links evidence only to its own job, fails closed on incomplete reads and keeps all saved notebook links', async () => {
   const demo = await DemoGateway.create(),

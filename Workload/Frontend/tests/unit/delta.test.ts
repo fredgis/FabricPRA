@@ -1,7 +1,92 @@
 import { execFileSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { DemoGateway } from '../../src/clients/DemoGateway';
+import { backupPaths, deployment, digest, emptyPlan } from '../../src/model';
 import { notebook } from '../../src/notebook';
+import type { Deployment, Plan } from '../../src/types';
+
+function destinations(plan: Plan, book: Deployment) {
+  const cells = notebook(book, plan.itemId, plan.workspaceId);
+  const result = execFileSync(
+    'python',
+    [
+      '-c',
+      String.raw`
+import ast, hashlib, json, uuid
+from datetime import datetime, timezone
+from types import SimpleNamespace as NS
+PLAN=json.loads(ast.parse(${JSON.stringify(cells[0].code)}).body[-1].value.args[0].value)
+folders=[]
+notebookutils=NS(fs=NS(mkdirs=folders.append))
+${cells[1].code}
+${cells[2].code}
+checks=[{} for task in tasks]
+out={}
+notebookutils.fs.put=lambda path, text, overwrite: out.update(manifest=text)
+notebookutils.fs.head=lambda *args: out['manifest']
+notebookutils.notebook=NS(exit=lambda payload: None)
+${cells[4].code}
+print(json.dumps(dict(paths=[dst[len(root)+1:] for item,src,dst in tasks],folders=[p[len(root)+1:] for p in folders],checks=json.loads(out['manifest'])['checks'])))
+`,
+    ],
+    { encoding: 'utf8' }
+  );
+  return JSON.parse(result) as { paths: string[]; folders: string[]; checks: Array<{ backupPath?: string }> };
+}
+
+it('keeps original Files and Tables paths in the actual copy destinations and in the manifest', async () => {
+  const plan = await (await DemoGateway.create()).load();
+  const result = destinations(plan, await deployment(plan));
+  expect(result.paths).toEqual([
+    'Files/miniTPCH/orders.parquet',
+    'Tables/dbo/t_nation',
+    'Tables/dbo/t_region',
+    'Tables/dbo/t_supplier',
+    'Tables/ny/yellow_tripdata_2024-01',
+  ]);
+  expect(result.checks.map((c) => c.backupPath)).toEqual(result.paths);
+  const onlyFiles = { ...plan, sources: plan.sources.filter((s) => s.kind === 'file') };
+  expect(destinations(onlyFiles, await deployment(onlyFiles)).folders).toEqual(
+    expect.arrayContaining(['Files', 'Tables'])
+  );
+});
+
+it('preserves v0.2 signatures and exact executable cells for already deployed notebooks', async () => {
+  const plan = emptyPlan({
+    itemId: '33333333-3333-3333-3333-333333333333',
+    workspace: { id: '11111111-1111-1111-1111-111111111111', name: 'Test' },
+    canWrite: true,
+  });
+  const lake = { name: 'Fixture', id: '22222222-2222-2222-2222-222222222222' };
+  plan.sources = [
+    { kind: 'file', lake, path: 'Files/retail/orders.csv' },
+    { kind: 'delta', lake, path: 'Tables/dbo/stores' },
+  ];
+  plan.destination = { account: 'exampleaccount', container: 'backups', prefix: 'pra' };
+  const legacy = await deployment(plan, undefined, 'indexed');
+  expect(legacy.signature).toBe('850ee91c2485f298111647632ac3f82a3779041e5c835d9bbe471e00a7373924');
+  const code = notebook(legacy, plan.itemId, plan.workspaceId)
+    .map((c) => c.code)
+    .join('\n');
+  expect(await digest(code)).toBe('10b8045c630279c82cedf8cf7ffe0a173cb44fe1e2b6a7813a3dec46264e96c4');
+  expect(destinations(plan, legacy).paths).toEqual(['data/0', 'data/1']);
+  expect((await deployment(plan)).name).not.toBe(legacy.name);
+});
+
+it('keeps identically named files separate across lakehouses, including duplicate display names', async () => {
+  const plan = await (await DemoGateway.create()).load();
+  const a = plan.sources.find((s) => s.kind === 'file')!;
+  const other = { ...a, lake: { name: 'South', id: crypto.randomUUID() } };
+  plan.sources = [a, other];
+  expect(backupPaths(await deployment(plan)).sort()).toEqual([
+    'Files/RetailLake/miniTPCH/orders.parquet',
+    'Files/South/miniTPCH/orders.parquet',
+  ]);
+  other.lake.name = a.lake.name;
+  expect(backupPaths(await deployment(plan)).sort()).toEqual(
+    [a, other].map((s) => `Files/${s.lake.id}/miniTPCH/orders.parquet`).sort()
+  );
+});
 
 it('checks restored Delta data and log files without opening transient OneLake Iceberg sidecars', async () => {
   const demo = await DemoGateway.create();
