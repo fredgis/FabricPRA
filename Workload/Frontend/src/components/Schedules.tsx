@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Button, Input, Switch } from '@fluentui/react-components';
+import { Button as FabricButton } from '@fabric-msft/fabric-react';
 import {
   AddRegular,
   CalendarClockColor,
@@ -18,7 +19,6 @@ import {
   canSchedule,
   nextTimes,
   observedSchedules,
-  weekdays,
   type ScheduleRow,
 } from '../schedules';
 import { useEditor, useWords } from '../context/WorkloadContext';
@@ -29,22 +29,19 @@ import { useScheduleChange } from './ScheduleEditor';
 import { RunStrip, UpcomingRuns, useScheduleView } from './ScheduleActivity';
 
 const labels = {
-  active: ['Active', 'Actif'],
-  paused: ['Paused', 'En pause'],
-  draft: ['Draft', 'Brouillon'],
-  missing: ['Missing in Fabric', 'Absent de Fabric'],
-  unknown: ['Unavailable', 'Indisponible'],
-  expired: ['Expired', 'Expiré'],
-  unsupported: ['Manage in Fabric', 'Gérer dans Fabric'],
+  active: 'Active',
+  paused: 'Paused',
+  draft: 'Draft',
+  missing: 'Missing in Fabric',
+  unknown: 'Unavailable',
+  expired: 'Expired',
+  unsupported: 'Manage in Fabric',
 } as const;
 
 function Recurrence({ rule }: { rule: Rule }) {
   const t = useWords();
-  const dayFR = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
-  const repeat =
-    rule.cadence === 'Daily'
-      ? t('Daily', 'Chaque jour')
-      : rule.days.map((d) => t(d.slice(0, 3), dayFR[weekdays.indexOf(d)])).join(', ');
+
+  const repeat = rule.cadence === 'Daily' ? t('Daily') : rule.days.map((d) => t(d.slice(0, 3))).join(', ');
   return (
     <span className="muted">
       {rule.cadence === 'Cron' ? `${rule.minutes} min` : `${repeat} ${rule.time}`} UTC
@@ -74,7 +71,7 @@ function ScheduleActions({ row }: { row: ScheduleRow }) {
     <div className="actions">
       {book && ['active', 'paused'].includes(status) ? (
         <Switch
-          aria-label={`${t('Enable', 'Activer')} ${rule.name}`}
+          aria-label={`${t('Enable')} ${rule.name}`}
           checked={status === 'active'}
           disabled={locked}
           onChange={(_, d) => void submit({ ...rule, enabled: d.checked })}
@@ -84,16 +81,16 @@ function ScheduleActions({ row }: { row: ScheduleRow }) {
         appearance="subtle"
         disabled={locked}
         icon={<EditRegular />}
-        aria-label={`${t('Edit', 'Modifier')} ${rule.name}`}
-        title={t('Edit', 'Modifier')}
+        aria-label={`${t('Edit')} ${rule.name}`}
+        title={t('Edit')}
         onClick={() => show({ kind: 'edit', rule })}
       />
       <Button
         appearance="subtle"
         disabled={locked}
         icon={<DeleteRegular />}
-        aria-label={`${t('Delete', 'Supprimer')} ${rule.name}`}
-        title={t('Delete', 'Supprimer')}
+        aria-label={`${t('Delete')} ${rule.name}`}
+        title={t('Delete')}
         onClick={() => show({ kind: 'delete', rule })}
       />
     </div>
@@ -148,30 +145,25 @@ export function ScheduleRows({
               <CalendarClockColor aria-hidden fontSize={22} />
               <h3>{rule.name}</h3>
               <span className={`rule-status ${status}`}>
-                <Icon aria-hidden /> {t(label[0], label[1])}
+                <Icon aria-hidden /> {t(label)}
               </span>
             </div>
             <div className="rule-source">
-              {history ? (book?.name ?? t('Not assigned', 'Non affecté')) : null}
+              {history ? (book?.name ?? t('Not assigned')) : null}
               {'external' in row ? (
                 <span>
                   {history ? ' · ' : ''}
-                  {t('Fabric only · read-only', 'Fabric uniquement · lecture seule')}
+                  {t('Fabric only · read-only')}
                 </span>
               ) : null}
               {next ? (
                 <time dateTime={next.toISOString()}>
-                  {t('Next', 'Départ')} · {utc(next.toISOString())} UTC
+                  {t('Next')} · {utc(next.toISOString())} UTC
                 </time>
               ) : null}
               {jobs?.length ? (
                 <div className="schedule-history">
-                  <small>
-                    {stale
-                      ? t('Last known runs', 'Dernières exécutions connues')
-                      : t('Notebook runs', 'Exécutions du notebook')}{' '}
-                    · UTC
-                  </small>
+                  <small>{stale ? t('Last known runs') : t('Notebook runs')} · UTC</small>
                   <RunStrip runs={jobs} compact stale={stale} />
                 </div>
               ) : null}
@@ -224,7 +216,7 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
     }
     return slots;
   }, [today, rows, now]);
-  const format = new Intl.DateTimeFormat(t('en-GB', 'fr-FR'), {
+  const format = new Intl.DateTimeFormat(t('en-GB'), {
     month: 'short',
     day: 'numeric',
     timeZone: 'UTC',
@@ -237,19 +229,19 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
           {format.format(days[0])} - {format.format(days[6])}
         </h2>
         <div className="legend">
-          <span className="key active">{t('Active', 'Actif')}</span>
-          <span className="key draft">{t('Draft preview', 'Brouillon')}</span>
+          <span className="key active">{t('Active')}</span>
+          <span className="key draft">{t('Draft preview')}</span>
         </div>
       </div>
       <UpcomingRuns rows={rows} now={now} />
       <div className="week-viewport">
-        <table className="calendar" aria-label={t('Upcoming schedules, UTC', 'Planifications à venir, UTC')}>
+        <table className="calendar" aria-label={t('Upcoming schedules, UTC')}>
           <thead>
             <tr>
               <th scope="col">UTC</th>
               {days.map((d) => (
                 <th scope="col" key={+d}>
-                  {d.toLocaleDateString(t('en-GB', 'fr-FR'), { weekday: 'short', timeZone: 'UTC' })}
+                  {d.toLocaleDateString(t('en-GB'), { weekday: 'short', timeZone: 'UTC' })}
                   <b>{d.getUTCDate()}</b>
                 </th>
               ))}
@@ -275,7 +267,7 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
                                     {count > 1 ? ` ×${count}` : null}
                                   </strong>
                                   <span>{row.rule.name}</span>
-                                  {'external' in row ? <small>{t('Not linked', 'Non lié')}</small> : null}
+                                  {'external' in row ? <small>{t('Not linked')}</small> : null}
                                 </>
                               );
                               return !('external' in row) &&
@@ -287,7 +279,7 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
                                 <button
                                   className={`event ${row.status}`}
                                   key={id}
-                                  aria-label={`${format.format(d)} ${time} UTC · ${row.rule.name} · ${t(labels[row.status][0], labels[row.status][1])}`}
+                                  aria-label={`${format.format(d)} ${time} UTC · ${row.rule.name} · ${t(labels[row.status])}`}
                                   onClick={() => show({ kind: 'edit', rule: row.rule })}
                                 >
                                   {content}
@@ -307,12 +299,7 @@ function Week({ rows, now }: { rows: ScheduleRow[]; now: number }) {
           </tbody>
         </table>
       </div>
-      <p className="pane-note">
-        {t(
-          'Upcoming UTC times. Drafts are previews, not Fabric triggers.',
-          'Prochaines dates en UTC. Les brouillons ne sont pas déclenchés par Fabric.'
-        )}
-      </p>
+      <p className="pane-note">{t('Upcoming UTC times. Drafts are previews, not Fabric triggers.')}</p>
     </section>
   );
 }
@@ -334,21 +321,27 @@ export default function Schedules() {
       )
     );
   }, [rows, filter, inventory, plan]);
-  const search = t('Find a schedule', 'Rechercher un horaire');
+  const search = t('Find a schedule');
   return (
     <div className="split calendar-view">
       <section className="master pane">
         <div className="view-heading">
-          <h2>{t('Schedules', 'Planifications')}</h2>
+          <h2>{t('Schedules')}</h2>
           {writable ? (
-            <Button
+            <FabricButton
+              role="button"
               appearance="primary"
-              icon={<AddRegular />}
               disabled={busy || dirty}
-              onClick={() => show({ kind: 'edit' })}
+              aria-disabled={busy || dirty}
+              onClick={() => {
+                if (!busy && !dirty) show({ kind: 'edit' });
+              }}
             >
-              {t('New schedule', 'Nouvel horaire')}
-            </Button>
+              <span slot="start" aria-hidden>
+                <AddRegular />
+              </span>
+              {t('New schedule')}
+            </FabricButton>
           ) : null}
         </div>
         <div className="tree-search">
@@ -363,25 +356,18 @@ export default function Schedules() {
         </div>
         {unlinked.length ? (
           <Feedback>
-            {unlinked.length}{' '}
-            {t(
-              'unlinked triggers. Review them in Fabric before adding another schedule.',
-              'déclencheurs non liés. Vérifiez-les dans Fabric avant tout ajout.'
-            )}
+            {unlinked.length} {t('unlinked triggers. Review them in Fabric before adding another schedule.')}
           </Feedback>
         ) : null}
         {loading ? (
           <p role="status" className="hint">
-            {t('Reading Fabric schedules...', 'Lecture des horaires Fabric...')}
+            {t('Reading Fabric schedules...')}
           </p>
         ) : incomplete ? (
           <Feedback error>
-            {t(
-              'Some Fabric schedules are unavailable. The calendar may be incomplete.',
-              'Certains horaires Fabric sont indisponibles. Le calendrier peut être incomplet.'
-            )}{' '}
+            {t('Some Fabric schedules are unavailable. The calendar may be incomplete.')}{' '}
             <Button size="small" disabled={busy} onClick={() => void refresh()}>
-              {t('Retry', 'Réessayer')}
+              {t('Retry')}
             </Button>
           </Feedback>
         ) : null}
@@ -391,12 +377,7 @@ export default function Schedules() {
           <div className="empty">
             <CalendarClockColor />
             <p>
-              {filter
-                ? t('No matching schedules.', 'Aucun résultat.')
-                : t(
-                    'Create a draft or link a schedule to a notebook.',
-                    'Créez un brouillon ou planifiez un notebook.'
-                  )}
+              {filter ? t('No matching schedules.') : t('Create a draft or link a schedule to a notebook.')}
             </p>
           </div>
         ) : null}

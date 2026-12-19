@@ -36,11 +36,11 @@ function WorkspaceChoice({ dismiss }: { dismiss: () => void }) {
   const other = choices?.find((item) => item.id === selected);
   return (
     <Modal
-      title={t('Execution workspace', 'Espace d’exécution')}
+      title={t('Execution workspace')}
       onDismiss={dismiss}
       footer={
         <>
-          <Button onClick={dismiss}>{t('Keep current workspace', 'Conserver cet espace')}</Button>
+          <Button onClick={dismiss}>{t('Keep current workspace')}</Button>
           {other && !gateway.demo ? (
             <Button
               as="a"
@@ -49,13 +49,13 @@ function WorkspaceChoice({ dismiss }: { dismiss: () => void }) {
               rel="noopener noreferrer"
               href={`https://app.fabric.microsoft.com/groups/${other.id}/list`}
             >
-              {t('Open workspace', 'Ouvrir l’espace')}
+              {t('Open workspace')}
             </Button>
           ) : null}
         </>
       }
     >
-      <Field label={t('Workspace', 'Espace de travail')}>
+      <Field label={t('Workspace')}>
         <Select disabled={!choices} value={selected} onChange={(_, data) => select(data.value)}>
           {[current, ...(choices ?? [])].map((ws) => (
             <option key={ws.id} value={ws.id}>
@@ -68,12 +68,10 @@ function WorkspaceChoice({ dismiss }: { dismiss: () => void }) {
       <p role="status">
         {other
           ? t(
-              `Create a separate plan in ${other.name}, then import your selection and rebind the lakehouses. Nothing will move from ${current.name}.`,
-              `Créez un plan distinct dans ${other.name}, puis importez la sélection et réassociez les lakehouses. Rien ne sera déplacé depuis ${current.name}.`
+              `Create a separate plan in ${other.name}, then import your selection and rebind the lakehouses. Nothing will move from ${current.name}.`
             )
           : t(
-              'The plan and all its backup sources must belong to this workspace. Restore tests use a different one.',
-              'Le plan et ses sources doivent appartenir à cet espace. Les tests de reprise utilisent un autre espace.'
+              'The plan and all its backup sources must belong to this workspace. Restore tests use a different one.'
             )}
       </p>
     </Modal>
@@ -96,11 +94,10 @@ export function PortablePlan() {
     setFailure('');
     setBinding({});
     try {
-      if (input.size > 512000) throw new Error(t('The template is too large.', 'Fichier trop volumineux.'));
+      if (input.size > 512000) throw new Error(t('The template is too large.'));
       const selected = parseTemplate(await input.text());
       const choices = await gateway.lakes(plan.workspaceId);
-      if (!choices.length)
-        throw new Error(t('This workspace needs a lakehouse.', 'Aucun lakehouse dans cet espace.'));
+      if (!choices.length) throw new Error(t('This workspace needs a lakehouse.'));
       setLakes(choices);
       setTemplate(selected);
     } catch (e) {
@@ -121,13 +118,13 @@ export function PortablePlan() {
       <Button
         size="small"
         appearance="subtle"
-        aria-label={t('Execution workspace', 'Espace d’exécution')}
+        aria-label={t('Execution workspace')}
         aria-haspopup="dialog"
         disabled={busy || loading}
         icon={<BuildingRegular />}
         onClick={() => choose(true)}
       >
-        {t('Run in', 'Exécuter dans')} <strong>{gateway.context.workspace.name}</strong>
+        {t('Run in')} <strong>{gateway.context.workspace.name}</strong>
         <ChevronDownRegular aria-hidden />
       </Button>
       {choosing ? <WorkspaceChoice dismiss={() => choose(false)} /> : null}
@@ -139,7 +136,7 @@ export function PortablePlan() {
           disabled={busy || !plan.sources.length}
           onClick={download}
         >
-          {t('Export plan', 'Exporter le plan')}
+          {t('Export plan')}
         </Button>
         {writable ? (
           <>
@@ -148,22 +145,18 @@ export function PortablePlan() {
               size="small"
               appearance="subtle"
               disabled={busy || dirty || loading}
-              title={
-                dirty
-                  ? t('Save or discard your changes first.', 'Enregistrez ou ignorez vos modifications.')
-                  : undefined
-              }
+              title={dirty ? t('Save or discard your changes first.') : undefined}
               icon={<ArrowUploadRegular />}
               onClick={() => file.current?.click()}
             >
-              {loading ? t('Reading…', 'Lecture…') : t('Import plan', 'Importer un plan')}
+              {loading ? t('Reading…') : t('Import plan')}
             </Button>
             <input
               type="file"
               ref={file}
               accept=".json,application/json"
               hidden
-              aria-label={t('Choose a template', 'Choisir un modèle')}
+              aria-label={t('Choose a template')}
               onChange={(e) => {
                 const selected = e.target.files?.[0];
                 e.target.value = '';
@@ -177,10 +170,10 @@ export function PortablePlan() {
         <Modal
           returnFocus={importButton}
           onDismiss={() => setTemplate(undefined)}
-          title={t('Rebind sources', 'Réassocier les sources')}
+          title={t('Rebind sources')}
           footer={
             <>
-              <Button onClick={() => setTemplate(undefined)}>{t('Cancel', 'Annuler')}</Button>
+              <Button onClick={() => setTemplate(undefined)}>{t('Cancel')}</Button>
               <Button
                 appearance="primary"
                 disabled={
@@ -191,28 +184,21 @@ export function PortablePlan() {
                     update(bindTemplate(plan, template, binding));
                     setTemplate(undefined);
                     notify({
-                      message: t(
-                        'Review the destination and check access before saving.',
-                        'Vérifiez la cible et les accès avant d’enregistrer.'
-                      ),
+                      message: t('Review the destination and check access before saving.'),
                     });
                   } catch (e) {
                     setFailure(errorText(e));
                   }
                 }}
               >
-                {t('Apply to draft', 'Appliquer au brouillon')}
+                {t('Apply to draft')}
               </Button>
             </>
           }
         >
           <p>
-            {t('Choose the matching lakehouses in', 'Choisissez les lakehouses correspondants dans')}{' '}
-            <b>{gateway.context.workspace.name}</b>.{' '}
-            {t(
-              'No notebook, schedule or execution will be imported. Existing links are preserved.',
-              'Aucun notebook, horaire ou historique ne sera importé. Les liens existants sont conservés.'
-            )}
+            {t('Choose the matching lakehouses in')} <b>{gateway.context.workspace.name}</b>.{' '}
+            {t('No notebook, schedule or execution will be imported. Existing links are preserved.')}
           </p>
           {template.lakes.map((name, i) => (
             <Field key={i} label={`${i + 1}. ${name}`} required>
@@ -224,7 +210,7 @@ export function PortablePlan() {
                 }}
               >
                 <option value="" disabled>
-                  {t('Select a lakehouse', 'Choisir un lakehouse')}
+                  {t('Select a lakehouse')}
                 </option>
                 {lakes.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -235,8 +221,8 @@ export function PortablePlan() {
             </Field>
           ))}
           <p>
-            {t('Destination', 'Destination')} : {template.destination.account}/
-            {template.destination.container}/{template.destination.prefix}
+            {t('Destination')} : {template.destination.account}/{template.destination.container}/
+            {template.destination.prefix}
           </p>
           {failure ? (
             <p role="alert" className="problem">
@@ -248,7 +234,7 @@ export function PortablePlan() {
       {activity.length ? (
         <details className="operation-log">
           <summary>
-            {t('Session activity', 'Journal de la session')} ({activity.length})
+            {t('Session activity')} ({activity.length})
           </summary>
           {activity.map((e) => (
             <div key={e.reference}>

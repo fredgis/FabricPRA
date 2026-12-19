@@ -109,6 +109,12 @@ def read_table(path):
 
 def details(path):
     meta = dict(format='delta', minReaderVersion=1, minWriterVersion=7 if fault == 'unsupported' else 2)
+    if fault in ('native-dv', 'extra-feature'):
+        meta.update(minReaderVersion=3, minWriterVersion=7,
+                    tableFeatures=['deletionVectors', 'appendOnly', 'invariants'],
+                    properties={'delta.enableDeletionVectors': 'true'})
+        if fault == 'extra-feature':
+            meta['tableFeatures'].append('columnMapping')
     return NS(detail=lambda: NS(first=lambda: NS(asDict=lambda: meta)),
               history=lambda n: NS(select=lambda name: NS(first=lambda: [0])))
 

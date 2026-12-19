@@ -40,6 +40,7 @@ export function Modal({
   children,
   footer,
   drawer = false,
+  wide = false,
   onDismiss,
   returnFocus,
 }: {
@@ -47,6 +48,7 @@ export function Modal({
   children: ReactNode;
   footer: ReactNode;
   drawer?: boolean;
+  wide?: boolean;
   onDismiss?: () => void;
   returnFocus?: RefObject<HTMLButtonElement>;
 }) {
@@ -59,9 +61,9 @@ export function Modal({
   const [trigger] = useState(() => document.activeElement);
   const surface = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    if (!standalone) return;
     const previous = returnFocus?.current ?? trigger;
     surface.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    if (!standalone) return;
     return () => {
       requestAnimationFrame(() => {
         if (
@@ -73,8 +75,7 @@ export function Modal({
       });
     };
   }, [standalone, trigger, returnFocus]);
-  const back =
-    depth > 0 ? t('Back to previous window', 'Retour à la fenêtre précédente') : getString('Dialog_Close');
+  const back = depth > 0 ? t('Back to previous window') : getString('Dialog_Close');
   return (
     <Dialog
       open
@@ -83,7 +84,7 @@ export function Modal({
       }}
     >
       <DialogSurface
-        className={drawer ? 'sheet side-sheet' : 'sheet'}
+        className={wide ? 'sheet wide-sheet' : drawer ? 'sheet side-sheet' : 'sheet'}
         aria-label={title}
         aria-modal={!behind}
         ref={(element) => {
@@ -123,14 +124,14 @@ export function Modal({
   );
 }
 
-export const states: Record<Status, [string, string]> = {
-  verified: ['Verified', 'Vérifiée'],
-  partial: ['Partial', 'Partielle'],
-  failed: ['Failed', 'Échec'],
-  running: ['Running', 'En cours'],
-  queued: ['Queued', 'En attente'],
-  cancelled: ['Cancelled', 'Annulée'],
-  unverified: ['Unverified', 'Non vérifiée'],
+export const states: Record<Status, string> = {
+  verified: 'Verified',
+  partial: 'Partial',
+  failed: 'Failed',
+  running: 'Running',
+  queued: 'Queued',
+  cancelled: 'Cancelled',
+  unverified: 'Unverified',
 };
 const icons = {
   verified: CheckmarkCircleRegular,
@@ -147,7 +148,7 @@ export function State({ status }: { status: Status }) {
   return (
     <span className={`state ${status}`}>
       <Icon aria-hidden />
-      {t(...states[status])}
+      {t(states[status])}
     </span>
   );
 }

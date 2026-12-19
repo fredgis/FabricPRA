@@ -1,6 +1,6 @@
-import type { WorkloadClientAPI } from '@ms-fabric/workload-client';
+import { alertStore } from '../alertInbox';
 import { digest, uuid, validateDestination } from '../model';
-import type { Destination } from '../types';
+import type { Destination, Plan } from '../types';
 import type { OperationFailure } from '../../../contracts';
 import { testFileUrl } from './TransferJournal';
 
@@ -70,7 +70,19 @@ export function jobId(response: Response, workspaceId: string, notebookId: strin
 export class FabricClient {
   private readonly active = new Map<string, Promise<string>>();
   actor?: string;
-  constructor(private readonly client: WorkloadClientAPI) {}
+  constructor(
+    private readonly client: {
+      auth: {
+        acquireFrontendAccessToken(input: {
+          scopes: string[];
+        }): Promise<{ token: string; localAccountId?: string }>;
+      };
+    }
+  ) {}
+
+  alertInbox(plan: Plan) {
+    return alertStore(plan, () => this.token(true));
+  }
 
   private token(storage: boolean, shortcuts = false) {
     const scopes = storage
@@ -219,8 +231,9 @@ export class FabricClient {
     return this.operation(response);
   }
 
-  async operation<T>(response: Response): Promise<T> {
-    if (response.status === 201 || response.status === 200) return response.json();
+  async operation<T>(response: Response, result = true): Promise<T> {
+    if (response.status === 201 || response.status === 200)
+      return result ? response.json() : (undefined as T);
     const op =
       response.headers.get('x-ms-operation-id') ?? response.headers.get('location')?.split('/').pop();
     if (response.status !== 202 || !op || !uuid.test(op))
@@ -231,7 +244,7 @@ export class FabricClient {
       await wait(delay * 1000);
       const status = await this.request(`operations/${op}`);
       const data = (await status.json()) as { status?: string };
-      if (data.status === 'Succeeded') return this.get(`operations/${op}/result`);
+      if (data.status === 'Succeeded') return result ? this.get(`operations/${op}/result`) : (undefined as T);
       if (data.status === 'Failed' || data.status === 'Cancelled')
         throw new Error('Fabric could not complete the notebook request.');
       delay = retryDelay(status);

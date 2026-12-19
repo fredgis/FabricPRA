@@ -2,6 +2,11 @@ FabricPRA uses Microsoft Fabric UX, the Fabric workload client SDK, Microsoft
 Fluent UI, React and other packages under their respective terms. The build
 includes the dependency notices available to Vite in site/licenses.txt.
 
+The interactive architecture viewer and SVG use the Archify template, distributed
+under the MIT license. Copyright (c) 2026 tt-a1i (Archify) and copyright (c) 2025
+Cocoon AI (original architecture-diagram-generator). The MIT permission notice
+and warranty disclaimer in LICENSE also apply to those template components.
+
 The shield/checkmark PNGs are renderings of ShieldCheckmark48Color from
 Microsoft Fluent System Icons (https://github.com/microsoft/fluentui-system-icons).
 Copyright (c) 2020 Microsoft Corporation. MIT license; see the permission and

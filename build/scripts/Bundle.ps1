@@ -22,18 +22,19 @@ try {
             try { $inputFile.CopyTo($outputFile) } finally { $outputFile.Dispose() }
         } finally { $inputFile.Dispose() }
     }
-    foreach ($path in @('LICENSE','README.md','CONTRIBUTING.md','THIRD-PARTY-NOTICES.txt','docs\DEPLOYMENT.md','docs\QUICKSTART.md','docs\IMPLEMENTATION_SUMMARY.md',
+    foreach ($path in @('LICENSE','README.md','CONTRIBUTING.md','THIRD-PARTY-NOTICES.txt','docs\INSTALLATION.md','docs\QUICKSTART.md','docs\ARCHITECTURE.md','docs\WORKLOAD.md',
+        'docs\diagrams\fabricpra.svg','docs\diagrams\fabricpra.html','docs\diagrams\fabricpra.architecture.json',
         'build\scripts\Package.ps1','build\scripts\Register.ps1','build\versions.json','Workload\Manifest\WorkloadManifest.xml',
         'Workload\Manifest\Product.json','Workload\Manifest\assets\pra.png','Workload\Manifest\assets\banner.png',
         'Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.json','Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.xml')) {
         Include-File (Join-Path $root $path) $path
     }
-    foreach ($screen in 'banner','configuration','executions','schedules','notebooks','restore','details','objectives','overlays') {
+    foreach ($screen in 'banner','configuration','edit-notebook','executions','executions-dark','schedules','notebooks','restore','details','objectives','overlays') {
         Include-File (Join-Path $root "docs\images\$screen.png") "docs/images/$screen.png"
     }
     foreach ($file in (Get-ChildItem $site -Recurse -File | Sort-Object FullName)) {
         $relative = [IO.Path]::GetRelativePath($site, $file.FullName).Replace('\','/')
-        if ($relative -notmatch '^(index\.html|pra\.png|licenses\.txt|staticwebapp\.config\.json|assets/[a-z0-9_.-]+\.(css|js))$') {
+        if ($relative -notmatch '^(index\.html|pra\.png|licenses\.txt|staticwebapp\.config\.json|assets/[a-z0-9_.-]+\.(css|js|png|svg))$') {
             throw "Unexpected file in site: $relative"
         }
         Include-File $file.FullName "site/$relative"

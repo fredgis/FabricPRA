@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { advanceInbox, acknowledge, claimDelivery, type Inbox, type Store } from '../../src/alertInbox';
 import { DemoGateway, demoTime } from '../../src/clients/DemoGateway';
 import { metrics, objectives } from '../../src/model';
 import { assess, transition } from '../../src/policy';
@@ -6,6 +7,37 @@ import { exportTemplate, parseTemplate, bindTemplate } from '../../src/portable'
 import { historyRows, initialHistory } from '../../src/components/executionHistory';
 
 describe('recovery policy', () => {
+  it('delivers once per channel across workers and devices, preserves acknowledgements and ignores late evidence', async () => {
+    let snapshot: Inbox | undefined;
+    let revision = 0;
+    const store: Store = {
+      read: async () => ({ inbox: structuredClone(snapshot), etag: String(revision) }),
+      save: async (next, tag) => {
+        if (tag !== String(revision)) return false;
+        snapshot = structuredClone(next);
+        revision++;
+        return true;
+      },
+    };
+    const over = { rpo: 'over', rto: 'unknown' } as const;
+    await Promise.all([advanceInbox(store, over, 1000), advanceInbox(store, over, 1001)]);
+    const original = snapshot!.alerts.rpo!;
+    const mails = await Promise.all([
+      claimDelivery(store, 'rpo', original, 'mail'),
+      claimDelivery(store, 'rpo', original, 'mail'),
+    ]);
+    expect(mails.filter(Boolean)).toHaveLength(1);
+    expect(await claimDelivery(store, 'rpo', original, 'fabric')).toBe(true);
+    expect(await claimDelivery(store, 'rpo', original, 'fabric')).toBe(false);
+    await acknowledge(store, 'rpo', original, 2000);
+    const next = await advanceInbox(store, { ...over, rpo: 'unknown' }, 3000);
+    expect(next.alerts.rpo?.acknowledgedAt).toBe(2000);
+    expect((await advanceInbox(store, { ...over, rpo: 'met' }, 4000)).alerts.rpo?.resolvedAt).toBe(4000);
+    expect((await advanceInbox(store, over, 2500)).alerts.rpo?.resolvedAt).toBe(4000);
+    const fresh = await advanceInbox(store, over, 5000);
+    await expect(acknowledge(store, 'rpo', original, 6000)).rejects.toThrow(/changed/);
+    expect(await claimDelivery(store, 'rpo', fresh.alerts.rpo!, 'mail')).toBe(true);
+  });
   it('measures to the last object check, excluding Spark shutdown', async () => {
     const g = await DemoGateway.create();
     const plan = await g.load();

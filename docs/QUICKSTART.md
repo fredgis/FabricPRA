@@ -1,6 +1,6 @@
 # Your first backup
 
-Use the [interactive demo](https://pra.asmdb.cloud/demo) to practice, or [install the workload](DEPLOYMENT.md) to run real notebooks. The screenshots below use sample data. Start with a disposable file and a small Delta table in a test lakehouse.
+Use the [interactive demo](https://pra.asmdb.cloud/demo) to practice, or [install the workload](INSTALLATION.md) to run real notebooks. The screenshots below use sample data. Start with a disposable file and a small Delta table in a test lakehouse.
 
 ## Configure a plan
 
@@ -14,17 +14,27 @@ Enter an ADLS Gen2 account **name**, a container and an optional relative folder
 
 Select **Save** to persist your plan. Inspect the generated cells or download the IPYNB. **Deploy** creates or links the matching notebook and offers scheduling options. Choose **Skip** for your first run. Neither saving nor deployment starts a transfer.
 
+## Edit an existing notebook
+
+1. In **Configuration**, switch from **New notebook** to **Edit existing**. Select the linked backup by name and ID. You can also use **Notebooks > Edit configuration**. External notebooks, restore tests and selective retries cannot be edited here.
+2. Add or remove tables and files in the OneLake tree. Review the generated PySpark cells on the right. The current deployment is unchanged while you edit.
+3. Choose **Update notebook**. Check the additions, removals, destination, ID and schedules. **Cancel** returns to the draft. **Confirm update** changes the generated cells on that same Fabric notebook without starting it. Future triggers use the new selection. An unrelated default selection stays separate.
+
+![Review of table changes before updating an existing notebook](images/edit-notebook.png)
+
+The operation refuses a running notebook or changed code. If Fabric updated the notebook but did not confirm the plan save, retry the **same** edit to reconcile the link. Do not recreate the item. A removed table is excluded from future copies, not deleted from OneLake or older backup points.
+
 ## Keep existing backups
 
-To deploy a second notebook, change the selected sources or the destination, then click **Deploy**. The first notebook, its schedule and earlier recovery points remain available. Repeating the same configuration reuses the matching notebook. A pending job blocks another execution, not another deployment.
+To deploy another notebook, use **New notebook**, change the selection or destination and click **Deploy**. An exact match reuses an existing notebook. No other notebook, trigger or previous recovery point is changed.
 
 New backups use `<folder>/fabricpra/<plan-id>/<point-id>/Files/` and `Tables/`. For example, the file `Files/check/message.txt` retains its full path, and the Delta table `Tables/dbo/stores` retains its schema, table name and `_delta_log` directory.
 
-A v0.2 notebook keeps writing `data/0`, `data/1`, etc. A v0.3 notebook keeps its named paths. To add the v0.4 journals, choose **Notebooks > Prepare new version**. This copies the sources and destination into an editable draft. Review the configuration and choose **Deploy**. Run and verify a backup before explicitly moving the existing trigger using **Assign existing**. Skip scheduling if you want to keep the old trigger untouched. Do not move or rename existing backup objects.
+A v0.2 notebook keeps writing `data/0`, `data/1`, etc. A v0.3 notebook keeps its named paths. Journals are available from v0.4 and the native Fabric deletion-vector profile from v0.5. To upgrade **without changing the old notebook**, choose **Notebooks > Prepare new version**. This copies the sources and destination into an editable draft. Review the configuration and choose **Deploy**. Run and verify a backup before explicitly moving the existing trigger using **Assign existing**. Skip scheduling if you want to keep the old trigger untouched. Do not move or rename existing backup objects.
 
 ## Run once
 
-Select **Execute** and confirm. Under **Executions**, find the job by its instance ID. An accepted request is not proof of completion. If a response is interrupted, check the notebook's job history in Fabric before clearing the pending request. Clearing the request does not cancel a job.
+Select **Execute** and confirm. Once Fabric accepts the request, open **Notebooks**, select another linked notebook and choose **Run**. Both jobs can run independently. The pending list identifies each notebook and instance. The same notebook is protected from double submission. A refresh never submits or cancels a job. If the response was interrupted, check that specific instance in Fabric before clearing its request.
 
 | Result | What to do |
 | --- | --- |
@@ -39,11 +49,13 @@ Select **Execute** and confirm. Under **Executions**, find the job by its instan
 
 ## Read the charts
 
-![RPO history, RTO comparison, targets and the filtered execution table](images/executions.png)
+![RPO and RTO gauges, target markers and the filtered execution table](images/executions.png)
 
-The charts always use the current selection and destination. The history below defaults to seven UTC calendar days. Change the workspace, search by notebook name or exact ID, or use **More filters** for source, data date, integrity and last exercise. The summary counts the whole filtered result before pagination. **Latest run** and **Locate verified copy** move keyboard focus to the corresponding row.
+The top row shows the last usable backup, the success rate, the next plan schedule and active executions. Success rate is verified backups divided by verified, partial and failed backups. Running, cancelled and unverified jobs and restore exercises do not inflate the rate. The next schedule is independent of history filters.
 
-The RPO curve advances with the age of the latest verified data. A partial run cannot reset it. The RTO chart compares verified exercises for that exact point with the target. No evidence means **Not measured**, not zero. **Refresh RPO/RTO** reloads the job receipts without launching work or clearing filters.
+History defaults to seven UTC calendar days. Filter by workspace, notebook or exact ID. Use the filter icon for period, source, data date, integrity and last exercise. **Export history** downloads the complete filtered result, not just the current page. **Latest run** and **Locate verified copy** move keyboard focus to the corresponding row. **Details** opens the per-object evidence and actions.
+
+The two horizontal gauges compare the **current plan** to its objectives, regardless of table filters. The vertical line marks the target. RPO is the age of the last verified snapshot. RTO is the duration of the matching verified restore test. No evidence means **Not measured**, not zero. Choose **View > Show trends** for the historical charts. **Refresh** and the refresh icon alongside the objectives both reload job receipts, even while monitoring another job.
 
 ## Rehearse recovery
 
@@ -59,9 +71,9 @@ Choose **Test restore** on a verified backup. Select a different workspace and a
 
 ## Define objectives and keep evidence
 
-Open **Recovery objectives** from **Executions**. Set targets in minutes (0 disables a target), test validity in days and the alert owner's Entra object ID, or select **Assign to me**. The owner receives notifications while viewing the plan. **Acknowledge** silences the current incident in this browser. A return to target is reported separately. There is no offline notification service.
+Open **Manage alerts** from **Executions**. Set targets in minutes (0 disables a target), test validity in days and the alert owner's Entra object ID, or select **Assign to me**. The owner receives Fabric notifications. **Acknowledge** silences the current incident. A return to target is reported separately. Enable the shared inbox and [configure background monitoring](INSTALLATION.md#optional-background-alerts) to coordinate across devices or deliver email while the editor is closed.
 
-Save the objectives before exporting a text or JSON report. **Archive in ADLS** writes a separate, read-back-verified JSON report with the configured expiry. The default retention is 90 days. It does not set a lifetime on the actual backups. This action requires a connected plan, a verified point, complete history and [Blob access](DEPLOYMENT.md#network-paths).
+**Export report** downloads the current JSON evidence. Open **Recovery objectives** to download a text report or choose **Archive in ADLS**. This writes a separate, read-back-verified JSON report with the configured expiry. The default retention is 90 days. It does not set a lifetime on the actual backups. Archiving requires a connected plan, a verified point, complete history and [Blob access](INSTALLATION.md#network-paths).
 
 ![Recovery objectives with manual refresh and UTC measurement time](images/objectives.png)
 

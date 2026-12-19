@@ -1,9 +1,10 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, FluentProvider, Tab, TabList, ProgressBar } from '@fluentui/react-components';
+import { Button, FluentProvider, Tab, TabList } from '@fluentui/react-components';
+import { ProgressBar } from '@fabric-msft/fabric-react';
 import {
   CalendarLtrRegular,
-  ChartMultipleRegular,
+  PlayRegular,
   DismissRegular,
   NotebookRegular,
   SettingsRegular,
@@ -12,7 +13,7 @@ import { fabricDarkTheme, fabricLightTheme, setTheme } from '@fabric-msft/theme'
 import { setStrings } from '@fabric-msft/localization';
 import { strings as enStrings } from '@fabric-msft/localization/locales/en';
 import { strings as frStrings } from '@fabric-msft/localization/locales/fr';
-import { errorText } from './model';
+import { errorText, pendingFields, pendingFor, pendingRequests, utc } from './model';
 import type { Gateway, Plan } from './types';
 import {
   useEditor,
@@ -24,6 +25,7 @@ import {
 } from './context/WorkloadContext';
 import { Feedback, Modal, BookName } from './components/common';
 import Configuration from './components/Configuration';
+import { UpdateReview } from './components/NotebookMode';
 import { WorkbenchRibbon, type Preferences } from './components/WorkbenchRibbon';
 import { PlanMonitor } from './components/PlanMonitor';
 import './style.css';
@@ -33,74 +35,85 @@ const Schedules = lazy(() => import('./components/Schedules'));
 const Notebooks = lazy(() => import('./components/Notebooks'));
 const ScheduleEditor = lazy(() => import('./components/ScheduleEditor'));
 const Recovery = lazy(() => import('./components/Recovery'));
+const Documentation = lazy(() => import('./components/Documentation'));
+type LanguagePack = { messages: Record<string, string>; controls?: Record<string, string> };
+const localPack = import.meta.glob<LanguagePack>('./locales/fr.local.json', {
+  import: 'default',
+  eager: true,
+})['./locales/fr.local.json'];
+const inEnglish = (key: string) => key;
+const inFrench = (key: string) => localPack?.messages[key] ?? key;
+const frenchControls = { ...frStrings, ...localPack?.controls };
 const pages = { Configuration, Executions, Schedules, Notebooks };
 const icons = {
   Configuration: SettingsRegular,
-  Executions: ChartMultipleRegular,
+  Executions: PlayRegular,
   Schedules: CalendarLtrRegular,
   Notebooks: NotebookRegular,
 };
-const french = {
-  Configuration: 'Configuration',
-  Executions: 'Exécutions',
-  Schedules: 'Planifications',
-  Notebooks: 'Notebooks',
-};
-
-// Fabric 1.7 ships English fallback labels for these French component strings.
-const frenchControls = {
-  ...frStrings,
-  Dialog_Close: 'Fermer',
-  Pagination_FirstPage: 'Première page',
-  Pagination_LastPage: 'Dernière page',
-  Pagination_Previous: 'Précédent',
-  Pagination_PreviousPage: 'Page précédente',
-  Pagination_Next: 'Suivant',
-  Pagination_NextPage: 'Page suivante',
-  Pagination_PageNumbers: 'Numéros de page',
-  Pagination_PageSummary: 'Choisir une page',
-  Pagination_PageOption: 'Page {page} sur {total}',
-};
 
 function EditorPanel() {
-  const { panel, show, plan, commands, commit, perform, submitted, busy, persist, reload, canExecute } =
-    useEditor();
+  const {
+    panel,
+    show,
+    plan,
+    basePlan,
+    commands,
+    commit,
+    perform,
+    submitted,
+    busy,
+    persist,
+    reload,
+    canExecute,
+  } = useEditor();
   const t = useWords();
   if (!panel) return null;
+  if (panel.kind === 'help') return <Documentation />;
+  if (panel.kind === 'updateNotebook') return <UpdateReview />;
   if (panel.kind === 'edit' || panel.kind === 'deployed' || panel.kind === 'delete')
     return <ScheduleEditor key={panel.kind} />;
-  if (panel.kind === 'objectives' || panel.kind === 'detail' || panel.kind === 'restore')
+  if (
+    panel.kind === 'objectives' ||
+    panel.kind === 'alerts' ||
+    panel.kind === 'detail' ||
+    panel.kind === 'restore'
+  )
     return <Recovery key={panel.kind} />;
   const execute = panel.kind === 'execute';
   const reset = panel.kind === 'reset';
+  const request = panel.kind === 'release' ? panel.request : undefined;
+  const current = request && pendingFor(plan, request.notebookId);
+  const canClear =
+    current &&
+    request &&
+    current.instanceId === request.instanceId &&
+    current.requested === request.requested;
   const title = execute
-    ? t('Run backup now?', 'Lancer la sauvegarde ?')
+    ? t('Run backup now?')
     : reset
-      ? t('Discard unsaved changes?', 'Ignorer les modifications ?')
-      : t('Clear this request?', 'Effacer cette demande ?');
-  const label = execute
-    ? t('Run backup', 'Exécuter')
-    : reset
-      ? t('Discard changes', 'Ignorer')
-      : t('Clear request', 'Effacer');
+      ? t('Discard unsaved changes?')
+      : t('Clear this request?');
+  const label = execute ? t('Run backup') : reset ? t('Discard changes') : t('Clear request');
   return (
     <Modal
       title={title}
       footer={
         <>
           <Button disabled={busy} onClick={() => show()}>
-            {t('Cancel', 'Annuler')}
+            {t('Cancel')}
           </Button>
           <Button
             appearance="primary"
-            disabled={busy || (execute && !canExecute)}
+            disabled={busy || (execute && !canExecute) || (!!request && !canClear)}
             onClick={() => {
               if (panel.kind === 'execute')
-                void perform(t('Requesting an instance', 'Demande d’exécution'), async () =>
-                  submitted(await commands.execute(plan, commit, panel.book))
+                void perform(t('Requesting an instance'), async () =>
+                  submitted(await commands.execute(basePlan, commit, panel.book))
                 );
               else if (reset) void reload();
-              else void persist({ pending: undefined });
+              else if (canClear)
+                void persist(pendingFields(pendingRequests(basePlan).filter((r) => r !== current)));
             }}
           >
             {label}
@@ -113,36 +126,28 @@ function EditorPanel() {
           {panel.book ? (
             <BookName book={panel.book} />
           ) : (
-            <p>
-              {t(
-                'FabricPRA will deploy the current plan if needed, then request one run.',
-                'FabricPRA déploiera le plan si nécessaire, puis demandera une seule exécution.'
-              )}
-            </p>
+            <p>{t('FabricPRA will deploy the current plan if needed, then request one run.')}</p>
           )}
           <p>
-            {(panel.book ?? plan).sources.length} {t('sources to copy to', 'sources à copier dans')}{' '}
+            {(panel.book ?? plan).sources.length} {t('sources to copy to')}{' '}
             <b>
               {(panel.book ?? plan).destination.account}/{(panel.book ?? plan).destination.container}
             </b>
           </p>
-          <p>
-            {t(
-              'This uses Spark capacity. Check the result in Executions.',
-              'Cette opération utilise la capacité Spark. Consultez le résultat dans Exécutions.'
-            )}
-          </p>
+          <p>{t('This uses Spark capacity. Check the result in Executions.')}</p>
         </>
       ) : reset ? (
-        t(
-          'Reload the last saved plan. No notebook, schedule or backup will be deleted.',
-          'Recharger le dernier plan enregistré. Aucun notebook, horaire ou point de reprise ne sera supprimé.'
-        )
+        t('Reload the last saved plan. No notebook, schedule or backup will be deleted.')
       ) : (
-        t(
-          'Check the job in Fabric first. Clearing the request allows a new run. It does not cancel any running job.',
-          'Vérifiez d’abord la tâche dans Fabric. Effacer la demande permet une nouvelle exécution sans annuler la précédente.'
-        )
+        <>
+          <p>
+            <strong>{plan.notebooks.find((b) => b.id === request?.notebookId)?.name}</strong> ·{' '}
+            {request?.instanceId ?? request?.requested}
+          </p>
+          {t(
+            'Check the job in Fabric first. Clearing the request allows a new run. It does not cancel any running job.'
+          )}
+        </>
       )}
     </Modal>
   );
@@ -188,24 +193,20 @@ function EditorContent() {
     perform,
   } = editor;
   const Content = pages[page];
+  const requests = pendingRequests(plan);
   if (!readable) {
     return (
       <div className="loading">
-        <Feedback error>
-          {t(
-            'Read access is required. Your draft has not been discarded.',
-            'Accès en lecture requis. Votre brouillon est conservé.'
-          )}
-        </Feedback>
+        <Feedback error>{t('Read access is required. Your draft has not been discarded.')}</Feedback>
         <Button
           disabled={busy}
           onClick={() =>
-            void perform(t('Checking permissions', 'Vérification des droits'), async () => {
+            void perform(t('Checking permissions'), async () => {
               await refreshPermissions();
             })
           }
         >
-          {t('Retry', 'Réessayer')}
+          {t('Retry')}
         </Button>
       </div>
     );
@@ -228,53 +229,52 @@ function EditorContent() {
                 value={key}
                 key={key}
               >
-                {t(key, french[key])}
+                {t(key)}
               </Tab>
             );
           })}
         </TabList>
-        <span className="context-hint">
-          {dirty ? t('Unsaved changes', 'Modifications en cours') : gateway.context.workspace.name}
-        </span>
+        <span className="context-hint">{dirty ? t('Unsaved changes') : gateway.context.workspace.name}</span>
       </div>
       {!gateway.context.canWrite ? (
-        <Feedback>
-          {t(
-            'Read-only. You can inspect this plan, its history and its schedules.',
-            'Lecture seule. Le plan, l’historique et les horaires restent consultables.'
-          )}
-        </Feedback>
+        <Feedback>{t('Read-only. You can inspect this plan, its history and its schedules.')}</Feedback>
       ) : null}
       {dirty && page !== 'Configuration' ? (
-        <Feedback>
-          {t(
-            'Save or discard your configuration changes before editing other settings.',
-            'Enregistrez ou ignorez les modifications avant de changer les paramètres.'
-          )}
-        </Feedback>
+        <Feedback>{t('Save or discard your configuration changes before editing other settings.')}</Feedback>
       ) : null}
-      {plan.pending ? (
+      {requests.length ? (
         <div className="pending" role="status">
-          <span>
-            {t('Run requested', 'Exécution demandée')} :{' '}
-            {plan.pending.instanceId ?? t('ID not received', 'ID non reçu')}{' '}
-            {polling ? t('(monitoring)', '(suivi)') : ''}
-          </span>
-          {writable && !polling ? (
-            <Button
-              size="small"
-              disabled={busy || loading || dirty}
-              onClick={() => show({ kind: 'release' })}
-            >
-              {t('Review request', 'Vérifier la demande')}
-            </Button>
-          ) : null}
+          {requests.map((request) => {
+            const book = plan.notebooks.find((b) => b.id === request.notebookId)!;
+            const tracking = polling && !!request.instanceId;
+            return (
+              <div className="request-row" key={request.notebookId}>
+                <span>
+                  {t('Run requested')} · <BookName book={book} />
+                </span>
+                <span>
+                  <code>{request.instanceId ?? t('ID not received')}</code> · {utc(request.requested)} UTC{' '}
+                  {tracking ? t('(monitoring)') : ''}
+                </span>
+                {writable && !tracking ? (
+                  <Button
+                    size="small"
+                    disabled={busy || loading || dirty}
+                    aria-label={`${t('Review request')} ${book.name}`}
+                    onClick={() => show({ kind: 'release', request })}
+                  >
+                    {t('Review request')}
+                  </Button>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {inventory.problems.length ? (
         <details className="issues">
           <summary>
-            {t('Incomplete inventory', 'Inventaire incomplet')} ({inventory.problems.length})
+            {t('Incomplete inventory')} ({inventory.problems.length})
           </summary>
           {inventory.problems.map((p) => (
             <p key={p}>{p}</p>
@@ -294,7 +294,7 @@ function EditorContent() {
             size="small"
             appearance="subtle"
             icon={<DismissRegular />}
-            aria-label={t('Dismiss', 'Fermer')}
+            aria-label={t('Dismiss')}
             onClick={() => notify(undefined)}
           />
         </div>
@@ -320,7 +320,7 @@ function EditorContent() {
           >
             <Suspense
               fallback={
-                <Modal drawer title={t('Loading', 'Chargement')} footer={null}>
+                <Modal drawer title={t('Loading')} footer={null}>
                   <Loading />
                 </Modal>
               }
@@ -338,7 +338,7 @@ function Loading() {
   const t = useWords();
   return (
     <div role="status" className="loading">
-      {t('Opening FabricPRA...', 'Ouverture de FabricPRA...')}
+      {t('Opening FabricPRA...')}
       <ProgressBar />
     </div>
   );
@@ -368,10 +368,8 @@ class Boundary extends Component<{ children: ReactNode }> {
   render() {
     return this.state.failed ? (
       <div role="alert" className="loading">
-        {this.context('Unable to display this plan.', 'Impossible d’afficher ce plan.')}{' '}
-        <Button onClick={() => location.reload()}>
-          {this.context('Reload FabricPRA', 'Recharger FabricPRA')}
-        </Button>
+        {this.context('Unable to display this plan.')}{' '}
+        <Button onClick={() => location.reload()}>{this.context('Reload FabricPRA')}</Button>
       </div>
     ) : (
       this.props.children
@@ -415,7 +413,7 @@ function App({
           {failure ? (
             <div className="loading">
               <Feedback error>{failure}</Feedback>
-              <Button onClick={() => retry((v) => v + 1)}>{t('Retry', 'Réessayer')}</Button>
+              <Button onClick={() => retry((v) => v + 1)}>{t('Retry')}</Button>
             </div>
           ) : data ? (
             <Loaded data={data} modified={modified} {...options} />
@@ -427,8 +425,6 @@ function App({
     </FluentProvider>
   );
 }
-const inEnglish = (en: string) => en;
-const inFrench = (_en: string, fr: string) => fr;
 
 export function renderEditor(
   mount: HTMLElement,
@@ -440,7 +436,7 @@ export function renderEditor(
   let key = 0,
     closed = false,
     dark = initialDark,
-    fr = navigator.language.toLowerCase().startsWith('fr');
+    fr = false;
   const flip = () => {
     dark = !dark;
     render();
@@ -463,7 +459,7 @@ export function renderEditor(
         dark={dark}
         fr={fr}
         flip={flip}
-        language={language}
+        language={localPack ? language : undefined}
       />
     );
   };

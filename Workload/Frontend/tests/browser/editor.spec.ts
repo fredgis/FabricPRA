@@ -25,6 +25,43 @@ test.afterEach(({ page }) => {
   expect(errors.get(page)).toEqual([]);
 });
 
+test('edits a linked notebook in Configuration, reviews the table diff and keeps the ID and schedule', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(button(page, 'New notebook')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Edit existing').click();
+  const notebook = page.getByRole('combobox', { name: 'Backup notebook' });
+  const id = await notebook.inputValue();
+  await expect(page.getByRole('checkbox', { name: 't_region' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 't_region' }).uncheck();
+  await page.getByRole('checkbox', { name: 't_customer' }).check();
+  await expect(button(page, 'Deploy')).toHaveCount(0);
+  await button(page, 'Update notebook').click();
+  const review = page.getByRole('dialog');
+  await expect(review).toContainText('t_region');
+  await expect(review).toContainText('t_customer');
+  await expect(review).toContainText('Morning recovery point');
+  await button(page, 'Cancel').click();
+  await expect(page.getByRole('checkbox', { name: 't_customer' })).toBeChecked();
+  await button(page, 'Update notebook').click();
+  await button(page, 'Confirm update').click();
+  await expect(review).toHaveCount(0);
+  await expect(notebook).toHaveValue(id);
+  await expect(button(page, 'Update notebook')).toBeDisabled();
+  await tab(page, 'Notebooks');
+  await expect(page.locator('.books>li')).toHaveCount(4);
+  await expect(page.getByRole('switch', { name: 'Enable Morning recovery point' })).toBeChecked();
+  await button(page, 'Edit configuration').click();
+  await expect(notebook).toHaveValue(id);
+  await expect(page.getByRole('checkbox', { name: 't_region' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 't_customer' })).toBeChecked();
+  await button(page, 'New notebook').click();
+  await expect(button(page, 'Deploy')).toBeVisible();
+  await tab(page, 'Executions');
+  await expect(page.locator('.jobs tbody tr')).toHaveCount(12);
+});
+
 test('selection, validation, deployment and a single explicit execution', async ({ page }) => {
   await open(page);
   await page.getByRole('checkbox', { name: 't_customer' }).check();
@@ -59,8 +96,9 @@ test('can deploy while monitoring without losing the schedule or a newer draft',
   await button(page, 'Run backup').click();
   await expect(page.getByText(/Run requested/)).toBeVisible();
   await tab(page, 'Configuration');
-  await page.getByRole('checkbox', { name: 't_customer' }).check();
   await expect(button(page, 'Execute')).toBeDisabled();
+  await page.getByRole('checkbox', { name: 't_customer' }).check();
+  await expect(button(page, 'Execute')).toBeEnabled();
   await button(page, 'Deploy').click();
   await button(page, 'Skip').click();
   await page.getByRole('textbox', { name: 'Folder path' }).fill('next-draft');
@@ -72,6 +110,48 @@ test('can deploy while monitoring without losing the schedule or a newer draft',
   await expect(page.locator('.books>li')).toHaveCount(5);
   await tab(page, 'Schedules');
   await expect(page.getByRole('switch', { name: 'Enable Morning recovery point' })).toBeChecked();
+});
+
+test('refreshes live execution state and starts B while A is monitored without reposting A', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-06-17T10:00:00Z') });
+  await open(page);
+  await page.clock.pauseAt(new Date('2026-06-17T10:01:00Z'));
+  await button(page, 'Execute').click();
+  await button(page, 'Run backup').click();
+  await expect(page.getByText(/Run requested/)).toBeVisible();
+  await expect(button(page, 'Refresh')).toBeEnabled();
+  await button(page, 'Refresh').click();
+  const rows = page.locator('.jobs tbody tr');
+  await expect(rows).toHaveCount(13);
+  const first = await rows.first().locator('button[title]').getAttribute('title');
+  await expect(rows.first()).toContainText('Queued');
+  await page.clock.fastForward(1600);
+  await tab(page, 'Notebooks');
+  await expect(button(page, 'Run')).toBeDisabled();
+  await page.locator('.books .item-button').nth(1).click();
+  await button(page, 'Run').click();
+  await button(page, 'Run backup').click();
+  await expect(page.locator('.pending')).toContainText(first!);
+  const status = page.getByRole('combobox', { name: 'Filter by status' });
+  await status.selectOption('queued');
+  await button(page, 'Refresh RPO/RTO').click();
+  await expect(rows).toHaveCount(1);
+  const second = await rows.first().locator('button[title]').getAttribute('title');
+  expect(second).not.toBe(first);
+  await expect(page.locator('.pending')).toContainText(second!);
+  await page.clock.fastForward(3000);
+  await button(page, 'Refresh').click();
+  await expect(status).toHaveValue('queued');
+  await expect(page.locator('.pending')).not.toContainText(first!);
+  await expect(page.locator('.pending')).toContainText(second!);
+  await status.selectOption('');
+  await expect(rows).toHaveCount(14);
+  await page.clock.fastForward(2200);
+  await expect(page.locator('.pending')).toHaveCount(0);
+  await expect(rows.nth(0)).toContainText('Verified');
+  await expect(rows.nth(1)).toContainText('Verified');
 });
 
 test('prepares a named-layout notebook alongside its v0.2 original without moving the existing trigger', async ({
@@ -109,10 +189,16 @@ test('keyboard navigation, empty and read-only plans, theme and language', async
   await expect(button(page, 'Deploy')).toBeDisabled();
   await button(page, 'Switch theme').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await button(page, 'Switch to French').click();
-  await expect(page.getByText('Explorateur OneLake')).toBeVisible();
-  await tab(page, 'Planifications');
-  await expect(button(page, 'Nouvel horaire')).toHaveCount(0);
+  const locale = button(page, 'Switch to French');
+  if (await locale.count()) {
+    const original = await page.locator('.explorer h2').innerText();
+    await locale.click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+    await expect(page.locator('.explorer h2')).not.toHaveText(original);
+    await page.locator('.preferences button').first().click();
+  }
+  await tab(page, 'Schedules');
+  await expect(button(page, 'New schedule')).toHaveCount(0);
 });
 
 test('draft, assignment, shared schedule state, pause, edit and deletion', async ({ page }) => {
@@ -219,7 +305,7 @@ for (const viewport of [
           name === 'Configuration'
             ? 'Selected sources'
             : name === 'Executions'
-              ? 'Verified copies'
+              ? 'Last successful backup'
               : name === 'Schedules'
                 ? 'Morning recovery point'
                 : 'Run history'
@@ -227,7 +313,7 @@ for (const viewport of [
         const overflow = await page.evaluate(() =>
           Array.from(
             document.querySelectorAll(
-              'body,main,.content,.pane,.tree-search,.fields,.fields>.fui-Field,.builder-body,.nav,.ribbon,.toolbar,.point,.master,.week,.book-detail'
+              'body,main,.content,.pane,.tree-search,.fields,.fields>.fui-Field,.builder-body,.nav,.ribbon,.toolbar,.comparison,.table-scroll,.master,.week,.book-detail'
             )
           )
             .filter((node) => node.scrollWidth - node.clientWidth > 2)
@@ -248,6 +334,7 @@ test('host routing never substitutes samples for a connected item', async ({ pag
 
 test('capture the built editor', async ({ page }) => {
   test.skip(!process.env.PRA_CAPTURE, 'Only regenerate public screenshots on request.');
+  await page.clock.setFixedTime(new Date('2026-02-27T10:00:00Z'));
   const capture = async (name: string) => {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
@@ -258,9 +345,20 @@ test('capture the built editor', async ({ page }) => {
   await open(page);
   await expect(page.locator('.code-view')).toBeVisible();
   await capture('configuration');
+  await button(page, 'Edit existing').click();
+  await page.getByRole('checkbox', { name: 't_region' }).uncheck();
+  await page.getByRole('checkbox', { name: 't_customer' }).check();
+  await button(page, 'Update notebook').click();
+  await expect(button(page, 'Confirm update')).toBeVisible();
+  await capture('edit-notebook');
+  await open(page);
   await tab(page, 'Executions');
   await expect(button(page, 'Review copy')).toBeVisible();
   await capture('executions');
+  await button(page, 'Switch theme').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await capture('executions-dark');
+  await button(page, 'Switch theme').click();
   await button(page, 'Recovery objectives').click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Refresh RPO/RTO' })).toBeVisible();
   await capture('objectives');

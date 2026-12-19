@@ -30,7 +30,7 @@ export function period(filters: HistoryFilters, now: number) {
 export function choices(plan: Plan, workspace: Item) {
   const workspaces = new Map([[workspace.id, workspace.name]]);
   const sources = new Map<string, string>();
-  for (const book of plan.notebooks) {
+  for (const book of [...plan.notebooks, ...(plan.previousNotebooks ?? [])]) {
     const target = book.restore?.target.workspace;
     if (target) workspaces.set(target.id, target.name);
     for (const source of book.sources) sources.set(keyOf(source), `${source.lake.name}/${source.path}`);
@@ -89,5 +89,44 @@ export function historyRows(inventory: Inventory, filters: HistoryFilters, start
 export function nextBackup(plan: Plan, inventory: Inventory, now: number) {
   const { rows } = reconcile(plan, inventory, now);
   if (rows.some(({ status }) => status === 'unknown' || status === 'unsupported')) return undefined;
-  return upcoming(rows, now, 1)[0]?.date ?? null;
+  return upcoming(rows, now, 1)[0] ?? null;
+}
+
+export function historyCsv(inventory: Inventory, filters: HistoryFilters, now: number, workspace: Item) {
+  const { start, end } = period(filters, now);
+  const rows = historyRows(inventory, filters, start, end);
+  const names = new Map(inventory.available.map((n) => [n.id, n.name]));
+  const quote = (input: string | undefined) => {
+    const text = input ?? '';
+    const safe = /^\s*[=+@-]/.test(text) ? `'${text}` : text;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  return [
+    [
+      'Execution ID',
+      'Status',
+      'Notebook',
+      'Workspace',
+      'Started (UTC)',
+      'Ended (UTC)',
+      'Notebook ID',
+      'Job',
+      'Recovery point',
+      'Manifest SHA-256',
+    ],
+    ...rows.map((r) => [
+      r.id,
+      r.status,
+      names.get(r.book.id) ?? r.book.name,
+      r.book.restore?.target.workspace.name ?? workspace.name,
+      r.started,
+      r.ended,
+      r.book.id,
+      r.book.restore ? 'Restore test' : 'Backup',
+      r.receipt?.point,
+      r.receipt?.hash,
+    ]),
+  ]
+    .map((row) => row.map(quote).join(','))
+    .join('\r\n');
 }

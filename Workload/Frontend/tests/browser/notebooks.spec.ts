@@ -26,17 +26,16 @@ test('keeps external notebooks read-only and supports keyboard row expansion in 
   await expect(detail).toContainText('No Fabric schedules for this notebook.');
   await expect(detail.getByRole('button', { name: /Run|Schedule|Assign|Unlink/ })).toHaveCount(0);
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.getByRole('button', { name: 'Switch to French' }).click();
-  await expect(page.getByRole('radio', { name: 'Tout l’espace' })).toBeChecked();
-  await expect(detail).toContainText('Notebook externe');
-  await page.getByRole('button', { name: 'Changer de thème' }).click();
+  await expect(page.getByRole('radio', { name: 'All workspace' })).toBeChecked();
+  await expect(detail).toContainText('External notebook');
+  await page.getByRole('button', { name: 'Switch theme' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('radio', { name: 'Notebooks PRA' }).check();
-  await expect(detail).toContainText('Historique');
-  await expect(page.getByRole('list', { name: 'Autres notebooks de l’espace' })).not.toContainText(
+  await page.getByRole('radio', { name: 'PRA notebooks' }).check();
+  await expect(detail).toContainText('Run history');
+  await expect(page.getByRole('list', { name: 'Other workspace notebooks' })).not.toContainText(
     'Retail forecast'
   );
-  for (const name of ['Notebooks', 'Planifications']) {
+  for (const name of ['Notebooks', 'Schedules']) {
     await tab(page, name);
     await expect(page.getByRole('tabpanel', { name })).toContainText('UTC');
     const overflow = await page

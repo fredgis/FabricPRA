@@ -1,17 +1,19 @@
 import { useId, useState } from 'react';
 import { Button } from '@fluentui/react-components';
+import { Button as FabricButton } from '@fabric-msft/fabric-react';
 import {
   ArrowClockwiseRegular,
   CalendarClockRegular,
   ChevronDownRegular,
   ChevronRightRegular,
+  EditRegular,
   NotebookColor,
   OpenRegular,
   PlayRegular,
   WarningRegular,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
-import { utc } from '../model';
+import { pendingFor, utc } from '../model';
 import type { CatalogRow } from '../notebookCatalog';
 import { canReadBook, canSchedule, upcoming, type ScheduleRow } from '../schedules';
 import { State } from './common';
@@ -40,15 +42,15 @@ export function NotebookStatus({ row }: { row: CatalogRow }) {
       <span className="attention">
         <WarningRegular aria-hidden />{' '}
         {row.state === 'denied'
-          ? t('Access denied', 'Accès refusé')
+          ? t('Access denied')
           : row.state === 'missing'
-            ? t('Not found', 'Introuvable')
+            ? t('Not found')
             : row.state === 'available'
-              ? t('History unavailable', 'Historique indisponible')
-              : t('Unavailable', 'Indisponible')}
+              ? t('History unavailable')
+              : t('Unavailable')}
         {row.lastSeen ? (
           <small>
-            {t('Last seen', 'Dernière lecture')} · {utc(row.lastSeen)} UTC
+            {t('Last seen')} · {utc(row.lastSeen)} UTC
           </small>
         ) : null}
       </span>
@@ -56,21 +58,32 @@ export function NotebookStatus({ row }: { row: CatalogRow }) {
   return (
     <span>
       {!row.managed
-        ? t('External · read-only', 'Externe · lecture seule')
+        ? t('External · read-only')
         : !row.book
-          ? t('PRA · not in this plan', 'PRA · hors plan')
+          ? t('PRA · not in this plan')
           : row.book.restore
-            ? t('Restore test', 'Test de reprise')
+            ? t('Restore test')
             : row.book.retry
-              ? t('Backup retry', 'Nouvel essai')
-              : t('Linked to this plan', 'Lié à ce plan')}
+              ? t('Backup retry')
+              : t('Linked to this plan')}
     </span>
   );
 }
 
 export function NotebookCommands({ row, compact = false }: { row: NotebookEntry; compact?: boolean }) {
-  const { gateway, inventory, plan, writable, canExecute, dirty, busy, loading, refreshFailed, show } =
-    useEditor();
+  const {
+    gateway,
+    inventory,
+    plan,
+    writable,
+    canExecute,
+    dirty,
+    busy,
+    loading,
+    refreshFailed,
+    show,
+    editNotebook,
+  } = useEditor();
   const t = useWords();
   const book = row.book;
   const enabled = row.state === 'available' && !refreshFailed && (!book || canReadBook(inventory, book.id));
@@ -79,26 +92,47 @@ export function NotebookCommands({ row, compact = false }: { row: NotebookEntry;
     <div className="actions">
       {writable && row.managed && book && canSchedule(book) ? (
         <>
-          <Button
+          {!compact ? (
+            <Button
+              appearance="subtle"
+              disabled={locked}
+              icon={<EditRegular />}
+              onClick={() => editNotebook(book)}
+            >
+              {t('Edit configuration')}
+            </Button>
+          ) : null}
+          <FabricButton
+            role="button"
             appearance={compact ? 'subtle' : 'primary'}
             size={compact ? 'small' : 'medium'}
-            disabled={locked || !!plan.pending}
-            aria-label={compact ? `${t('Run', 'Exécuter')} ${row.name}` : undefined}
-            icon={<PlayRegular />}
-            onClick={() => show({ kind: 'execute', book })}
+            disabled={locked || !!pendingFor(plan, book.id)}
+            aria-label={compact ? `${t('Run')} ${row.name}` : undefined}
+            title={
+              pendingFor(plan, book.id)
+                ? 'A request for this notebook is already pending. Refresh its history.'
+                : undefined
+            }
+            aria-disabled={locked || !!pendingFor(plan, book.id)}
+            onClick={() => {
+              if (!locked && !pendingFor(plan, book.id)) show({ kind: 'execute', book });
+            }}
           >
-            {t('Run', 'Exécuter')}
-          </Button>
+            <span slot="start" aria-hidden>
+              <PlayRegular />
+            </span>
+            {t('Run')}
+          </FabricButton>
           {compact ? (
             <Button
               appearance="subtle"
               size="small"
               disabled={locked || row.scheduleState !== 'ready'}
-              aria-label={`${t('Schedule', 'Planifier')} ${row.name}`}
+              aria-label={`${t('Schedule')} ${row.name}`}
               icon={<CalendarClockRegular />}
               onClick={() => show({ kind: 'edit', book })}
             >
-              {t('Schedule', 'Planifier')}
+              {t('Schedule')}
             </Button>
           ) : null}
         </>
@@ -110,7 +144,7 @@ export function NotebookCommands({ row, compact = false }: { row: NotebookEntry;
           target="_blank"
           href={`https://app.fabric.microsoft.com/groups/${row.workspaceId}/synapsenotebooks/${row.id}`}
         >
-          <OpenRegular aria-hidden /> {t('Open in Fabric', 'Ouvrir dans Fabric')}
+          <OpenRegular aria-hidden /> {t('Open in Fabric')}
         </a>
       ) : null}
     </div>
@@ -146,7 +180,7 @@ export function NotebookRow({
           size="small"
           aria-expanded={expanded}
           aria-controls={region}
-          aria-label={`${expanded ? t('Collapse', 'Réduire') : t('Expand', 'Développer')} ${row.name} · ${row.id}`}
+          aria-label={`${expanded ? t('Collapse') : t('Expand')} ${row.name} · ${row.id}`}
           onClick={() => {
             select();
             toggle(!expanded);
@@ -155,11 +189,7 @@ export function NotebookRow({
         <button className="item-button" aria-pressed={active} onClick={select}>
           <NotebookName name={row.name} />
           <small>
-            {loading && row.book && !row.lastSeen ? (
-              t('Reading...', 'Lecture...')
-            ) : (
-              <NotebookStatus row={row} />
-            )}
+            {loading && row.book && !row.lastSeen ? t('Reading...') : <NotebookStatus row={row} />}
             {' · '}
             {row.id.slice(0, 8)}
           </small>
@@ -176,23 +206,23 @@ export function NotebookRow({
           <RunStrip runs={row.runs} compact stale={row.stale} />
         </div>
       ) : row.book && !row.stale && !loading ? (
-        <small>{t('No run reported', 'Aucune exécution signalée')}</small>
+        <small>{t('No run reported')}</small>
       ) : null}
       <div className="notebook-next">
         {row.scheduleState !== 'none' ? (
           <small>
             <CalendarClockRegular aria-hidden />{' '}
             {row.scheduleState === 'reading'
-              ? t('Reading schedules…', 'Lecture des horaires…')
+              ? t('Reading schedules…')
               : row.scheduleState === 'failed'
-                ? t('Schedules unavailable', 'Horaires indisponibles')
+                ? t('Schedules unavailable')
                 : row.scheduleState === 'idle'
-                  ? t('Select to read schedules', 'Sélectionnez pour lire les horaires')
+                  ? t('Select to read schedules')
                   : next
-                    ? `${t('Next', 'Départ')} · ${utc(next.date.toISOString())} UTC`
+                    ? `${t('Next')} · ${utc(next.date.toISOString())} UTC`
                     : row.rules.some((r) => ['unsupported', 'missing'].includes(r.status))
-                      ? t('Check schedules in Fabric', 'Vérifiez les horaires dans Fabric')
-                      : t('No active schedule', 'Aucun horaire actif')}
+                      ? t('Check schedules in Fabric')
+                      : t('No active schedule')}
           </small>
         ) : null}
         {retryable && !loading ? (
@@ -200,13 +230,13 @@ export function NotebookRow({
             size="small"
             disabled={busy}
             icon={<ArrowClockwiseRegular />}
-            aria-label={`${t('Retry', 'Réessayer')} ${row.name}`}
+            aria-label={`${t('Retry')} ${row.name}`}
             onClick={() => {
               select();
               retry();
             }}
           >
-            {t('Retry', 'Réessayer')}
+            {t('Retry')}
           </Button>
         ) : null}
       </div>
@@ -214,7 +244,7 @@ export function NotebookRow({
         <small>{row.id}</small>
         {row.book ? (
           <small>
-            {row.book.sources.length} {t('sources', 'sources')} ·{' '}
+            {row.book.sources.length} {t('sources')} ·{' '}
             {row.book.restore?.target.lake.name ?? row.book.destination.container}
           </small>
         ) : null}

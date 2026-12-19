@@ -140,7 +140,7 @@ export class DemoGateway implements Gateway {
   private plan = emptyPlan(this.context);
   private jobs: Run[] = [];
   private readonly schedules: Record<string, NativeSchedule[]> = {};
-  private readonly submissions = new Map<string, number>();
+  private readonly submissions = new Map<string, { time: number; sequence: number }>();
   private readonly cleaned = new Set<string>();
 
   static async create(options = new URLSearchParams()) {
@@ -240,7 +240,7 @@ export class DemoGateway implements Gateway {
     validateSelection(spec);
   }
   async inventory(plan: Plan): Promise<Inventory> {
-    for (const [jobId, time] of this.submissions) {
+    for (const [jobId, { time, sequence }] of this.submissions) {
       const run = this.jobs.find((r) => r.id === jobId);
       if (!run) continue;
       const elapsed = Date.now() - time;
@@ -248,15 +248,7 @@ export class DemoGateway implements Gateway {
         const start = (Date.parse(run.started) - demoTime) / 60000;
         const prior = run.book.retry ?? run.book.restore;
         const original = prior && this.jobs.find((j) => j.receipt?.hash === prior.digest)?.receipt;
-        const result = await simulatedRun(
-          plan,
-          run.book,
-          100 + this.jobs.length,
-          start,
-          4 / 60,
-          'verified',
-          original
-        );
+        const result = await simulatedRun(plan, run.book, sequence, start, 4 / 60, 'verified', original);
         Object.assign(run, result, {
           id: jobId,
           started: run.started,
@@ -279,6 +271,16 @@ export class DemoGateway implements Gateway {
   async deploy(book: Deployment) {
     return { id: crypto.randomUUID(), name: book.name };
   }
+  async replaceNotebook(before: Deployment, after: Deployment) {
+    if (
+      !this.context.canExecute ||
+      before.id !== after.id ||
+      !this.plan.notebooks.some((b) => b.id === before.id && b.signature === before.signature)
+    )
+      throw new Error('Select a linked backup notebook.');
+    if (this.jobs.some((j) => this.submissions.has(j.id) && j.book.id === before.id))
+      throw new Error('This notebook is still running.');
+  }
   async run(book: Deployment) {
     const instanceId = crypto.randomUUID();
     this.jobs.unshift({
@@ -287,7 +289,7 @@ export class DemoGateway implements Gateway {
       started: new Date(this.sampleTime).toISOString(),
       status: 'queued',
     });
-    this.submissions.set(instanceId, Date.now());
+    this.submissions.set(instanceId, { time: Date.now(), sequence: 100 + this.jobs.length });
     return { instanceId, retryAfter: 1 };
   }
   async putSchedule(book: string, body: Omit<NativeSchedule, 'id'>, id: string = crypto.randomUUID()) {

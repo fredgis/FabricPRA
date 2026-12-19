@@ -5,6 +5,95 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 const select = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
 const snapshot = new Date('2026-03-09T10:00:00Z');
 
+test('matches the recovery overview, exports filtered history and compares two separate targets', async ({
+  page,
+}) => {
+  await open(page);
+  const cards = page.locator('.metrics > div');
+  await expect(cards).toHaveCount(4);
+  for (const [i, label] of [
+    'Last successful backup',
+    'Success rate',
+    'Next schedule',
+    'Active executions',
+  ].entries())
+    await expect(cards.nth(i)).toContainText(label);
+  await expect(cards.nth(0)).toContainText('08:00 UTC');
+  await expect(cards.nth(1)).toContainText('6 of 8 finished runs');
+  await expect(cards.nth(1).getByRole('img')).toHaveAccessibleName(/6 verified.*1 partial.*1 failed/i);
+  await expect(cards.nth(2).locator('time')).toBeVisible();
+  const goals = page.locator('.comparison');
+  await expect(goals.nth(0)).toContainText('2 h');
+  await expect(goals.nth(1)).toContainText('23 min');
+  for (const [i, over] of [true, false].entries()) {
+    const metric = goals.nth(i);
+    const value = (await metric.locator('.bar-value').boundingBox())!;
+    const marker = (await metric.locator('.plot-target').boundingBox())!;
+    expect(value.x + value.width > marker.x).toBe(over);
+  }
+  const line = await cards.evaluateAll((items) => items.map((i) => i.getBoundingClientRect().top));
+  expect(new Set(line).size).toBe(1);
+  expect((await cards.first().boundingBox())!.y).toBeLessThan((await goals.first().boundingBox())!.y);
+  await expect(page.locator('.jobs thead th')).toHaveText([
+    'ID',
+    'Status',
+    'Notebook',
+    'Workspace',
+    'Started (UTC)',
+    'Duration',
+    'Job',
+    'Details',
+  ]);
+  await select(page, 'Filter by status').selectOption('partial');
+  const exported = page.waitForEvent('download');
+  await button(page, 'Export history').click();
+  const { readFile } = await import('node:fs/promises');
+  const csv = await readFile(await (await exported).path(), 'utf8');
+  expect(csv.trim().split(/\r?\n/)).toHaveLength(2);
+  expect(csv).toContain('partial');
+  const report = page.waitForEvent('download');
+  await button(page, 'Export report').click();
+  const json = JSON.parse(await readFile(await (await report).path(), 'utf8'));
+  expect(json.ageMs).toBe(7200000);
+  expect(json.restoreMs).toBe(1380000);
+  await button(page, 'Manage alerts').click();
+  await expect(page.getByRole('textbox', { name: /Alert owner/ })).toBeFocused();
+});
+
+test('report action stays readable in both themes and objectives remain accessible with forced colors', async ({
+  page,
+}) => {
+  await open(page);
+  const action = button(page, 'Export report');
+  for (const theme of ['light', 'dark']) {
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const contrast = await action.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const luminance = (color: string) => {
+        const [r, g, b] = color
+          .match(/[\d.]+/g)!
+          .map((v) => Number(v) / 255)
+          .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const a = luminance(style.color),
+        b = luminance(style.backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    expect(contrast, theme).toBeGreaterThanOrEqual(4.5);
+    if (theme === 'light') await button(page, 'Switch theme').click();
+  }
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await expect(page.getByRole('img', { name: /RPO:.*over target/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /RTO:.*under target/ })).toBeVisible();
+  const bar = page.locator('.bar-value').first();
+  await expect(bar).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await button(page, 'Manage alerts').press('Enter');
+  await expect(page.getByRole('textbox', { name: /Alert owner/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Manage alerts')).toBeFocused();
+});
+
 // A transparent scrim can still sit inside an opaque portal. Check the composited pixels.
 async function visibleRange(page: Page, left: number, right: number) {
   const png = await page.screenshot({
@@ -48,13 +137,28 @@ test('plan charts compare actual evidence, independently of history filters and 
   ).toBeVisible();
   await expect(charts.locator('.plot-target')).toHaveCount(2);
   await expect(charts.getByRole('button', { name: /Incomplete source/ })).toBeVisible();
-  await expect(charts.locator('.age-plot circle')).not.toHaveCount(1);
+  await tab(page, 'View').click();
+  await button(page, 'Show trends').click();
+  await expect(charts.locator('.age-plot circle').last()).toBeVisible();
+  await button(page, 'Hide trends').click();
+  await tab(page, 'Home').click();
   await expect(page.locator('.metrics')).toContainText('75%');
   await select(page, 'Filter by status').selectOption('partial');
   await expect(page.locator('.jobs tbody tr')).toHaveCount(1);
   await expect(page.getByRole('img', { name: '47/48 files verified' })).toBeVisible();
   await tab(page, 'Help').click();
-  await expect(page.getByRole('link', { name: 'Open documentation' })).toBeVisible();
+  await button(page, 'Open documentation').click();
+  const help = page.getByRole('dialog', { name: 'Documentation' });
+  await expect(help.getByRole('heading', { name: 'Your first backup' })).toBeVisible();
+  await help.getByRole('tab', { name: 'Architecture' }).click();
+  await expect(help.getByRole('img', { name: /FabricPRA architecture/ })).toBeVisible();
+  await help.getByRole('tab', { name: 'Installation' }).click();
+  await expect(help).toContainText('Register.ps1');
+  await help.getByRole('tab', { name: 'Workload' }).click();
+  await expect(help).toContainText('FERemote');
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Open documentation')).toBeFocused();
+  await expect(select(page, 'Filter by status')).toHaveValue('partial');
   await expect(tab(page, 'Executions')).toHaveAttribute('aria-selected', 'true');
   await tab(page, 'Home').click();
   await button(page, 'Recheck permissions').click();
@@ -172,7 +276,7 @@ test('missing and expired evidence cannot show a healthy RTO', async ({ page }) 
   await expect(page.locator('.comparison.within')).toHaveCount(0);
 });
 
-test('pager and current row survive detail and tab changes; French controls reflow at 200% and 400%', async ({
+test('pager and current row survive detail and tab changes; controls reflow at 200% and 400%', async ({
   page,
 }) => {
   await open(page);
@@ -191,19 +295,23 @@ test('pager and current row survive detail and tab changes; French controls refl
   await tab(page, 'Executions').click();
   await expect(rows).toHaveCount(2);
   await button(page, 'Switch theme').click();
-  await button(page, 'Switch to French').click();
-  await expect(tab(page, 'Accueil')).toBeVisible();
-  await expect(page.locator('.comparison').first()).toContainText('Âge du point');
-  await button(page, 'Autres filtres').click();
+  await expect(tab(page, 'Home')).toBeVisible();
+  await expect(page.locator('.comparison').first()).toContainText('Recovery point age');
+  await button(page, 'More filters').click();
   for (const zoom of [2, 4]) {
     await page.setViewportSize({ width: 1280 / zoom, height: 960 / zoom });
-    await button(page, 'Page précédente').click();
+    await button(page, 'Previous page').click();
     await expect(rows).toHaveCount(10);
-    await button(page, 'Page suivante').click();
+    await button(page, 'Next page').click();
     await expect(rows).toHaveCount(2);
-    await button(page, 'Objectifs de reprise').click();
-    await button(page, 'Voir la copie').click();
-    await expect(page.getByRole('dialog', { name: 'Détail de l’exécution' })).toBeVisible();
+    const history = page
+      .getByRole('region', { name: 'Execution history' })
+      .filter({ has: page.locator('table') })
+      .last();
+    expect(await history.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(2);
+    await button(page, 'Recovery objectives').click();
+    await button(page, 'View copy').click();
+    await expect(page.getByRole('dialog', { name: 'Execution details' })).toBeVisible();
     const wide = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll(
@@ -215,7 +323,7 @@ test('pager and current row survive detail and tab changes; French controls refl
     );
     expect(wide).toEqual([]);
     await page.keyboard.press('Escape');
-    await expect(button(page, 'Voir la copie')).toBeFocused();
+    await expect(button(page, 'View copy')).toBeFocused();
     await page.keyboard.press('Escape');
   }
 });

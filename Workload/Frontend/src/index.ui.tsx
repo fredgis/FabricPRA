@@ -2,8 +2,7 @@ import { createWorkloadClient } from '@ms-fabric/workload-client';
 import { FabricGateway } from './clients/FabricGateway';
 import { renderEditor } from './App';
 
-export async function initialize(mount: HTMLElement) {
-  const client = createWorkloadClient();
+export async function initialize(mount: HTMLElement, client = createWorkloadClient()) {
   let modified = false;
   const isDark = (value: { colorScheme: string; name: string }) =>
     (value.colorScheme || value.name).toLowerCase().includes('dark');

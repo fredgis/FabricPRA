@@ -85,18 +85,15 @@ test('only an exact exercise confirmation allows cleanup; historical evidence re
   await expect(page.locator('.jobs tbody tr')).toHaveCount(12);
 });
 
-test('French evidence stays readable at 320px with no recovery writes in read-only mode', async ({
-  page,
-}) => {
+test('Evidence stays readable at 320px with no recovery writes in read-only mode', async ({ page }) => {
   await executions(page, '?readonly');
   await page.getByRole('button', { name: 'Switch theme', exact: true }).click();
-  await page.getByRole('button', { name: 'Switch to French', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.getByRole('button', { name: 'Examiner', exact: true }).click();
-  await expect(dialog(page).getByRole('img', { name: 'Total: 47/48 fichiers vérifiés' })).toBeVisible();
-  await expect(dialog(page)).toContainText('1 fichier non vérifié');
-  await expect(dialog(page)).toContainText('Journal d’exécution');
-  await expect(action(page, 'Relancer les éléments en échec')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Review copy', exact: true }).click();
+  await expect(dialog(page).getByRole('img', { name: 'Total: 47/48 files verified' })).toBeVisible();
+  await expect(dialog(page)).toContainText('1 file not verified');
+  await expect(dialog(page)).toContainText('Run journal');
+  await expect(action(page, 'Retry failed items')).toHaveCount(0);
   const overflow = await dialog(page)
     .locator('.integrity-summary, .transfer-list, .run-journal')
     .evaluateAll((nodes) =>

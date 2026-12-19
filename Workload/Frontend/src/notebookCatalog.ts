@@ -1,4 +1,4 @@
-import { validatePlan } from './model';
+import { pendingFor, validatePlan } from './model';
 import type { Deployment, Gateway, Inventory, Item, Plan, Run } from './types';
 
 export type WorkspaceNotebook = Item & { managed: boolean };
@@ -95,7 +95,7 @@ export function notebookPage(rows: CatalogRow[], all: boolean, search: string, s
 
 export function detachBlocker(plan: Plan, inventory: Inventory, book: Deployment) {
   if (
-    plan.pending?.notebookId === book.id ||
+    pendingFor(plan, book.id) ||
     inventory.runs.some(
       (r) =>
         r.book.workspaceId === book.workspaceId &&
@@ -130,6 +130,7 @@ export async function unlinkMissing(gateway: Gateway, plan: Plan, inventory: Inv
   return gateway.save({
     ...latest,
     notebooks: latest.notebooks.filter((n) => n.id !== linked.id),
+    previousNotebooks: latest.previousNotebooks?.filter((n) => n.id !== linked.id),
     detached: [...(latest.detached ?? []), { bookId: linked.id, at: new Date().toISOString() }],
   });
 }

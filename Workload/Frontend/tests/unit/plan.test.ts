@@ -111,6 +111,45 @@ describe('source and proof boundaries', () => {
 });
 
 describe('commands', () => {
+  it('updates the selected backup in place while keeping triggers and the original restorable revision', async () => {
+    const commands = new PlanCommands(gateway);
+    const book = full.book;
+    const deploy = vi.spyOn(gateway, 'deploy'),
+      run = vi.spyOn(gateway, 'run');
+    const change = { sources: book.sources.slice(1), destination: book.destination };
+    const saved = await commands.updateNotebook(plan, book, change);
+    const current = saved.notebooks.find((b) => b.id === book.id)!;
+    expect(current.name).toBe(book.name);
+    expect(current.sources).toEqual(change.sources);
+    expect(current.signature).not.toBe(book.signature);
+    expect(saved.notebooks).toHaveLength(plan.notebooks.length);
+    expect(saved.rules).toEqual(plan.rules);
+    expect(saved.previousNotebooks).toEqual([book]);
+    expect((await commands.simulate(saved, full, target)).sources).toEqual(book.sources);
+    expect(run).not.toHaveBeenCalled();
+    expect(deploy).not.toHaveBeenCalled();
+    await expect(commands.updateNotebook(plan, book, change)).rejects.toThrow(/changed/i);
+    const reverted = await commands.updateNotebook(saved, current, book);
+    expect(reverted.notebooks.find((b) => b.id === book.id)?.signature).toBe(book.signature);
+    expect(reverted.previousNotebooks).toEqual([current]);
+  });
+
+  it('rejects an edit of an active or unlinked notebook and never promotes an empty selection', async () => {
+    const commands = new PlanCommands(gateway);
+    const [book] = plan.notebooks;
+    const change = { sources: book.sources.slice(1), destination: book.destination };
+    await expect(commands.updateNotebook(plan, { ...book, id: crypto.randomUUID() }, change)).rejects.toThrow(
+      /linked/i
+    );
+    await expect(commands.updateNotebook(plan, book, { ...change, sources: [] })).rejects.toThrow(/source/i);
+    const reserved = await gateway.save({
+      ...plan,
+      pending: { notebookId: book.id, requested: new Date().toISOString() },
+    });
+    await expect(commands.updateNotebook(reserved, book, change)).rejects.toThrow(/pending/i);
+    expect(await gateway.load()).toEqual(reserved);
+  });
+
   it('unblocks a reopened plan only for the exact finished job, not a name, another run or an unknown status', () => {
     const pending = { notebookId: full.book.id, requested: full.started, instanceId: full.id };
     const reopened = { ...plan, pending };
@@ -146,8 +185,51 @@ describe('commands', () => {
     expect(after.rules).toEqual(saved.rules);
     expect(after.pending).toEqual(pending);
     expect((await gateway.inventory(after)).runs).toEqual(runs);
-    await expect(commands.execute(after, () => {})).rejects.toThrow(/pending/);
     expect(run).not.toHaveBeenCalled();
+    const second = await commands.execute(after, () => {});
+    expect(run).toHaveBeenCalledWith(linked.book);
+    const reopened = await gateway.load();
+    expect(reopened.rules).toEqual(saved.rules);
+    await expect(commands.execute(reopened, () => {}, full.book)).rejects.toThrow(/pending/);
+    await expect(commands.execute(reopened, () => {}, linked.book)).rejects.toThrow(/pending/);
+    expect(reconcilePending(reopened, [full]).pending).toMatchObject({
+      notebookId: linked.book.id,
+      instanceId: second.instanceId,
+    });
+    const finished: Run = {
+      ...full,
+      book: linked.book,
+      id: second.instanceId!,
+      status: 'failed',
+      receipt: undefined,
+    };
+    expect(reconcilePending(reopened, [finished]).pending).toEqual(pending);
+    expect(reconcilePending(reopened, [finished, full]).pending).toBeUndefined();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a lost response isolated to its notebook, including after a later submission and reopen', async () => {
+    const [a, b] = plan.notebooks;
+    const commands = new PlanCommands(gateway);
+    const run = vi.spyOn(gateway, 'run').mockRejectedValueOnce(new Error('Timeout'));
+    await expect(commands.execute(plan, () => {}, a)).rejects.toThrow(/No automatic retry/);
+    const pending = (await gateway.load()).pending;
+    const accepted = await commands.execute(await gateway.load(), () => {}, b);
+    const reopened = await gateway.load();
+    await expect(commands.execute(reopened, () => {}, a)).rejects.toThrow(/pending/);
+    await expect(commands.execute(reopened, () => {}, b)).rejects.toThrow(/pending/);
+    const finished = {
+      ...full,
+      book: b,
+      id: accepted.instanceId!,
+      status: 'cancelled' as const,
+      receipt: undefined,
+    };
+    const remaining = reconcilePending(reopened, [finished, full]);
+    expect(remaining.pending).toEqual(pending);
+    await expect(commands.execute(remaining, () => {}, a)).rejects.toThrow(/pending/);
+    await commands.execute(remaining, () => {}, b);
+    expect(run.mock.calls.map(([book]) => book.id)).toEqual([a.id, b.id, b.id]);
   });
 
   it('never runs on deploy, deduplicates deploy and blocks concurrent or uncertain submissions', async () => {
