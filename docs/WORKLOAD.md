@@ -26,7 +26,7 @@ There are two deployments. Your web host serves HTML, JavaScript, styles, screen
 
 | File or directory | Destination | Common mistake |
 | --- | --- | --- |
-| `FabricPRA-v0.8.zip` | Extract it on the machine you use for installation. | Uploading the entire ZIP to Fabric. |
+| `FabricPRA-v0.9.zip` | Extract it on the machine you use for installation. | Uploading the entire ZIP to Fabric. |
 | `site/` | Publish its contents at the root of your dedicated HTTPS site. | Publishing the parent folder so `/assets/` resolves to the wrong place. |
 | `build/out/Org.PRAZoneManager.1.6.0.nupkg` | Upload your own generated package to the Fabric workload catalog. | Installing the CI reference package, which points to a fictitious site and identity. |
 
@@ -41,9 +41,13 @@ Choose **About** beside **Help** to see the editor version and open the GitHub r
 ## From New item to an open editor
 
 1. The operator chooses **Create** or **Workspace > New item**, then **PRA recovery plan**. The host owns the naming dialog and item creation. Cancelling leaves the workspace unchanged.
-2. On success the host sends `item.onCreationSuccess` with the new object's ID. The [workload worker](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/index.worker.ts) asks Fabric to open `/PRAZoneConfig-editor/<item-id>`. Two callbacks for the same item share the in-flight open request. On failure, the worker shows a notification rather than creating another item.
-3. Fabric embeds the [application](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/main.tsx) in an iframe. The [UI entry point](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/index.ui.tsx) reads the host theme and subscribes to changes. Fabric draws the global navigation, search and workspace tabs. The ribbon and the four tabs below it belong to FabricPRA.
-4. The [Fabric adapter](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/clients/FabricGateway.ts) resolves a single item ID, confirms its type and workspace, checks permissions and requests its definition. A new item may not have a plan part yet. A failed request or a definition from another workspace stops the load instead of creating an empty replacement.
+2. On success the host sends `item.onCreationSuccess` with the new object's ID. The [workload worker](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/index.worker.ts) asks Fabric to open `/PRAZoneConfig-editor/<item-id>`. Two callbacks for the same item share the in-flight open request. On failure, the worker shows a notification rather than creating another item.
+3. Fabric embeds the [application](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/main.tsx) in an iframe. The [UI entry point](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/index.ui.tsx) reads the host theme and subscribes to changes. Fabric draws the global navigation, search and workspace tabs. The ribbon and the five tabs below it belong to FabricPRA.
+4. The [Fabric adapter](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/clients/FabricGateway.ts) resolves a single item ID, confirms its type and workspace, checks permissions and requests its definition. A new item may not have a plan part yet. A failed request or a definition from another workspace stops the load instead of creating an empty replacement.
+
+The opening screen appears while the editor loads. **Opening the workspace** covers the connection and permission check. **Reading the backup plan** covers the item definition. If a read fails, **Retry** starts another read, not a Spark run. There is no timed delay or simulated percentage.
+
+![The editor waiting for the plan definition in an isolated host fixture](images/opening.png)
 
 ![Configuration on arrival: an unchecked OneLake tree and a separate action to load the saved selection](images/new-notebook.png)
 
@@ -62,7 +66,9 @@ The SDK starts a worker for host actions and a UI for the visible editor. The wo
 | `item.tab.onDelete` or `item.tab.onDestroy` | Unmounts the editor. This handler never deletes ADLS data or cancels a running job. |
 | `pra.openObjectives` | Opens the correct item with `view=objectives` and takes the owner to its monitored recovery scope. |
 
-Opening another item through a same-origin navigation creates a new editor state. Switching between **Configuration**, **Executions**, **Schedules** and **Notebooks** within one item does not. The ribbon stays mounted, so you can see a deployment finish from another tab. Choose **Set schedule** there if you want to configure the new notebook.
+Opening another item through a same-origin navigation creates a new editor state. Switching between **Configuration**, **Executions**, **PRA Insights**, **Schedules** and **Notebooks** within one item does not. The ribbon stays mounted, so you can see a deployment finish from another tab. Choose **Set schedule** there if you want to configure the new notebook.
+
+**PRA Insights** reads the plan's available job history. It does not deploy a report or semantic model. Open a [backup or table map](QUICKSTART.md#map-backups-and-tables) and export it locally as Markdown or JSON. The map describes recorded evidence, not a live storage check.
 
 ![The notebook deployment remains visible while you inspect the existing recovery scope](images/deploying.png)
 
@@ -129,7 +135,7 @@ To update the editor, publish the site under the same hostname and reopen the it
 | Environment | What it can tell you | What it cannot tell you |
 | --- | --- | --- |
 | [Standalone demo](https://pra.asmdb.cloud/demo) | How to select sources, read the timeline and try an interrupted restore. Reload resets its sample data. | Whether your tenant accepted the workload or Spark can write to your container. |
-| [Browser host fixture](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/tests/browser/host.spec.ts) | How the editor and worker respond to creation, cancellation, theme, focus and tab events on both supported parent origins. | Whether a signed-in user has permission in either portal. The fixture handles the requests locally. |
+| [Browser host fixture](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/tests/browser/host.spec.ts) | How the editor and worker respond to creation, cancellation, theme, focus and tab events on both supported parent origins. | Whether a signed-in user has permission in either portal. The fixture handles the requests locally. |
 | Your Fabric workspace | Whether the catalog, Entra registration, host and permissions work together. | Whether your data can be recovered until you actually restore and read it back. |
 
 Outside an iframe, `/PRAZoneConfig-editor/<item-id>` asks you to open the item from Fabric. It does not fall back to the demo. If the demo works but your item does not open, check the active package's hostname, the SPA fallback for the editor path, the allowed frame origins and the Entra redirects. If you can open the item but cannot run it, start with **Recheck permissions**.

@@ -14,6 +14,7 @@ import {
 import { useEditor, useWords } from '../context/WorkloadContext';
 import { count, displayDuration, duration, metrics, utc, pendingFor } from '../model';
 import type { Run } from '../types';
+import { backupKey } from '../insights';
 import { BookName, Feedback, State, bytes } from './common';
 import { choices, historyRows, nextBackup, period } from './executionHistory';
 import ExecutionFilters from './ExecutionFilters';
@@ -276,7 +277,19 @@ function HistoryTable({ runs, latest }: { runs: Run[]; latest?: Run }) {
                     </button>
                   </td>
                   <td>
-                    <BookName book={run.book} />
+                    {run.book.restore ? (
+                      <BookName book={run.book} />
+                    ) : (
+                      <button
+                        className="text-button backup-link"
+                        title={t('Backup map')}
+                        onClick={() =>
+                          show({ kind: 'map', selection: { kind: 'backup', key: backupKey(run) } })
+                        }
+                      >
+                        <BookName book={run.book} />
+                      </button>
+                    )}
                   </td>
                   <td>{run.book.restore?.target.workspace.name ?? gateway.context.workspace.name}</td>
                   <td>

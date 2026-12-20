@@ -1,6 +1,6 @@
 import { ArrowRightRegular, CheckmarkCircleRegular, WarningRegular } from '@fluentui/react-icons';
-import { useWords } from '../context/WorkloadContext';
-import { backupPaths, count, displayDuration, recoveryPaths } from '../model';
+import { useEditor, useWords } from '../context/WorkloadContext';
+import { backupPaths, count, displayDuration, keyOf, recoveryPaths } from '../model';
 import { exerciseId, journalFailure } from '../recoveryEvidence';
 import type { Check, Deployment, Run } from '../types';
 import { bytes } from './common';
@@ -130,6 +130,7 @@ function CheckResult({ check }: { check: Check }) {
 
 export function ObjectChecks({ run, preview }: { run: Run; preview?: Deployment }) {
   const t = useWords();
+  const { show } = useEditor();
   const { receipt, book } = run;
   if (!receipt) return null;
   const origin = backupPaths(book);
@@ -144,7 +145,17 @@ export function ObjectChecks({ run, preview }: { run: Run; preview?: Deployment 
           <li key={c.source}>
             <div className="transfer-heading">
               <SourceIcon kind={source.kind} />
-              <strong>{name}</strong>
+              {!restore && source.kind === 'delta' ? (
+                <button
+                  className="text-button table-map-link"
+                  title={t('Table map')}
+                  onClick={() => show({ kind: 'map', selection: { kind: 'source', key: keyOf(source) } })}
+                >
+                  {name}
+                </button>
+              ) : (
+                <strong>{name}</strong>
+              )}
               <b>
                 {c.verified}/{c.files}
               </b>

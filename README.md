@@ -1,16 +1,31 @@
 ![FabricPRA: OneLake backup and recovery for Microsoft Fabric](docs/images/banner.png)
 
-[![Release v0.8](https://img.shields.io/badge/release-v0.8-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.8)
+[![Release v0.9](https://img.shields.io/badge/release-v0.9-117865)](https://github.com/fredgis/FabricPRA/releases/tag/v0.9)
 [![License: MIT](https://img.shields.io/badge/license-MIT-354954)](LICENSE)
 [![Microsoft Fabric](https://img.shields.io/badge/Microsoft_Fabric-Extensibility_Toolkit-117865)](https://learn.microsoft.com/fabric/extensibility-toolkit/extensibility-toolkit-overview)
 
 FabricPRA backs up OneLake files and Delta tables to Azure Data Lake Storage Gen2. Pick what to protect in your Fabric workspace, run a PySpark notebook and test the copy in a separate lakehouse. The execution history distinguishes a finished Spark job from a backup you can restore.
 
-[Open the demo](https://pra.asmdb.cloud/demo) · [Download v0.8](https://github.com/fredgis/FabricPRA/releases/download/v0.8/FabricPRA-v0.8.zip) · [Install in Fabric](docs/INSTALLATION.md) · [Make a backup](docs/QUICKSTART.md) · [Architecture](docs/ARCHITECTURE.md) · [How a workload works](docs/WORKLOAD.md)
+[Open PRA Insights](https://pra.asmdb.cloud/demo?view=insights) · [Download v0.9](https://github.com/fredgis/FabricPRA/releases/download/v0.9/FabricPRA-v0.9.zip) · [Install in Fabric](docs/INSTALLATION.md) · [Make a backup](docs/QUICKSTART.md) · [Architecture](docs/ARCHITECTURE.md) · [How a workload works](docs/WORKLOAD.md)
 
 **If the source workspace is unavailable**, open `<folder>/fabricpra/catalog/` in the backup container. Each entry identifies a backup by UTC date, outcome, workspace, plan and notebook. Follow the path to `RECOVERY.txt` for the original lakehouse names, table schemas and file destinations. You can [recover manually from ADLS](docs/QUICKSTART.md#recover-manually-from-adls) without the original site, Fabric plan or Cosmos DB. New backup notebooks write these files automatically. [Upgrade existing notebooks](docs/INSTALLATION.md#upgrade) to get them on future runs.
 
-The demo runs in your browser with sample data. It never connects to your tenant. Open **Executions** to see the example below, or [view the same screen in dark mode](docs/images/executions-dark.png).
+## Trace a backup or a table
+
+[PRA Insights](https://pra.asmdb.cloud/demo?view=insights) shows the backup history Fabric still holds for the open plan. The demo uses sample data in your browser and never connects to your tenant. Select an outcome to filter the list, a duration bar to open that backup, or a volume ribbon's source to trace its copies.
+
+![PRA Insights: backup outcomes, duration, Delta coverage and the volume each source contributes](docs/images/insights.png)
+
+| By backup | By table |
+| --- | --- |
+| [![One backup and its source checks and ADLS paths](docs/images/backup-map.png)](docs/images/backup-map.png) | [![One Delta table across notebooks, versions and recovery points](docs/images/table-map.png)](docs/images/table-map.png) |
+| Pick a run to see its OneLake objects and the paths recorded for that point. | Pick a table to find its versions, backup jobs and verified copies, even after a notebook edit. |
+
+Select a branch to change direction. **Export Markdown** includes a Mermaid diagram and a text table. **Export JSON** provides the same mapping for tools. These downloads stay local and may contain private paths and identifiers. [How to read a map](docs/QUICKSTART.md#map-backups-and-tables)
+
+## Follow executions
+
+Open **Executions** to inspect the result of a specific job, or [view the same screen in dark mode](docs/images/executions-dark.png).
 
 ![Executions: the selected backup is two hours old. Its restore test took 23 of the allowed 30 minutes.](docs/images/executions.png)
 
@@ -38,7 +53,7 @@ Running several backups at once? Open **Pending requests** in the ribbon for the
 Use Node.js 22.12 or later. You don't need an Azure account for the demo.
 
 ```powershell
-git clone --branch v0.8 --depth 1 https://github.com/fredgis/FabricPRA.git
+git clone --branch v0.9 --depth 1 https://github.com/fredgis/FabricPRA.git
 Set-Location FabricPRA\Workload\Frontend
 npm ci
 npm run dev
@@ -48,7 +63,7 @@ Open [localhost:60006/demo](http://127.0.0.1:60006/demo). Try `?empty` for an em
 
 ### Install in your Fabric tenant
 
-Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.8). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Fabric workspace that can run Spark and a private ADLS Gen2 container. [Prepare storage and permissions](docs/INSTALLATION.md#before-you-start) first.
+Download and extract the [installation kit](https://github.com/fredgis/FabricPRA/releases/tag/v0.9). You need PowerShell 7, Azure CLI, a verified Entra domain, HTTPS hosting, a Fabric workspace that can run Spark and a private ADLS Gen2 container. [Prepare storage and permissions](docs/INSTALLATION.md#before-you-start) first.
 
 1. Publish the **contents of `site`** to a dedicated host such as `pra.example.org`. Use one DNS label under your verified domain. Test `/demo` and `/close` over HTTPS.
 2. From the extracted folder, sign in to the target tenant and build your package. Replace the example hostname.
@@ -68,7 +83,7 @@ The public ZIP contains the website and packaging tools. Keep your generated Fab
 
 ## Update an existing deployment
 
-For v0.7 to v0.8, publish only the website at the same hostname. Reopen the plan and check **About** for version `0.8.0`. No catalog upload or notebook update is required. Existing jobs continue in Fabric. [Upgrading from an older version](docs/INSTALLATION.md#upgrade)
+From v0.7 or v0.8, publish only the v0.9 website at the same hostname. Reopen the plan and check **About** for version `0.9.0`. No catalog upload or notebook update is required. Existing jobs continue in Fabric. [Upgrading from an older version](docs/INSTALLATION.md#upgrade)
 
 ## Pick the right notebook
 

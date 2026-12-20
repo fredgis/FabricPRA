@@ -29,7 +29,7 @@ try {
         'Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.json','Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.xml')) {
         Include-File (Join-Path $root $path) $path
     }
-    foreach ($screen in 'banner','configuration','new-notebook','edit-notebook','deploying','executions','executions-dark','trends','schedules','notebooks','restore','details','journal-error','objectives','overlays','requests','about') {
+    foreach ($screen in 'banner','configuration','new-notebook','edit-notebook','deploying','executions','executions-dark','trends','schedules','notebooks','restore','details','journal-error','objectives','overlays','requests','about','opening','insights','insights-tables','backup-map','table-map') {
         Include-File (Join-Path $root "docs\images\$screen.png") "docs/images/$screen.png"
     }
     foreach ($file in (Get-ChildItem $site -Recurse -File | Sort-Object FullName)) {

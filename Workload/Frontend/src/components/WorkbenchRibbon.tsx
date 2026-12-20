@@ -285,7 +285,11 @@ export function WorkbenchRibbon({ dark, flip, fr, language }: Preferences) {
                 icon={<ArrowClockwiseRegular />}
                 disabled={busy || loading}
                 onClick={() =>
-                  page === 'Executions' ? void refresh(true) : dirty ? void refresh() : void reload()
+                  execution || page === 'Insights'
+                    ? void refresh(true)
+                    : dirty
+                      ? void refresh()
+                      : void reload()
                 }
               >
                 {t('Refresh')}

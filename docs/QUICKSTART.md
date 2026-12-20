@@ -100,6 +100,28 @@ The table comes from Fabric notebook job history. The default seven days are a d
 
 ![The RPO history changes only when a newer verified snapshot becomes available](images/trends.png)
 
+## Map backups and tables
+
+Open [PRA Insights in the demo](https://pra.asmdb.cloud/demo?view=insights) or select **PRA Insights** next to **Executions**. The dashboard covers the open plan's available history, independently of the date and status filters in Executions. Select **Home > Refresh** to read the latest results. No notebook starts.
+
+![Backup outcomes, recent durations, Delta table coverage and volume by source](images/insights.png)
+
+**By backup.** Select a bar or a backup row. In the sample, choose the 08:00 UTC run. The map connects its notebook to the tables and files it copied. Each branch shows the file count, volume, Delta version when applicable and path within the ADLS point. Expand **Identifiers and storage paths** for the manifest location and SHA-256. If there's no receipt, the source list describes the selection, not a confirmed copy.
+
+![Backup map: the notebook, its five sources and each ADLS path](images/backup-map.png)
+
+**By table.** Search for a table, schema or lakehouse. Select `dbo.t_region` to follow one table through all the matching attempts. Its latest usable point comes from the newest verified data time, not necessarily the most recent start. **Restore tested** requires a valid test on that point. The coverage rings count distinct Delta tables in this plan, not every table in the workspace.
+
+![Table view in dark mode with recent outcomes and recovery point age](images/insights-tables.png)
+
+Select a source in a backup map or a notebook in a table map to change direction. **Back** returns to the previous map. **Esc** closes the map. You can also click a notebook name in **Executions**, or choose **Backup map** or a table name inside **Execution details**.
+
+![A single table mapped to its backup attempts and stored versions](images/table-map.png)
+
+**Export Markdown** downloads a diagram and readable path tables. A Markdown viewer with Mermaid support renders the diagram. **Export JSON** downloads `fabricpra/map/1` for automation. Both formats include the entire selected map, not just the visible page. A table export excludes unrelated tables. If history is incomplete, resolve the access or refresh error before exporting. Keep the downloads private.
+
+The volume chart adds the bytes in each usable copy, including repeated data. It does not measure storage billing. The maps use Fabric receipts, not a live storage scan. If you lose access to the original site, use the catalog below.
+
 ## Recover manually from ADLS
 
 Use this procedure if you cannot open the original Fabric site or plan. Keep the original backup read-only. Start on a recovery network that can reach storage, with an identity that does not rely on the missing workspace.

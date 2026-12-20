@@ -22,6 +22,7 @@ Run the demo before you change the editor. It uses the same React components as 
 - Use strict TypeScript. If generated PySpark changes, keep the reader compatible with existing receipts and preserve the old generator for deployed notebooks. Bumping the website version is not a reason to change a notebook signature.
 - Match the surrounding formatting and run `npm run lint` in each package you changed. Document the constraints of a public API rather than restating its signature.
 - Exercise overlapping requests in the standalone demo. Check that the ribbon stays the same height, both job IDs remain accessible and the objectives update when the last backup finishes. Never submit a real notebook to test a display change.
+- Use `/demo?view=insights` to test both map directions. Check the object paths against the matching notebook revision. A table export must include all its recorded occurrences without pulling in adjacent tables or raw job messages.
 
 ## Refresh the screenshots
 
@@ -30,11 +31,11 @@ From `Workload\Frontend`, run the following with the dev server stopped and the 
 ```powershell
 npm run build
 $env:PRA_CAPTURE = '1'
-try { npm run test:ui -- --grep 'capture the built editor' }
+try { npm run test:ui -- --grep 'capture the built editor|reports the actual connection' }
 finally { Remove-Item Env:PRA_CAPTURE }
 ```
 
-Inspect the PNGs, then run the root verification command again. The second build puts the new images into Help and the installation ZIP. If you add a screenshot, include it in `build/scripts/Bundle.ps1` and link to it from the relevant guide. Use the existing project banner for About. Keep the optional local language pack out of the public build as well as Git.
+The opening capture pauses the isolated host fixture while the plan is loading. It does not delay a real item. Inspect the PNGs, then run the root verification command again. The second build puts the new images into Help and the installation ZIP. If you add a screenshot, include it in `build/scripts/Bundle.ps1` and link to it from the relevant guide. Use the existing project banner for About. Keep the optional local language pack out of the public build as well as Git.
 
 ## Before opening a pull request
 

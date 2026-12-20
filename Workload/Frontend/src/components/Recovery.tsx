@@ -8,6 +8,7 @@ import {
   ClockColor,
   DatabaseColor,
   HistoryColor,
+  MapRegular,
   ShieldCheckmarkColor,
 } from '@fluentui/react-icons';
 import { useEditor, useWords } from '../context/WorkloadContext';
@@ -26,6 +27,7 @@ import {
 } from '../model';
 import { exerciseId, expiredEvidence, resumeEligible } from '../recoveryEvidence';
 import { monitoredPlan } from '../recoveryScope';
+import { backupKey } from '../insights';
 import type { Deployment, Item, Run, Target } from '../types';
 import { BookLink, BookName, bytes, Clock, Feedback, Modal, saveFile, State, states } from './common';
 import { RecoveryActions } from './RecoveryActions';
@@ -94,6 +96,15 @@ function Details({ run: selected }: { run: Run }) {
       <div className="row">
         <BookName book={run.book} />
         <State status={run.status} />
+        {!restore ? (
+          <Button
+            size="small"
+            icon={<MapRegular />}
+            onClick={() => show({ kind: 'map', selection: { kind: 'backup', key: backupKey(run) } })}
+          >
+            {t('Backup map')}
+          </Button>
+        ) : null}
       </div>
       <FileSummary run={run} />
       {run.message ? <Feedback error={run.status === 'failed'}>{run.message}</Feedback> : null}

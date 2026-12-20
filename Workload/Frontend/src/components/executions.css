@@ -542,6 +542,10 @@ svg .plot-target {
 .jobs .run-detail svg {
   font-size: 16px;
 }
+.jobs .backup-link {
+  max-width: 100%;
+  text-align: start;
+}
 .jobs .state {
   display: inline-flex;
   line-height: 20px;

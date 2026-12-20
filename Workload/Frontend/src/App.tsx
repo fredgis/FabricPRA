@@ -4,6 +4,7 @@ import { Button, FluentProvider, Tab, TabList } from '@fluentui/react-components
 import { ProgressBar } from '@fabric-msft/fabric-react';
 import {
   CalendarLtrRegular,
+  ChartMultipleRegular,
   PlayRegular,
   DismissRegular,
   NotebookRegular,
@@ -24,6 +25,7 @@ import {
   type Page,
 } from './context/WorkloadContext';
 import { Feedback, Modal, BookName } from './components/common';
+import { Opening, type OpeningState } from './components/Opening';
 import Configuration from './components/Configuration';
 import { UpdateReview } from './components/NotebookMode';
 import { WorkbenchRibbon, type Preferences } from './components/WorkbenchRibbon';
@@ -32,6 +34,8 @@ import { PlanMonitor } from './components/PlanMonitor';
 import './style.css';
 
 const Executions = lazy(() => import('./components/Executions'));
+const Insights = lazy(() => import('./components/Insights'));
+const InsightMap = lazy(() => import('./components/InsightMap'));
 const Schedules = lazy(() => import('./components/Schedules'));
 const Notebooks = lazy(() => import('./components/Notebooks'));
 const ScheduleEditor = lazy(() => import('./components/ScheduleEditor'));
@@ -45,10 +49,18 @@ const localPack = import.meta.glob<LanguagePack>('./locales/fr.local.json', {
 const inEnglish = (key: string) => key;
 const inFrench = (key: string) => localPack?.messages[key] ?? key;
 const frenchControls = { ...frStrings, ...localPack?.controls };
-const pages = { Configuration, Executions, Schedules, Notebooks };
+const pages = { Configuration, Executions, Insights, Schedules, Notebooks };
+const compactLabels = {
+  Configuration: 'Setup',
+  Executions: 'Runs',
+  Insights: 'Insights',
+  Schedules: 'Calendar',
+  Notebooks: 'Notebooks',
+};
 const icons = {
   Configuration: SettingsRegular,
   Executions: PlayRegular,
+  Insights: ChartMultipleRegular,
   Schedules: CalendarLtrRegular,
   Notebooks: NotebookRegular,
 };
@@ -108,6 +120,7 @@ function EditorPanel() {
       </Modal>
     );
   if (panel.kind === 'help') return <Documentation />;
+  if (panel.kind === 'map') return <InsightMap initial={panel.selection} />;
   if (panel.kind === 'about') return <About />;
   if (panel.kind === 'requests') return <PendingRequests />;
   if (panel.kind === 'updateNotebook') return <UpdateReview />;
@@ -259,15 +272,18 @@ function EditorContent() {
         >
           {(Object.keys(pages) as Page[]).map((key) => {
             const Icon = icons[key];
+            const label = t(key === 'Insights' ? 'PRA Insights' : key);
             return (
               <Tab
                 id={`tab-${key}`}
+                aria-label={label}
                 aria-controls={page === key ? 'content' : undefined}
                 icon={<Icon />}
                 value={key}
                 key={key}
               >
-                {t(key)}
+                <span className="tab-full">{label}</span>
+                <span className="tab-short">{t(compactLabels[key])}</span>
               </Tab>
             );
           })}
@@ -341,7 +357,7 @@ function Loading() {
   const t = useWords();
   return (
     <div role="status" className="loading">
-      {t('Opening FabricPRA...')}
+      {t('Loading...')}
       <ProgressBar />
     </div>
   );
@@ -389,22 +405,24 @@ function App({
   connect: Connect;
   modified: (v: boolean) => void;
 } & Preferences) {
-  const [data, setData] = useState<Opened>();
-  const [failure, setFailure] = useState('');
+  const [state, setState] = useState<OpeningState | { phase: 'ready'; data: Opened }>({ phase: 'workspace' });
   const [attempt, retry] = useState(0);
   const theme = options.dark ? fabricDarkTheme : fabricLightTheme;
   const t = options.fr ? inFrench : inEnglish;
   useEffect(() => {
     let active = true;
-    setFailure('');
-    connect()
-      .then(async (gateway) => ({ gateway, initial: await gateway.load() }))
-      .then((next) => {
-        if (active) setData(next);
-      })
-      .catch((e) => {
-        if (active) setFailure(errorText(e));
-      });
+    async function open() {
+      try {
+        const gateway = await connect();
+        if (!active) return;
+        setState({ phase: 'plan' });
+        const initial = await gateway.load();
+        if (active) setState({ phase: 'ready', data: { gateway, initial } });
+      } catch (e) {
+        if (active) setState({ phase: 'failed', error: errorText(e) });
+      }
+    }
+    void open();
     return () => {
       active = false;
     };
@@ -413,15 +431,16 @@ function App({
     <FluentProvider theme={theme} className="surface" lang={options.fr ? 'fr' : 'en'}>
       <Words.Provider value={t}>
         <Boundary>
-          {failure ? (
-            <div className="loading">
-              <Feedback error>{failure}</Feedback>
-              <Button onClick={() => retry((v) => v + 1)}>{t('Retry')}</Button>
-            </div>
-          ) : data ? (
-            <Loaded data={data} modified={modified} {...options} />
+          {state.phase === 'ready' ? (
+            <Loaded data={state.data} modified={modified} {...options} />
           ) : (
-            <Loading />
+            <Opening
+              state={state}
+              retry={() => {
+                setState({ phase: 'workspace' });
+                retry((v) => v + 1);
+              }}
+            />
           )}
         </Boundary>
       </Words.Provider>

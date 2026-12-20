@@ -1,0 +1,264 @@
+.sheet.fui-DialogSurface:has(.map-focus) {
+  width: min(1160px, calc(100vw - 28px));
+  max-width: none;
+}
+.map-focus,
+.map-lead,
+.map-lead > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.map-focus {
+  color: var(--secondary);
+  font-size: 13px;
+}
+.map-focus span {
+  margin-inline-start: auto;
+}
+.map-lead {
+  justify-content: space-between;
+}
+.map-lead > span {
+  font-weight: 600;
+  gap: 6px;
+}
+.map-lead > span svg {
+  font-size: 20px;
+  color: var(--brand);
+}
+.map-tree {
+  --wire: var(--colorNeutralStroke1);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--borderRadiusXLarge);
+  background: var(--wash);
+}
+.map-origin {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  border: 1px solid var(--colorBrandStroke2);
+  color: var(--ink);
+  background: var(--soft);
+  padding: 18px 14px;
+  border-radius: var(--borderRadiusXLarge);
+  position: relative;
+  text-align: center;
+}
+.map-origin > svg {
+  font-size: 44px;
+}
+.map-origin h3 {
+  font-size: 16px;
+  line-height: 23px;
+}
+.map-tree :is(h3, span, b, code, small, div) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.map-branches {
+  padding: 0;
+  list-style: none;
+}
+.map-branch {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding-block: 6px;
+}
+.map-branch :is(.map-peer, .map-storage) {
+  min-width: 0;
+  border-radius: var(--borderRadiusLarge);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  text-align: start;
+  height: 100%;
+}
+.map-branch .map-peer {
+  color: var(--brand);
+  border-color: var(--colorBrandStroke2);
+}
+.map-branch .map-peer:is(:hover, :focus-visible) {
+  background: var(--colorNeutralBackground1Hover);
+  border-color: var(--brand);
+}
+.map-branch .map-peer:hover b {
+  text-decoration: underline;
+}
+.map-branch :is(.map-peer, .map-storage) > svg {
+  font-size: 26px;
+}
+.map-branch :is(small, code) {
+  display: block;
+}
+.map-storage code {
+  font-family: var(--fontFamilyBase);
+  line-height: 18px;
+  font-size: 13px;
+}
+.map-peer small {
+  margin-top: 2px;
+}
+.map-check {
+  text-align: center;
+  font-size: 12px;
+  padding: 4px;
+}
+.map-check > span {
+  color: var(--brand);
+  display: flex;
+  align-items: center;
+}
+.map-check > span::before {
+  content: '';
+  height: 1px;
+  background: currentColor;
+  flex: 1;
+}
+.map-check > span svg {
+  font-size: 18px;
+  margin-inline-start: -5px;
+}
+.map-branch:has(.map-peer:is(:hover, :focus-visible)) {
+  --wire: var(--brand);
+}
+.map-guidance {
+  color: var(--secondary);
+  font-size: 13px;
+}
+.map-proof summary {
+  color: var(--brand);
+  font-weight: 600;
+  width: fit-content;
+}
+.map-proof > div {
+  padding-block: 10px;
+}
+.map-proof code {
+  font-size: 12px;
+  user-select: all;
+}
+@media (min-width: 840px) {
+  .map-tree {
+    grid-template-columns: minmax(186px, 22%) minmax(0, 1fr);
+    gap: 42px;
+    padding: 18px;
+  }
+  .map-branch {
+    grid-template-columns: minmax(0, 1fr) clamp(108px, 13vw, 160px) minmax(0, 1fr);
+  }
+  .map-branches {
+    position: relative;
+  }
+  .map-branches::before,
+  .map-branch::before,
+  .map-branch::after {
+    content: '';
+    position: absolute;
+  }
+  .map-branches::before {
+    right: calc(100% + 20px);
+    top: 50%;
+    width: 22px;
+    border-top: 2px solid var(--wire);
+  }
+  .map-branch::before {
+    right: 100%;
+    width: 21px;
+    top: 50%;
+    border-top: 2px solid var(--wire);
+  }
+  .map-branch::after {
+    left: -21px;
+    top: 0;
+    bottom: 0;
+    border-inline-start: 2px solid var(--wire);
+  }
+  .map-branch:first-child::after {
+    top: 50%;
+  }
+  .map-branch:last-child::after {
+    bottom: 50%;
+  }
+}
+@media (max-width: 839px) {
+  .map-branch {
+    gap: 4px;
+  }
+  .map-origin {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    text-align: start;
+    justify-items: start;
+    padding: 12px;
+  }
+  .map-origin > svg {
+    grid-row: 1 / span 6;
+  }
+  .map-origin > :not(svg) {
+    grid-column: 2;
+  }
+  .map-check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .map-check > span {
+    order: -1;
+    transform: rotate(90deg);
+  }
+  .map-check > span::before {
+    display: none;
+  }
+  .sheet:has(.map-focus) .fui-Button,
+  .map-proof summary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .map-focus span {
+    margin-inline-start: 0;
+  }
+}
+@media (max-width: 560px) {
+  .map-tree {
+    padding: 8px;
+    gap: 10px;
+  }
+  .sheet.fui-DialogSurface:has(.map-focus) {
+    padding: 12px;
+    width: calc(100vw - 12px);
+  }
+  .sheet:has(.map-focus) .fui-DialogActions {
+    gap: 4px;
+  }
+  .sheet:has(.map-focus) .fui-DialogActions .fui-Button {
+    flex: 1;
+    font-size: 12px;
+    line-height: 16px;
+    padding-inline: 6px;
+  }
+  .sheet:has(.map-focus) .fui-DialogActions .fui-Button__icon {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .map-tree {
+    --wire: CanvasText;
+  }
+  .map-check > span::before {
+    background: CanvasText;
+  }
+}
