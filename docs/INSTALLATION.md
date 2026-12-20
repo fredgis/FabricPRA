@@ -1,8 +1,8 @@
 # Install FabricPRA in one tenant
 
-Installing FabricPRA for the first time? Start with a test workspace and a disposable lakehouse. If the workload already appears in your workspace, go to [Upgrade](#upgrade). You can also [try the interface](https://pra.asmdb.cloud/demo) without an Azure account.
+For an existing deployment, go to [Upgrade](#upgrade). For a first installation, use a test workspace and a disposable lakehouse. You can also [try the demo](https://pra.asmdb.cloud/demo) without an Azure account.
 
-You need a dedicated HTTPS site, a Microsoft Entra app registration and a Fabric catalog package. Your workspaces supply the notebooks, Spark and OneLake. A private ADLS Gen2 container stores the copies. You don't need an API server, a client secret or Cosmos DB. [How a workload works](WORKLOAD.md) explains which files go where.
+You publish two things: the contents of `site/` on a dedicated HTTPS host, and a tenant-specific `.nupkg` in the Fabric workload catalog. The release ZIP contains the site and tools to build that package. **Do not upload the ZIP to Fabric.** The editor needs no API server, client secret or Cosmos DB. [How the workload fits together](WORKLOAD.md#what-the-administrator-publishes)
 
 ## Before you start
 
@@ -18,7 +18,7 @@ You need a dedicated HTTPS site, a Microsoft Entra app registration and a Fabric
 
 1. In the Fabric admin portal, confirm additional workloads are allowed for your pilot users. Assign an active Spark-capable capacity to the source workspace. Create or choose a source lakehouse with a small test file and a simple Delta table. Prepare a **separate** workspace and lakehouse for recovery tests.
 2. In Azure, create or select a storage account with **hierarchical namespace** enabled. Create a private container (for example `backups`) and a directory (for example `pra`). Choose redundancy and region deliberately: the storage account is where the independent recovery points will live.
-3. Under **Access control (IAM)**, grant the run identity source read and backup read/write, for example **Storage Blob Data Contributor** scoped to a dedicated container. When using ACLs, allow directory traversal. The test identity also needs target notebook creation, target lakehouse write, backup read and permission to write a separate receipt. Avoid broad account keys and do not place secrets in notebooks.
+3. In Fabric, grant the backup job's identity read access to the selected OneLake sources. In Azure, grant it read/write access to the backup container, for example **Storage Blob Data Contributor** scoped to that container. When using ACLs, allow directory traversal. The restore job needs to read the backup, write a separate receipt and create data in the target lakehouse. Check [who needs which permissions](#who-can-do-what) before enabling a trigger.
 4. For private storage, create the managed endpoints listed below in both workspaces, approve the requests under **Storage account > Networking > Private endpoint connections**, then verify both clients. A working operator browser does not prove Spark connectivity.
 
 ### Network paths
@@ -88,7 +88,22 @@ For `pra.example.org`, the application ID URI is `https://example.org/fe/be/Org.
 
 `Package.ps1` binds the client ID and HTTPS host **in the archive**, without editing the templates. The `.nupkg` contains `BE` and `FE` manifests, catalog artwork and NuGet metadata. Do not upload the installation ZIP or the site files to Fabric. Keep your bound package private.
 
-### Who can do what
+## 3. Activate in Fabric
+
+1. Sign in as a Fabric admin. Open **OneLake catalog > Govern > Configurations > Workloads > Publish**.
+2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.6.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
+3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload.
+
+Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. Never install the CI reference package. It has a fictitious application ID and hostname.
+
+## 4. Confirm the installation
+
+1. Create a **PRA recovery plan** in the source workspace. Close and reopen it. Confirm that the workspace is correct and the **Demo** label absent. Choose **About** beside **Help** to check the [editor version](WORKLOAD.md#which-version-matters). **Help > Open documentation** should open the four bundled guides.
+2. Follow [Your first backup](QUICKSTART.md#configure-a-plan) with the test file and table. Confirm that **Deploy** creates or links the notebook without running it. After **Execute**, check for **Verified** in **Executions**, not just **Completed** in Fabric.
+3. [Rehearse recovery](QUICKSTART.md#rehearse-recovery) in the separate workspace. Read the file and Delta rows back before enabling a schedule.
+4. From the recovery network, use a separate authorized identity to open `<folder>/fabricpra/catalog/`. Follow a verified entry and check `RECOVERY.txt` and `recovery.json` without opening FabricPRA. If `metadataWarnings` reports missing plan or trigger settings, record those settings separately.
+
+## Who can do what
 
 The hosted editor uses the signed-in user's delegated access. Fabric, OneLake and Storage enforce the request at the service. UI checks do not grant rights. **Recheck permissions** preserves edits. If permission to read the item disappears, the editor hides the plan. Failure to confirm workspace write access disables job actions without hiding an otherwise readable item.
 
@@ -101,32 +116,16 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 | Change a schedule | A draft needs plan write. A native trigger also needs workspace write and scheduler access on the linked notebook. Fabric controls who can manage a trigger. |
 | Simulate or resume | In addition to the plan and execution rights, write on the isolated workspace, read/write on its target lakehouse, shortcut visibility and the ADLS paths for evidence. Simulation performs reads only. |
 | Run restore or clean test files | The target Spark identity must read the backup, write a separate receipt and create new test objects. Cleanup uses the operator's OneLake data rights, the exercise journal and conditional `If-Match` on each recorded file. No recursive deletion. |
-| Export or archive | Readable plans can export local templates and reports. Archiving also needs plan write, Blob create/read and an available verified point. |
+| Export or archive | Readers can download templates, reports and maps. Map exports require complete history. Archiving a report also needs plan write, Blob create/read and an available verified point. |
 
 **View > Session activity** lists the last 40 actions in the current editor. Each entry includes the time, a shortened operator ID, result and correlation reference. The list disappears when you close the editor. Use the [optional history worker](ARCHITECTURE.md#optional-cosmos-history-worker) if you need to retain job history separately. It uses its own Entra identity. Never expose the development API to the internet.
-
-## 3. Activate in Fabric
-
-1. Sign in as Fabric admin. Open **OneLake catalog > Govern > Configurations > Workloads > Publish**.
-2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.6.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
-3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload. In the workspace, choose **New item > PRA recovery plan** and follow the [first backup guide](QUICKSTART.md).
-
-Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.9.0`, tag `v0.9`) from the default Fabric package (`1.6.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
-
-## 4. Confirm the installation
-
-1. Open the workload in the source workspace. Create a recovery plan. Close and reopen it. The workspace should be correct and the **Demo** label absent. Select **About** beside **Help** to confirm the editor version. **Help > Open documentation** opens the bundled guides inside the editor.
-2. Expand your lakehouse and select just the disposable file and table. Enter the **account name only**, the container and the relative folder. Choose **Check access**, then **Save** and **Deploy**. The ribbon shows the deployment while you move between tabs. Skip the schedule for now. Verify that one notebook exists and no transfer started.
-3. Choose **Execute** and confirm. Use **Pending requests** to check the job ID and **Executions** to follow the result. Verify the manifest in storage and confirm the file and table counts in **Details**. A completed job without evidence is not a successful backup.
-4. Follow [Rehearse recovery](QUICKSTART.md#rehearse-recovery) in the separate workspace. Read the file and Delta rows back. Only enable schedules after this exercise succeeds.
-5. From the recovery network, use a separate authorized storage reader to open `<folder>/fabricpra/catalog/`. Follow a verified entry. Check that `RECOVERY.txt` and `recovery.json` identify the correct lakehouse, schema and path without opening FabricPRA. Check `metadataWarnings`: if Spark cannot read the plan settings or native triggers, the source map still exists but you must record those settings separately.
 
 ## Upgrade
 
 **From v0.7 or v0.8, only update the site.** No notebook upgrade, trigger change, new registration or catalog upload is needed. In-progress jobs belong to Fabric. Do not stop or resubmit them to refresh the page.
 
 1. Save any editor changes before reloading. Keep the existing registration, hostname, workload name, item type and storage account. Save a copy of the previous site files so you can restore them if deployment fails.
-2. Publish the new `site` contents and check the three routes above. Reopen the existing plan. The initial tree has no checkmarks. Use **Load saved selection** to verify the saved sources, then check **Notebooks** and **Schedules**. Do not redeploy a notebook to make it appear in the tree.
+2. [Verify the ZIP and publish the site](#1-host-the-frontend). Check the three routes, then reopen the existing plan. The initial tree has no checkmarks. Use **Load saved selection** to verify the saved sources, then check **Notebooks** and **Schedules**. Do not redeploy a notebook to make it appear in the tree.
 3. Confirm **About** shows `0.9.0`. In **PRA Insights**, open an existing backup and follow a table back to its history. [Check the maps](QUICKSTART.md#map-backups-and-tables) without running another job. No extra permission or database is needed.
 4. Check **Executions > Recovery scope**. If the monitored notebook has no verified copy, the picker can show a different, explicitly identified backup. Choose the monitored notebook to inspect it alone. Check the owner and monitored scope under **Manage alerts**.
 

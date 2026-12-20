@@ -1,8 +1,8 @@
 # How a Microsoft Fabric workload works
 
-When you choose **New item > PRA recovery plan**, Fabric creates a workspace item. You can name it, share it and reopen it from the workspace. Nothing has run yet. The item stores your plan. A separate Fabric notebook does the copying, and a job is one run of that notebook.
+Choosing **New item > PRA recovery plan** creates a workspace item, not a backup. The item stores your plan. A separate Fabric notebook does the copying. A job is one execution of that notebook.
 
-The workload is what makes that custom item available in the first place. An administrator publishes a small package that tells Fabric which item type to create and which HTTPS site to open. This guide follows what happens after that upload. For the commands, start with [Installation](INSTALLATION.md). For files, Delta checks and recovery, see [Architecture](ARCHITECTURE.md).
+An administrator publishes a package that tells Fabric which item type to create and which HTTPS site to open. This guide explains how the site and Fabric interact. For deployment commands, see [Installation](INSTALLATION.md). For the backup files and integrity checks, see [Architecture](ARCHITECTURE.md).
 
 | Part | In this project | Who owns it |
 | --- | --- | --- |
@@ -32,9 +32,18 @@ There are two deployments. Your web host serves HTML, JavaScript, styles, screen
 
 ### Which version matters
 
-[versions.json](../build/versions.json) records four independent values. `product` identifies the editor release. `fabric` is the package version the catalog compares on upload. `manifestSchema` describes the XML format, and `uxContract` describes the front-end JSON contract. The plan's own `schema` and the generator recorded on a deployed notebook are separate. Upgrading this website does not regenerate PySpark or change job schedules.
+[versions.json](../build/versions.json) records four independent values. Updating the website does not regenerate PySpark or change schedules.
 
-Choose **About** beside **Help** to see the editor version and open the GitHub repository, releases, issue tracker or MIT license. The banner ships with the site. Opening the dialog does not fetch a GitHub profile, change the current tab or require a workspace write. **Help > Open documentation** opens the four bundled guides.
+| Setting | Value in v0.9 | What it identifies |
+| --- | --- | --- |
+| `product` | `0.9.0` | Editor version shown in **About** |
+| `fabric` | `1.6.0` | Default catalog package version. Each new upload must use a higher version than the installed one. |
+| `manifestSchema` | `2.0.0` | XML manifest format |
+| `uxContract` | `1.100` | Frontend JSON contract |
+
+The plan uses schema `2`. Newly deployed notebooks use generator `0.7.0`. Existing notebooks keep their own generator until an operator [reviews and confirms an upgrade](INSTALLATION.md#optional-changes-for-older-installations).
+
+Select **About** beside **Help** for the editor version, GitHub repository, releases, issue tracker and MIT license. **Help > Open documentation** opens the four bundled guides.
 
 ![About FabricPRA with the project banner, editor version and open-source links](images/about.png)
 
@@ -49,9 +58,7 @@ The opening screen appears while the editor loads. **Opening the workspace** cov
 
 ![The editor waiting for the plan definition in an isolated host fixture](images/opening.png)
 
-![Configuration on arrival: an unchecked OneLake tree and a separate action to load the saved selection](images/new-notebook.png)
-
-A blank tree is intentional, even when the plan already has notebooks. **Load saved selection** brings the last saved sources into a new draft. **Edit existing** loads the sources of a specific linked backup. Opening the editor does not save either choice.
+The source tree opens unchecked even when the plan already has notebooks. **Load saved selection** brings the last saved sources into a draft. **Edit existing** loads the sources of a specific linked backup. Opening the editor does not save either choice. [How to edit a linked notebook](QUICKSTART.md#edit-an-existing-notebook)
 
 ## What the host asks the editor to do
 
@@ -69,8 +76,6 @@ The SDK starts a worker for host actions and a UI for the visible editor. The wo
 Opening another item through a same-origin navigation creates a new editor state. Switching between **Configuration**, **Executions**, **PRA Insights**, **Schedules** and **Notebooks** within one item does not. The ribbon stays mounted, so you can see a deployment finish from another tab. Choose **Set schedule** there if you want to configure the new notebook.
 
 **PRA Insights** reads the plan's available job history. It does not deploy a report or semantic model. Open a [backup or table map](QUICKSTART.md#map-backups-and-tables) and export it locally as Markdown or JSON. The map describes recorded evidence, not a live storage check.
-
-![The notebook deployment remains visible while you inspect the existing recovery scope](images/deploying.png)
 
 ## What Save writes
 
@@ -99,6 +104,8 @@ On save, the editor checks the current `revision`, preserves every unrelated par
 | Upgrade notebook | Opens the same review for a newer generator without changing the source selection. | No |
 | Execute | Deploys if necessary, then requests one notebook job. | Yes |
 | Run in Notebooks | Requests a job on the selected managed backup. | Yes |
+| Run selective retry | Requests a new backup using the original data time and eligible source versions. | Yes |
+| Refresh or export a map | Reads job evidence or downloads the selected map locally. | No |
 | Save draft in Schedules | Stores a proposed rule with no live trigger. | No |
 | Create schedule | Sets up a native trigger for a linked notebook. | At the scheduled time |
 | Simulate | Reads the backup evidence, target permissions and destination paths. | No |
@@ -122,7 +129,7 @@ The Jobs API addresses the notebook, not the custom plan. The paths below are re
 
 After a run finishes, the editor checks the exit value against the correct notebook revision. Only a valid receipt can establish a recovery point. For an example with a partial copy and an earlier usable point, see [the operator guide](QUICKSTART.md#read-the-charts).
 
-The backup notebook also writes a [manual recovery map](QUICKSTART.md#recover-manually-from-adls) to storage. That map belongs to the point and travels with it. You can read it even if the web host, the custom item and the original workspace no longer exist. Rebuilding a recovery environment is an operator task; the workload does not recreate the tenant.
+The current notebook generator also writes `RECOVERY.txt` and `recovery.json` beside the backup in ADLS. Unlike a map exported from PRA Insights, these files travel with the point. You can [recover manually from ADLS](QUICKSTART.md#recover-manually-from-adls) even if the web host, plan and original workspace no longer exist.
 
 ## Identity and publication
 
@@ -140,6 +147,6 @@ To update the editor, publish the site under the same hostname and reopen the it
 
 Outside an iframe, `/PRAZoneConfig-editor/<item-id>` asks you to open the item from Fabric. It does not fall back to the demo. If the demo works but your item does not open, check the active package's hostname, the SPA fallback for the editor path, the allowed frame origins and the Entra redirects. If you can open the item but cannot run it, start with **Recheck permissions**.
 
-## Continue
+## Microsoft references
 
-[Installation](INSTALLATION.md) · [First backup](QUICKSTART.md) · [Architecture](ARCHITECTURE.md) · [Microsoft Fabric Extensibility Toolkit](https://learn.microsoft.com/fabric/extensibility-toolkit/extensibility-toolkit-overview) · [Item manifest](https://learn.microsoft.com/fabric/extensibility-toolkit/manifest-item)
+[Fabric Extensibility Toolkit](https://learn.microsoft.com/fabric/extensibility-toolkit/extensibility-toolkit-overview) · [Item manifest](https://learn.microsoft.com/fabric/extensibility-toolkit/manifest-item)
