@@ -1,18 +1,39 @@
 # Contributing to FabricPRA
 
-Run the demo before you change the editor. It uses the same React components as the embedded workload and keeps sample data in memory.
+The demo uses the same React components as the embedded workload. Its data stays in memory and resets on reload. You can [try it online](https://pra.asmdb.cloud/demo) or run it from a source checkout without an Azure account. The installation ZIP contains the built site, not the frontend source.
 
 ## Run the editor
 
-1. Fork the repository, clone your fork and create a branch with `git switch -c feature/your-feature`.
-2. Use Node.js 22.12 or later, PowerShell 7 and Python 3. Start the sample:
-   ```powershell
-   Set-Location Workload\Frontend
-   npm ci
-   npm run dev
-   ```
-3. Open [the local demo](http://127.0.0.1:60006/demo). Reproduce the behavior there before you change it. A notebook deployment, job request and verified copy are separate events. Cover the event you actually changed.
-4. Install Chromium from the frontend directory with `npx playwright install --only-shell chromium`. Run `pwsh -File .\Verify.ps1 -Browser` at the repository root. This checks both packages, the browser scenarios and the distribution without connecting to your Fabric tenant.
+Use Node.js 22.12 or later. To contribute, fork the repository, clone your fork instead of the upstream URL below and create a branch with `git switch -c feature/your-feature`.
+
+```powershell
+git clone https://github.com/fredgis/FabricPRA.git
+Set-Location FabricPRA\Workload\Frontend
+npm ci
+npm run dev
+```
+
+Open [the local demo](http://127.0.0.1:60006/demo). Append a query to `/demo` to reproduce a specific state:
+
+| Query | What to check |
+| --- | --- |
+| `?empty` or `?readonly` | First use or a reader's view |
+| `?slowDeploy` | Deployment progress while switching tabs |
+| `?journalError` | A partial result even though every file matched |
+| `?interrupted` | Resuming a restore from a checkpoint |
+| `?view=insights` | A backup map, a table map and their exports |
+
+## Verify a change
+
+The full check also needs PowerShell 7, Python 3 and Chromium. Stop the dev server. From `Workload\Frontend`, run:
+
+```powershell
+npx playwright install --only-shell chromium
+Set-Location ..\..
+pwsh -NoProfile -File .\Verify.ps1 -Browser
+```
+
+This checks both packages, the browser scenarios and the distribution without connecting to your Fabric tenant. A notebook deployment, job request and verified copy are separate events. Cover the event you changed.
 
 ## Working with the code
 

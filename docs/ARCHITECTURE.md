@@ -1,12 +1,12 @@
 # FabricPRA architecture
 
-You can close the Fabric tab after Fabric accepts a run. Spark reads the lakehouse and writes the copy to your storage account. When you reopen the plan, the editor asks Fabric for the job history and checks each notebook's return value. If a job finished without a valid receipt, the editor cannot tell you that the data is safe to restore.
+Fabric stores the plan, notebooks and job history. Azure Data Lake Storage Gen2 (ADLS) holds the copies and their verification records. The browser starts and monitors jobs, but Spark moves the data. Closing the editor does not stop an accepted job.
 
 ![FabricPRA architecture: an embedded editor controls Spark jobs that copy OneLake data to ADLS Gen2 and restore to a separate workspace.](diagrams/fabricpra.svg)
 
-[Interactive diagram](https://fredgis.github.io/FabricPRA/diagrams/fabricpra.html) · [Diagram source](diagrams/fabricpra.architecture.json) · [Workload fundamentals](WORKLOAD.md) · [Installation](INSTALLATION.md)
+[Interactive diagram](https://fredgis.github.io/FabricPRA/diagrams/fabricpra.html) · [Diagram source](diagrams/fabricpra.architecture.json)
 
-For a missing or unexpected result, start with [which backup the gauges describe](#which-backup-the-gauges-describe) and [where to investigate](#where-to-investigate). For an implementation change, follow [one run](#follow-one-run) into [the stored evidence](#what-a-backup-writes) and [the restore checks](#how-a-restore-test-uses-the-copy).
+For an unexpected result, start with [Where to investigate](#where-to-investigate). If the original workspace is unavailable, use the [manual recovery procedure](QUICKSTART.md#recover-manually-from-adls).
 
 ## Runtime boundaries
 
@@ -17,7 +17,7 @@ For a missing or unexpected result, start with [which backup the gauges describe
 | Recovery Spark job | Verified backup, previous checkpoints and the isolated target | New objects in a different workspace and a separate receipt |
 | Optional private workers | Authorized Fabric history and configured policies | Cosmos operational history or the shared incident inbox |
 
-Your HTTPS host serves the React bundle. The `FERemote` entry in the workload manifest tells Fabric where to find it. The site needs neither a storage role nor a public API server. The development API in `Workload/Backend` belongs to the [original prototype](https://github.com/fredgis/FabricPRA/tree/v0.1); keep it off the public network.
+Your HTTPS host serves the React bundle. The `FERemote` entry in the [workload manifest](WORKLOAD.md#what-the-administrator-publishes) tells Fabric where to find it. The site needs neither a storage role nor a public API server. The development API in `Workload/Backend` belongs to the [original prototype](https://github.com/fredgis/FabricPRA/tree/v0.1); keep it off the public network.
 
 There are two network paths to check when storage is private. The operator's browser needs to reach the DFS endpoint to read inventories and the Blob endpoint for archives and shared alerts. Spark needs a path from **each** workspace to the storage account. A managed private endpoint in the source workspace cannot give the operator's laptop or the recovery workspace access. [Network setup](INSTALLATION.md#network-paths) lists the endpoints and CORS headers.
 
@@ -29,11 +29,11 @@ There are two network paths to check when storage is private. The operator's bro
 | Saved configuration | `fabricpra.json` in the Fabric item definition | Source and lakehouse IDs, destination, notebook links and previous definitions, rules, objectives, owner and outstanding job requests. |
 | Deployed code | A native Fabric notebook identified by its item ID | The exact sources and destination the notebook will use. Editing another selection does not rewrite this notebook. |
 | Trigger | The notebook's `RunNotebook` schedules in Fabric | Fabric owns when the job runs. A local draft in the plan has no remote trigger. |
-| Execution | Fabric job instance and exit value | Available for as long as Fabric retains that history and the operator has access. |
-| Recovery point | ADLS Gen2 | The copied data, object journals and manifest follow the account's storage policies. Losing job history does not delete them. |
+| Execution | Fabric job instance and notebook exit value | Executions and PRA Insights can show only the history Fabric retains and the operator can read. The plan stores outstanding requests, not a second job log. |
+| Recovery point | ADLS Gen2 | The data, journals, manifest and recovery files follow storage policies. Losing Fabric job history does not delete the point. A failed job that wrote no point has no catalog entry. |
 | Evidence and incidents | Local download, optional ADLS archive or shared inbox | Report expiry and backup retention are separate. Without a shared inbox, the editor only keeps acknowledgements in the current browser. |
 
-For an ordinary retry, keep the Fabric item and notebook links. In a disaster, [recover the data directly from ADLS](QUICKSTART.md#recover-manually-from-adls). The recovery files describe the point without querying Fabric. They differ from **Export plan**, which prepares a selection for another workspace and omits job IDs, live links and credentials.
+For an ordinary retry, keep the Fabric item and notebook links. **Export plan** prepares a selection for another workspace and omits job IDs, live links and credentials. It does not replace the [recovery files stored with each point](#how-a-point-describes-itself).
 
 ## Plan and job identity
 
@@ -55,7 +55,7 @@ The editor sorts the source paths, normalizes the storage destination and calcul
 
 **Pending requests** in the ribbon counts the plan's unresolved reservations. It can include a request with no job ID. **Active executions** counts queued and running jobs in the filtered history, including native scheduled jobs. These counts need not agree. **View > Session activity** lists actions taken in this editor, not notebook history.
 
-The editor respects Fabric's initial retry delay. It checks accepted jobs about every 30 seconds while visible, for up to 15 minutes in the submission loop. The visible **Executions** tab continues to check queued and running jobs after that. If Fabric reports `Completed` before it returns the exit value, the page keeps checking for up to two minutes after the reported end time. A read never resubmits the job. Closing the editor stops browser polling, not Spark.
+The editor respects Fabric's initial retry delay. It checks accepted jobs about every 30 seconds while visible, for up to 15 minutes in the submission loop. After that, **Executions** and **PRA Insights** continue checking queued and running jobs while visible. If Fabric reports `Completed` before it returns the exit value, the page keeps checking for up to two minutes after the reported end time. A refresh never resubmits a job.
 
 ### Scheduled runs
 
@@ -88,7 +88,7 @@ pra/fabricpra/<plan-id>/
 
 When several lakehouses contribute sources, the next directory below `Files` or `Tables` is the lakehouse name. The generator uses lakehouse IDs if names collide or cannot form a valid path. Only the journal files use positional indexes. Match an index to `checks[index].source` and `backupPath` in the manifest. Report and alert files exist only if you use those options.
 
-`manifest.json` records the ordered source keys, counts, verified bytes, digests, Delta versions and outcome. Spark reads the file back, hashes the exact text and returns the receipt **with** the hash as the notebook exit value. The stored manifest does not contain its own hash. The reader checks the hash, counts, source order, operation, plan and deployment signature. SHA-256 detects inconsistency. It is not an independent signature of who wrote the data.
+`manifest.json` records the ordered source keys, counts, verified bytes, digests, Delta versions and per-source checks. Spark reads the file back and returns the receipt **with** its SHA-256 hash as the notebook exit value. The stored manifest does not contain its own hash. The editor validates the hash, counts, source order, operation, plan and deployment signature before deriving the backup result. A hash detects a mismatch; it does not independently identify who wrote the data.
 
 Deployments without `layout` retain the v0.2 generator and `data/<index>` paths. A named layout without `generator` identifies v0.3. Starting with v0.4, notebooks write `journal/<index>.json` per object. The receipt contains each journal hash and separate totals for files, verified files, bytes, errors and omissions. The verifier derives expected paths from the deployment, not from an arbitrary manifest path.
 
@@ -148,20 +148,22 @@ Suppose A protects a table and has a verified point. Deploy B for a different se
 
 If the monitored scope has no usable point in a complete inventory, the dashboard can show the newest verified backup for another linked scope. A queued job, a running job or a partial copy does not end this fallback. The note names the monitored notebook. The picker names the notebook actually shown. Choosing a scope explicitly always takes precedence. An older generator's receipt can still count if its recorded selection and destination match. Changing the sources or the destination breaks that match.
 
-### While backups overlap
+The recovery point objective (RPO) and recovery time objective (RTO) are targets. The gauges compare the following measurements with those targets.
 
-Suppose the last reading at 10:00 shows a two-hour-old point with a 23-minute restore test. Start two backups. If the first finishes at 10:04, the table shows its result immediately. The gauges, trend lines, objectives window and dashboard export still use the 10:00 reading, marked **Previous reading**. When the second job finishes, the editor evaluates both receipts together. An unverified result cannot displace a verified point. If the chosen point changes, a restore test for the old one cannot supply the new RTO.
-
-The editor keeps this reading in memory. It does not save a second history in Fabric, ADLS or Cosmos DB. Reopening the editor starts with the accessible job history. Lost access, incomplete inventory or expired evidence can invalidate a reading before the run finishes. Alert evaluation and **Manage alerts** always use the current inventory for the monitored scope, never the dashboard fallback.
-
-| Reading | Calculation | What can change it |
+| Measurement | Calculation | What can change it |
 | --- | --- | --- |
-| Recovery point age (RPO) | Observation time minus `asOf` of the latest unexpired, verified backup in the chosen scope | A newer usable snapshot. An incomplete run or a retry of old data cannot make the data younger. |
-| Restore test duration (RTO) | Final `checkedAt` minus `confirmedAt` for a verified exercise on that exact point ID **and** manifest hash | A matching test, including any interruption. Old receipts use job timestamps. A test of another point cannot fill the gap. |
+| Data age, compared with RPO | Observation time minus `asOf` of the latest unexpired, verified backup in the chosen scope | Age increases over time. Only a newer usable snapshot makes the data younger. A retry preserves the original data time. |
+| Restore duration, compared with RTO | Final `checkedAt` minus `confirmedAt` for a verified exercise on that exact point ID **and** manifest hash | A matching test, including any interruption. Old receipts use job timestamps. A test of another point cannot fill the gap. |
 
 The comparison uses the full timestamp precision. At 10:05 UTC, an 08:00 point is **2 h 05 min** old even if a partial run started at 09:00. The target fields take minutes. A zero target disables comparison. The default validity of a restore exercise is 30 days. An expired exercise cannot show a passing RTO.
 
 ![History of verified recovery point ages and restore times for the selected scope](images/trends.png)
+
+### While backups overlap
+
+Suppose the last reading at 10:00 shows a two-hour-old point with a 23-minute restore test. Start two backups. If the first finishes at 10:04, the table shows its result on the next refresh. The gauges, trend lines, objectives window and dashboard export still use the 10:00 reading, marked **Previous reading**. When the second job finishes, the editor evaluates both receipts together. An unverified result cannot displace a verified point. If the point changes, its restore duration stays unmeasured until a matching test succeeds.
+
+The editor keeps this reading in memory. Reopening the editor starts with the accessible job history. Lost access, incomplete inventory or expired evidence can invalidate a reading before the run finishes. Alert evaluation and **Manage alerts** use the current inventory for the monitored scope, never the dashboard fallback.
 
 ## How PRA Insights builds the map
 
@@ -200,22 +202,22 @@ For implementation details, see [plan and job commands](https://github.com/fredg
 
 ## Optional Cosmos history worker
 
-This is a private, one-pass process from the **source checkout**, not part of the static website or installation ZIP. Use it if you want a separate operational history. No callback, public endpoint or always-on process is required. It does not deliver offline alerts or replace Fabric history in the editor.
+Use this private process only if you need a separate operational history in Azure Cosmos DB. Run it from a **source checkout**, not the installation ZIP. The editor still reads Fabric history. For notifications while the editor is closed, use the [background alert worker](INSTALLATION.md#optional-background-alerts) instead.
 
 1. Provision an Azure Cosmos DB for NoSQL database through the management plane. Create `jobs` and `audit-log` partitioned by `/workspaceId`, and `executions` partitioned by `/jobId`. Add a composite index on `/startedAt` **descending**, `/id` **ascending** to `executions`. The legacy local API also uses `schedules` partitioned by `/workspaceId`; the worker alone does not. Set container TTLs explicitly. Audit entries, leases and job history have their own retention, separate from ADLS reports and backups.
-2. Authorize the worker identity for the database data plane and only the Fabric workspaces, items and histories it must read. Provide private network access where required. `DefaultAzureCredential` is used for both services. No account key is required. Set environment variables and run from the repository root:
+2. Authorize the worker identity for the database data plane and only the Fabric workspaces, items and histories it must read. Provide private network access where required. The worker uses `DefaultAzureCredential` for both services. From the repository root, run:
 
-```powershell
-Set-Location Workload\Backend
-npm ci
-npm run build
-$env:FABRIC_IDENTITY = 'entra'
-$env:FABRIC_MONITOR_WORKSPACES = Read-Host 'Comma-separated workspace GUIDs'
-$env:COSMOS_ENDPOINT = Read-Host 'Cosmos DB for NoSQL endpoint'
-$env:COSMOS_DATABASE_NAME = 'pra-workload'
-npm run sync:once
-```
+   ```powershell
+   Set-Location Workload\Backend
+   npm ci
+   npm run build
+   $env:FABRIC_IDENTITY = 'entra'
+   $env:FABRIC_MONITOR_WORKSPACES = Read-Host 'Comma-separated workspace GUIDs'
+   $env:COSMOS_ENDPOINT = Read-Host 'Cosmos DB for NoSQL endpoint'
+   $env:COSMOS_DATABASE_NAME = 'pra-workload'
+   npm run sync:once
+   ```
 
-3. Schedule that command in your own private execution environment if needed. The worker discovers marked notebooks, merges exact Fabric instance IDs, follows continuation tokens and uses conditional writes and per-notebook leases. Completed jobs without matching receipts remain unverified. Page logs include request units. Failed scopes produce a nonzero exit after independent scopes have run. Rerun after throttling to resume from the saved checkpoint.
+3. To repeat the sync, schedule `npm run sync:once` in `Workload\Backend` with the same environment variables. The worker discovers marked notebooks, merges exact Fabric instance IDs, follows continuation tokens and uses conditional writes and per-notebook leases. Completed jobs without matching receipts remain unverified. Page logs include request units. Failed scopes produce a nonzero exit after independent scopes have run. Rerun after throttling to resume from the saved checkpoint.
 
 The opt-in `cosmos.integration.test.ts` requires a separate disposable database named `integration`, `PRA_COSMOS_INTEGRATION=1`, an authorized Azure CLI profile and the same container layout. It writes synthetic data using a simulated Fabric stream and real Cosmos requests. Never point it at an operational database.
