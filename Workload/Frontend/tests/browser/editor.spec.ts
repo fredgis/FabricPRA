@@ -91,7 +91,7 @@ test('keeps the same ribbon and deployment feedback across tabs without opening 
   await button(page, 'Select all in RetailLake').click();
   await button(page, 'Deploy').click();
   const ribbon = page.locator('header.ribbon');
-  for (const name of ['Configuration', 'Executions', 'Schedules', 'Notebooks']) {
+  for (const name of ['Configuration', 'Executions', 'PRA Insights', 'Schedules', 'Notebooks']) {
     await tab(page, name);
     await expect(ribbon.getByRole('status')).toContainText('Deploying notebook', { timeout: 1500 });
     await expect(ribbon.getByRole('heading', { name: 'Backup for PRA Zone Manager' })).toBeVisible();
@@ -510,7 +510,7 @@ for (const viewport of [
     await open(page);
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await button(page, 'Switch theme').click();
-      for (const name of ['Configuration', 'Executions', 'Schedules', 'Notebooks']) {
+      for (const name of ['Configuration', 'Executions', 'PRA Insights', 'Schedules', 'Notebooks']) {
         await tab(page, name);
         await expect(page.getByRole('tabpanel', { name })).toBeVisible();
         await expect(page.getByRole('tabpanel', { name })).toContainText(
@@ -518,9 +518,11 @@ for (const viewport of [
             ? 'Selected sources'
             : name === 'Executions'
               ? 'Last successful backup'
-              : name === 'Schedules'
-                ? 'Morning recovery point'
-                : 'Run history'
+              : name === 'PRA Insights'
+                ? 'Backup outcomes'
+                : name === 'Schedules'
+                  ? 'Morning recovery point'
+                  : 'Run history'
         );
         const overflow = await page.evaluate(() =>
           Array.from(
@@ -633,7 +635,7 @@ test('capture the built editor', async ({ page }) => {
   await page
     .getByRole('dialog', { name: 'About FabricPRA' })
     .locator('img')
-    .evaluate((image: HTMLImageElement) => image.decode());
+    .evaluateAll((images) => Promise.all(images.map((image) => (image as HTMLImageElement).decode())));
   await capture('about');
   await page.keyboard.press('Escape');
   await open(page);
@@ -650,4 +652,22 @@ test('capture the built editor', async ({ page }) => {
   await pending(page).click();
   await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(2);
   await capture('requests');
+  await page.clock.setFixedTime(new Date('2026-02-27T10:00:00Z'));
+  await page.goto('/demo?view=insights');
+  await expect(page.getByRole('heading', { name: 'Backup outcomes' })).toBeVisible();
+  await capture('insights');
+  await button(page, 'By table').click();
+  await button(page, 'Switch theme').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await capture('insights-tables');
+  await button(page, 'Switch theme').click();
+  await page
+    .getByRole('list', { name: 'Table maps' })
+    .getByRole('button', { name: /dbo.t_region/ })
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Table map' })).toBeVisible();
+  await capture('table-map');
+  await page.getByRole('dialog').getByRole('button', { name: /08:00/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Backup map' })).toBeVisible();
+  await capture('backup-map');
 });

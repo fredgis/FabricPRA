@@ -27,7 +27,10 @@ async function start() {
   }
   const { bootstrap } = await import('@ms-fabric/workload-client');
   bootstrap({
-    initializeWorker: () => import('./index.worker').then((m) => m.initialize()).catch(failed),
+    initializeWorker: () => {
+      mount.replaceChildren();
+      return import('./index.worker').then((m) => m.initialize()).catch(failed);
+    },
     initializeUI: () => import('./index.ui').then((m) => m.initialize(mount)).catch(failed),
   });
 }

@@ -17,15 +17,17 @@ import {
   type RecoveryReading,
 } from '../recoveryScope';
 import { initialHistory } from '../components/executionHistory';
+import type { MapSelection } from '../insights';
 import { RequestError } from '../clients/FabricClient';
 import type { Deployment, Gateway, Inventory, Plan, Rule, Run, RunRequest, Selection } from '../types';
 
-export type Page = 'Configuration' | 'Executions' | 'Schedules' | 'Notebooks';
+export type Page = 'Configuration' | 'Executions' | 'Insights' | 'Schedules' | 'Notebooks';
 export type Panel =
   | { kind: 'deployed'; book: Deployment }
   | { kind: 'edit'; rule?: Rule; book?: Deployment; assign?: boolean }
   | { kind: 'delete'; rule: Rule }
   | { kind: 'detail' | 'restore'; run: Run }
+  | { kind: 'map'; selection: MapSelection }
   | { kind: 'objectives'; monitored?: boolean }
   | { kind: 'reset' | 'updateNotebook' | 'help' | 'about' | 'requests' | 'alerts' | 'activity' }
   | { kind: 'release'; request: RunRequest }
@@ -38,8 +40,12 @@ export const useWords = () => useContext(Words);
 
 export function useEditorState(gateway: Gateway, initial: Plan, modified: (value: boolean) => void) {
   const t = useWords();
-  const [page, setPage] = useState<Page>('Configuration');
-  const currentPage = useRef<Page>('Configuration');
+  const [page, setPage] = useState<Page>(() =>
+    gateway.demo && new URLSearchParams(location.search).get('view') === 'insights'
+      ? 'Insights'
+      : 'Configuration'
+  );
+  const currentPage = useRef<Page>(page);
   const selectPage = (tab: Page) => {
     currentPage.current = tab;
     setPage(tab);
@@ -219,7 +225,7 @@ export function useEditorState(gateway: Gateway, initial: Plan, modified: (value
     document.addEventListener('visibilitychange', changed);
     return () => document.removeEventListener('visibilitychange', changed);
   }, []);
-  const watching = page === 'Executions' && visible && readable;
+  const watching = (page === 'Executions' || page === 'Insights') && visible && readable;
   const resume = useRef(false);
   useEffect(() => {
     if (!watching) {

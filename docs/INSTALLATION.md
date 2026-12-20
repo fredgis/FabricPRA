@@ -38,10 +38,10 @@ For **Azure portal > Storage browser**, select **Microsoft Entra user account**.
 
 ## 1. Host the frontend
 
-Download `FabricPRA-v0.8.zip` and `FabricPRA-v0.8.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.8). Put both files in the same directory, then run:
+Download `FabricPRA-v0.9.zip` and `FabricPRA-v0.9.zip.sha256` from the [release](https://github.com/fredgis/FabricPRA/releases/tag/v0.9). Put both files in the same directory, then run:
 
 ```powershell
-$zip = 'FabricPRA-v0.8.zip'
+$zip = 'FabricPRA-v0.9.zip'
 $expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive $zip -DestinationPath FabricPRA
@@ -58,7 +58,7 @@ The included `staticwebapp.config.json` routes the editor and `/close` to `index
 
 | Path | Expected outside Fabric |
 | --- | --- |
-| `/demo` | The four tabs and a **Demo** label. |
+| `/demo` | Five tabs and a **Demo** label. `/demo?view=insights` opens the sample dashboard directly. |
 | `/PRAZoneConfig-editor/<guid>` | A prompt to open the item in Fabric, never an automatic demo fallback. |
 | `/close` | A short message or a closed sign-in popup. |
 
@@ -111,7 +111,7 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.6.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
 3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload. In the workspace, choose **New item > PRA recovery plan** and follow the [first backup guide](QUICKSTART.md).
 
-Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.8.0`, tag `v0.8`) from the default Fabric package (`1.6.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
+Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. The [version file](../build/versions.json) distinguishes the editor release (`0.9.0`, tag `v0.9`) from the default Fabric package (`1.6.0`), manifest schema (`2.0.0`) and UX contract (`1.100`). Never install the CI reference package. It has a fictitious application ID and hostname.
 
 ## 4. Confirm the installation
 
@@ -123,11 +123,12 @@ Each upload needs a higher package version. If `1.6.0` already exists, run `Pack
 
 ## Upgrade
 
-**From v0.7 to v0.8, only update the site.** No notebook upgrade, trigger change, new registration or catalog upload is needed. In-progress jobs belong to Fabric. Do not stop or resubmit them to refresh the page.
+**From v0.7 or v0.8, only update the site.** No notebook upgrade, trigger change, new registration or catalog upload is needed. In-progress jobs belong to Fabric. Do not stop or resubmit them to refresh the page.
 
 1. Save any editor changes before reloading. Keep the existing registration, hostname, workload name, item type and storage account. Save a copy of the previous site files so you can restore them if deployment fails.
 2. Publish the new `site` contents and check the three routes above. Reopen the existing plan. The initial tree has no checkmarks. Use **Load saved selection** to verify the saved sources, then check **Notebooks** and **Schedules**. Do not redeploy a notebook to make it appear in the tree.
-3. Confirm **About** shows `0.8.0`. Check **Executions > Recovery scope**. If the monitored notebook has no verified copy, the picker can show a different, explicitly identified backup. Choose the monitored notebook to inspect it alone. Check the owner and monitored scope under **Manage alerts**.
+3. Confirm **About** shows `0.9.0`. In **PRA Insights**, open an existing backup and follow a table back to its history. [Check the maps](QUICKSTART.md#map-backups-and-tables) without running another job. No extra permission or database is needed.
+4. Check **Executions > Recovery scope**. If the monitored notebook has no verified copy, the picker can show a different, explicitly identified backup. Choose the monitored notebook to inspect it alone. Check the owner and monitored scope under **Manage alerts**.
 
 ### Optional changes for older installations
 
@@ -135,7 +136,7 @@ Each upload needs a higher package version. If `1.6.0` already exists, run `Pack
 2. To refresh the catalog description or screenshots, build a package with a version higher than the one already installed. Do not uninstall the workload or recreate the items.
 3. For generators older than 0.7, open **Configuration > Edit existing**. Choose a backup that isn't running. Select **Upgrade notebook** and review the ID, sources, destination and schedules. **Confirm update** replaces the generated code without starting a job. Check the next scheduled run and the catalog entry. If you prefer a parallel deployment, use **Notebooks > Prepare new version** instead.
 
-The v0.8 editor still uses generator 0.7.0. Do not roll the site back below v0.7 once a plan uses this generator. Plan schema 2 retains previous deployment definitions for older receipts. An upgrade never renames, rewrites or deletes historical backup objects. Keep the mappings for any older points that lack recovery files while the original plan is still available.
+The v0.9 editor still uses generator 0.7.0. Do not roll the site back below v0.7 once a plan uses this generator. Plan schema 2 retains previous deployment definitions for older receipts. An upgrade never renames, rewrites or deletes historical backup objects. Keep the mappings for any older points that lack recovery files while the original plan is still available.
 
 ## Optional background alerts
 
@@ -164,6 +165,7 @@ To also deliver mail while the editor is closed, first authorize a dedicated sen
 | The editor is blank | Verify SPA fallback, HTTPS, frame policy, the editor path and the app ID in your package. A standalone demo is not proof of tenant activation. |
 | No item or a read-only plan | Confirm the active workload version, capacity and plan permissions. Fabric and Storage enforce permissions on each operation. |
 | A run is pending | Open **Pending requests** and compare its ID with Fabric's job history. Do not clear a running job. Other notebooks can run in parallel. |
+| A map is missing or export is disabled | Check notebook history permissions and the incomplete inventory warning, then refresh. Insights does not enumerate ADLS to recover expired Fabric history. |
 | The charts show Previous reading | Check the live rows in **Executions**. The charts update after the last overlapping backup and receipt check. A new RTO requires a test of the new copy. |
 | No checkmarks after reopening | **New notebook** starts empty. Choose **Load saved selection** or **Edit existing** to inspect the saved sources. |
 | Missing RPO or RTO after deployment | Check the named recovery scope. A new notebook needs a verified backup before it has an RPO. A matching restore test supplies the RTO. |
@@ -182,7 +184,7 @@ The editor uses Fabric job history and a per-run ADLS manifest. Notebook `exitVa
 
 The demo uses memory-only samples. In Fabric, the plan stores paths, item links, schedules, objectives and an optional owner object ID. The editor can keep incident and acknowledgement timestamps under a hashed owner/plan key in local browser storage. Generated notebook code contains paths and configuration, not an access token. Manifests, object journals and exported reports may contain paths, object identifiers, counts, versions, checksums and status. Limit access to the site deployment, workspace, backup container and downloaded reports. Your hosting provider and Microsoft services can retain operational logs under their own policies.
 
-The ADLS catalog and recovery files contain operational names, paths, settings and a clean copy of the generated transfer cells. The metadata writer excludes notebook outputs, user-added cells and schedule owner records. Names and paths can still reveal confidential information. Keep recovery files in private storage alongside the backup. Never attach them to a public issue or commit them to source control.
+The ADLS catalog and recovery files contain operational names, paths, settings and a clean copy of the generated transfer cells. The metadata writer excludes notebook outputs, user-added cells and schedule owner records. Names and paths can still reveal confidential information. Keep recovery files in private storage alongside the backup. Insights downloads also contain resource names, identifiers, storage paths and check results. Never attach them to a public issue or commit them to source control.
 
 ## References
 

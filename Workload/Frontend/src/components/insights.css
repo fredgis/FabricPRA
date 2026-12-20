@@ -1,0 +1,551 @@
+.insights {
+  --edge: clamp(12px, 1.35vw, 24px);
+  --gap: clamp(10px, 1vw, 18px);
+  min-width: 0;
+  min-height: 100%;
+  padding: 12px var(--edge) 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  background: var(--wash);
+}
+.insights h3 {
+  font-size: 16px;
+  line-height: 22px;
+}
+:where(.insights) button:where(:not(.fui-Button)) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+.insights button:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+.ins-title h2 {
+  font-size: 20px;
+}
+.ins-title svg,
+.ins-map-icon {
+  color: var(--brand);
+}
+.ins-title span,
+.ins-muted,
+.ins-count {
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.ins-title span {
+  font-size: 13px;
+}
+.ins-between,
+.ins-controls,
+.ins-pagination,
+.ins-volume-total,
+.ins-volume-head b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ins-between {
+  justify-content: space-between;
+}
+.ins-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: var(--borderRadiusXLarge);
+  box-shadow: var(--shadow2);
+}
+.ins-empty,
+.ins-muted:not(b) {
+  padding: 30px var(--edge);
+  text-align: center;
+}
+.ins-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.ins-empty svg {
+  font-size: 44px;
+  color: var(--brand);
+}
+.ins-summary,
+.ins-exploration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ins-summary section,
+.ins-volume {
+  min-width: 0;
+  padding: 16px var(--edge);
+}
+.ins-summary section {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 12px;
+}
+.ins-summary section + section {
+  border-block-start: 1px solid var(--line);
+}
+.ins-key-chart {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.87fr) minmax(128px, 1.13fr);
+  gap: clamp(10px, 1.2vw, 24px);
+  align-items: center;
+}
+.ins-ring {
+  position: relative;
+  max-width: 158px;
+  width: 100%;
+  justify-self: center;
+}
+.ins-ring svg {
+  display: block;
+  fill: none;
+  overflow: visible;
+  width: 100%;
+}
+.ins-rail {
+  stroke: var(--colorNeutralBackground4);
+}
+.ins-ring div {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.ins-ring strong,
+.ins-volume-total strong {
+  font-size: clamp(20px, 2vw, 32px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.ins-orbits strong {
+  font-size: clamp(20px, 1.6vw, 26px);
+}
+.ins-tone {
+  color: var(--secondary);
+}
+.ins-tone.verified {
+  color: var(--brand);
+}
+.ins-tone.partial {
+  color: var(--caution);
+}
+.insights .failed,
+.map-tree .failed {
+  color: color-mix(in srgb, var(--bad) 82%, var(--ink));
+}
+.ins-tone:is(.running, .queued, .on-time) {
+  color: var(--info);
+}
+.ins-tone.tested {
+  color: var(--colorPaletteGrapeForeground2);
+}
+.ins-keys {
+  display: grid;
+  align-items: center;
+}
+.ins-keys .ins-legend {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  border-radius: var(--borderRadiusMedium);
+  padding: 3px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ins-legend i {
+  height: 10px;
+  background: currentColor;
+  border-radius: 2px;
+}
+.ins-legend b {
+  font-size: 15px;
+}
+.ins-legend:hover,
+.ins-rows .ins-entry:hover,
+.ins-stream button:hover {
+  background: var(--colorNeutralBackground1Hover);
+}
+.ins-duration {
+  background: linear-gradient(to top, color-mix(in srgb, var(--soft) 32%, transparent), transparent 72%);
+}
+.ins-columns {
+  display: flex;
+  min-height: 135px;
+  gap: 10px;
+  padding-top: 6px;
+}
+.ins-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-block: -8px;
+  align-items: flex-end;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.ins-bars {
+  border-block: 1px solid var(--line);
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.ins-bars::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  inset-inline: 0;
+  border-top: 1px dashed var(--line);
+}
+.ins-bars button {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  position: relative;
+  min-width: 0;
+}
+.ins-bars button:hover {
+  background: var(--colorSubtleBackgroundHover);
+}
+.ins-bars button span {
+  background: currentColor;
+  max-width: 31px;
+  width: 64%;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+}
+.ins-bars button svg {
+  font-size: 20px;
+  margin-bottom: 6px;
+}
+.ins-date-axis {
+  padding-inline-start: 42px;
+  gap: 4px;
+}
+.ins-exploration {
+  align-items: start;
+  gap: var(--gap);
+}
+.ins-explorer {
+  container: maps / inline-size;
+  scroll-margin-top: 12px;
+}
+.ins-controls {
+  padding: 14px var(--edge) 10px;
+}
+.ins-controls [role='group'] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-end: auto;
+}
+.ins-controls .fui-Button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--brand);
+}
+.ins-controls .fui-Input {
+  width: clamp(148px, 15vw, 280px);
+  min-width: 0;
+  max-width: 100%;
+}
+.ins-controls .fui-Select {
+  min-width: 0;
+  max-width: 100%;
+}
+.ins-count {
+  padding: 0 var(--edge) 12px;
+}
+.ins-rows {
+  list-style: none;
+  padding: 0;
+}
+.ins-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 20px;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 8px;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.ins-rows .ins-entry {
+  border-top: 1px solid var(--line);
+  padding: 10px var(--edge);
+}
+.ins-head {
+  display: none;
+  background: var(--wash);
+  padding: 7px var(--edge);
+  color: var(--secondary);
+  font-weight: 600;
+  font-size: 12px;
+}
+.ins-entry > * {
+  min-width: 0;
+}
+.ins-entry:hover .ins-name b {
+  text-decoration: underline;
+  color: var(--brand);
+}
+.ins-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ins-name svg {
+  font-size: 23px;
+}
+.ins-name > span {
+  min-width: 0;
+}
+.ins-name small,
+.ins-quantity small,
+.ins-strip small,
+.ins-stream small {
+  display: block;
+}
+.ins-map-icon {
+  font-size: 19px;
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+.ins-quantity {
+  text-align: end;
+  font-weight: 600;
+}
+.ins-quantity small {
+  font-weight: 400;
+}
+.ins-strip > span {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  max-width: 190px;
+  align-items: stretch;
+}
+.ins-strip i {
+  flex: 1;
+  min-width: 0;
+  background: currentColor;
+  border-radius: 2px;
+}
+.ins-strip > .ins-dense {
+  gap: 0;
+}
+.ins-dense i {
+  border-radius: 0;
+}
+.ins-strip small {
+  margin-top: 4px;
+}
+.ins-pagination {
+  justify-content: flex-end;
+  padding: 10px var(--edge);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.ins-volume-total {
+  margin-block: 12px 4px;
+  gap: 14px;
+}
+.ins-volume-total strong {
+  color: var(--brand);
+}
+.ins-volume-head {
+  font-size: 13px;
+  margin: 18px 0 10px;
+}
+.ins-volume-head svg {
+  font-size: 19px;
+  color: var(--info);
+}
+.ins-flows {
+  position: relative;
+  padding-inline-end: 28%;
+  border-inline-end: 6px solid var(--info);
+  margin-bottom: 14px;
+}
+.ins-stream {
+  --flow: var(--brand);
+}
+.ins-stream-1,
+.ins-stream-4 {
+  --flow: var(--info);
+}
+.ins-stream-2,
+.ins-stream-5 {
+  --flow: var(--colorPaletteTealForeground2);
+}
+.ins-stream-3 {
+  --flow: var(--colorPaletteRoyalBlueForeground2);
+}
+.ins-stream-6 {
+  --flow: var(--secondary);
+}
+.ins-stream > :is(button, div) {
+  width: 100%;
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  border-radius: 4px;
+}
+.ins-stream > :is(button, div) > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ins-stream small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ins-stream b {
+  margin-inline-start: auto;
+  padding-inline-end: 8px;
+  white-space: nowrap;
+}
+.ins-stream > svg {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  height: 100%;
+  width: 28%;
+  pointer-events: none;
+  fill: var(--flow);
+}
+.ins-stream > svg path {
+  stroke: var(--paper);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.ins-flows:has(button:is(:hover, :focus-visible)) .ins-stream:not(:focus-within, :hover) > svg {
+  opacity: 0.35;
+}
+@container maps (min-width:660px) {
+  .ins-entry {
+    grid-template-columns: minmax(0, 1.55fr) minmax(96px, 0.78fr) minmax(120px, 1fr) minmax(80px, 0.71fr) 20px;
+  }
+  .ins-head {
+    display: grid;
+  }
+  .ins-head span:nth-child(4) {
+    text-align: end;
+  }
+  .ins-map-icon {
+    grid-area: auto;
+  }
+}
+@container maps (max-width:560px) {
+  .ins-controls [role='group'] {
+    width: 100%;
+  }
+  .ins-controls .fui-Input {
+    flex: 1 1 120px;
+  }
+  .ins-controls .fui-Select {
+    flex: 1 1 102px;
+  }
+  .ins-controls select {
+    width: 100%;
+  }
+  .ins-entry {
+    font-size: 13px;
+    column-gap: 6px;
+  }
+}
+@media (min-width: 760px) and (max-width: 1169px) {
+  .ins-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ins-summary .ins-coverage {
+    border-block-start: none;
+    border-inline-start: 1px solid var(--line);
+  }
+  .ins-duration {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+@media (min-width: 768px) and (max-width: 1000px) {
+  .ins-explorer {
+    scroll-margin-top: 148px;
+  }
+}
+@media (min-width: 1170px) {
+  .ins-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.52fr) minmax(0, 1.13fr);
+  }
+  .ins-summary section + section {
+    border-block-start: none;
+    border-inline-start: 1px solid var(--line);
+  }
+  .ins-exploration {
+    grid-template-columns: minmax(0, 2.1fr) minmax(360px, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .insights .ins-legend,
+  .ins-controls :is(.fui-Button, .fui-Input, select),
+  .ins-pagination button {
+    min-height: 44px;
+  }
+  .ins-summary section,
+  .ins-volume {
+    padding-block: 12px;
+  }
+  .ins-key-chart {
+    gap: 8px;
+  }
+  .ins-ring {
+    max-width: 136px;
+  }
+  .ins-date-axis small:nth-child(2) {
+    display: none;
+  }
+  .ins-quantity {
+    max-width: 100px;
+  }
+  .ins-rows .ins-name {
+    gap: 4px;
+  }
+  .ins-controls .fui-Button,
+  .ins-pagination button {
+    min-width: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .ins-ring circle {
+    stroke: ButtonText;
+  }
+  .ins-ring .ins-rail {
+    stroke: GrayText;
+  }
+  .ins-stream > svg path {
+    fill: Highlight;
+    stroke: Canvas;
+  }
+  .ins-legend i,
+  .ins-bars button span,
+  .ins-strip i {
+    background: ButtonText;
+  }
+  .ins-controls [aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+}

@@ -70,6 +70,11 @@
 .sheet .transfer-heading svg {
   font-size: 20px;
 }
+.sheet .table-map-link {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .sheet .transfer-location,
 .sheet .transfer-list time,
 .sheet .run-journal time,

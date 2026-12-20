@@ -313,7 +313,7 @@ test('workspace, data date, source, checks and last exercise intersect before to
   await expect(rows).toHaveCount(12);
   const first = rows.first();
   const name = await first.locator('.book-name').innerText();
-  const id = await first.locator('button[title]').getAttribute('title');
+  const id = await first.locator('.run-id').getAttribute('title');
   const search = page.getByRole('searchbox', { name: 'Notebook, source or ID' });
   await search.fill(name.toLowerCase());
   await expect(rows.filter({ hasNotText: name })).toHaveCount(0);

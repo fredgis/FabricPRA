@@ -163,6 +163,22 @@ The comparison uses the full timestamp precision. At 10:05 UTC, an 08:00 point i
 
 ![History of verified recovery point ages and restore times for the selected scope](images/trends.png)
 
+## How PRA Insights builds the map
+
+The [index](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/insights.ts) reads the saved plan and the same authorized inventory as Executions. It does not list storage, submit a notebook or call a separate reporting service. On refresh, an open map resolves its selection against the new inventory. A missing or denied notebook drops out of the index. Stale or incomplete history disables downloads.
+
+| View | Identity and calculation |
+| --- | --- |
+| Backup outcomes | All retained backup attempts, including retries. Restore jobs never enter this denominator. The ring uses verified, partial and failed results. In-progress jobs appear separately. |
+| Backup duration | Start to finish for recent runs in start order. A clock means no final duration. Select a column for the exact execution. |
+| Delta table coverage | One entry per lakehouse ID and source path in the open plan, including schema. The index includes currently linked tables without a run and sources from earlier revisions still in history. A file or folder is not a Delta table. |
+| Recovery age and tests | For each table, choose the newest `asOf` from unexpired verified points. Check the plan's RPO against that age. Match restore tests by both point ID and manifest digest, and apply the test validity window. |
+| Volume by source | Sum per-object bytes from usable points. Each copy contributes separately. The six largest sources have individual flows. The rest share one band. |
+
+The backup map starts with a workspace, notebook ID and job ID. Each object points back to its revision's lakehouse and forward to the ADLS path. The table map follows those same connections in reverse. An object that passed its check in a partial run does not make the point usable. An attempt without a receipt has no recorded point, hash or ADLS object path.
+
+The [exporter](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/insightExport.ts) builds the selected map locally. JSON includes `observedAt`, the plan and workspace IDs, selected source when applicable and `backups[]` with per-object paths, versions and checks. Markdown adds Mermaid diagrams in groups of up to 12 connections, followed by the full path tables. Neither format includes the full plan, identity tokens or raw failure messages. [Map walkthrough](QUICKSTART.md#map-backups-and-tables)
+
 ## Alerts and report retention
 
 The editor requests a native Fabric notification with a link back to objectives. An unknown or partial result does not clear an incident. With the shared inbox enabled, the editor and a private scheduled process coordinate through `alerts/<scope-hash>.json` under the plan prefix. The scope includes owner, workspace, item, sources and destination. Conditional writes prevent two workers from claiming the same notification. Acknowledgement is tied to the exact incident and applies across devices. Without shared storage the editor keeps local state. [Background monitoring and optional mail](INSTALLATION.md#optional-background-alerts) do not require Cosmos DB.
@@ -180,7 +196,7 @@ Reports can be downloaded or archived at `reports/<sha256>.json` under the plan 
 | RPO is visible but RTO is missing | Exact point ID, hash and test date | The latest verified copy may never have been tested. Test that copy, or inspect the previous exercise separately. |
 | Restore simulation succeeds, Spark cannot read ADLS | Target workspace endpoints and Spark identity | The operator and the Spark job use separate network paths and permissions. |
 
-For implementation details, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/journalNotebook.ts), [manual recovery files](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/recoveryDocuments.py), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/clients/JobReceipt.ts) and [dashboard readings](https://github.com/fredgis/FabricPRA/blob/v0.8/Workload/Frontend/src/recoveryScope.ts).
+For implementation details, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/journalNotebook.ts), [manual recovery files](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/recoveryDocuments.py), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/clients/JobReceipt.ts) and [dashboard readings](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/recoveryScope.ts).
 
 ## Optional Cosmos history worker
 

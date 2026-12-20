@@ -1,5 +1,11 @@
+import { useId, type ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
-import { OpenRegular } from '@fluentui/react-icons';
+import {
+  ArrowSquareDownColor,
+  CodeBlockColor,
+  CommentMultipleColor,
+  OpenRegular,
+} from '@fluentui/react-icons';
 import versions from '../../../../build/versions.json';
 import banner from '../../../../docs/images/banner.png';
 import { useEditor, useWords } from '../context/WorkloadContext';
@@ -7,15 +13,36 @@ import { pendingRequests, utc } from '../model';
 import type { Run, RunRequest } from '../types';
 import { BookName, Modal, State } from './common';
 
-function ProjectLink({ path, children }: { path: string; children: string }) {
+function ProjectLink({
+  path,
+  children,
+  icon,
+  description,
+}: {
+  path: string;
+  children: string;
+  icon?: ReactNode;
+  description?: string;
+}) {
+  const details = useId();
   return (
     <a
-      className="inline-link"
+      className={description ? 'about-resource' : 'inline-link'}
+      aria-label={children}
+      aria-describedby={description ? details : undefined}
       href={`https://github.com/fredgis/FabricPRA${path}`}
       target="_blank"
       rel="noopener noreferrer"
     >
-      {children}
+      {icon}
+      {description ? (
+        <span>
+          <strong>{children}</strong>
+          <small id={details}>{description}</small>
+        </span>
+      ) : (
+        children
+      )}
       <OpenRegular aria-hidden />
     </a>
   );
@@ -36,23 +63,48 @@ export function About() {
       <img
         className="about-banner"
         src={banner}
+        width="2073"
+        height="455"
         alt={t('FabricPRA: OneLake backup and recovery for Microsoft Fabric')}
       />
-      <div className="about-summary">
-        <strong>
-          {t('Version')} {versions.product}
-        </strong>
-        <span>
-          {t('Open source')} · <ProjectLink path="/blob/main/LICENSE">{t('MIT license')}</ProjectLink>
-        </span>
-      </div>
-      <p>
-        {t('Back up OneLake files and Delta tables to ADLS Gen2. Test recovery in a separate workspace.')}
-      </p>
-      <div className="about-links">
-        <ProjectLink path="">{t('GitHub repository')}</ProjectLink>
-        <ProjectLink path="/releases">{t('Releases')}</ProjectLink>
-        <ProjectLink path="/issues">{t('Issues')}</ProjectLink>
+      <div className="about-body">
+        <div className="about-summary">
+          <div className="about-product">
+            <img src="/pra.png" width="52" height="52" alt="" />
+            <div>
+              <h3>{t('Backup for PRA Zone Manager')}</h3>
+              <strong>
+                {t('Version')} {versions.product}
+              </strong>
+            </div>
+          </div>
+          <p>
+            {t('Back up OneLake files and Delta tables to ADLS Gen2. Test recovery in a separate workspace.')}
+          </p>
+          <div className="about-license">
+            {t('Open source')}
+            <ProjectLink path="/blob/main/LICENSE">{t('MIT license')}</ProjectLink>
+          </div>
+        </div>
+        <nav className="about-links" aria-label={t('GitHub resources')}>
+          <ProjectLink path="" icon={<CodeBlockColor aria-hidden />} description="fredgis/FabricPRA">
+            {t('GitHub repository')}
+          </ProjectLink>
+          <ProjectLink
+            path="/releases"
+            icon={<ArrowSquareDownColor aria-hidden />}
+            description={t('Download the installation kit')}
+          >
+            {t('Releases')}
+          </ProjectLink>
+          <ProjectLink
+            path="/issues"
+            icon={<CommentMultipleColor aria-hidden />}
+            description={t('Report a problem or suggest a feature')}
+          >
+            {t('Issues')}
+          </ProjectLink>
+        </nav>
       </div>
     </Modal>
   );
