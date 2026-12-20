@@ -6,10 +6,6 @@ FabricPRA is an open-source disaster recovery workload for Microsoft Fabric. You
 
 You can test a restore in another workspace without overwriting the originals. Each Delta table comes back as a snapshot without transaction history. You handle failover and recreate reports, semantic models and permissions separately.
 
-[Try the demo](https://pra.asmdb.cloud/demo) · [Install in Fabric](docs/INSTALLATION.md) · [Download v0.9](https://github.com/fredgis/FabricPRA/releases/download/v0.9/FabricPRA-v0.9.zip) ([SHA-256](https://github.com/fredgis/FabricPRA/releases/download/v0.9/FabricPRA-v0.9.zip.sha256))
-
-> **Source workspace unavailable?** In the backup container, open `<folder>/fabricpra/catalog/`. Pick a `VERIFIED` entry for the data you need and follow its `Open` path to `RECOVERY.txt`. You can [recover directly from ADLS](docs/QUICKSTART.md#recover-manually-from-adls) without the original workload or Cosmos DB.
-
 ## From OneLake to a tested copy
 
 In your source workspace, choose **New item > PRA recovery plan** and give the plan a name. For a first backup, try one small file and one Delta table in a test lakehouse. The screenshots use example resource names and IDs.
@@ -75,3 +71,5 @@ In the editor, **Help > Open documentation** opens all four guides.
 Before reporting an issue, open **About** next to **Help** to check which version of the editor you're running.
 
 ![About FabricPRA with the editor version, MIT license and links to the GitHub repository, releases and issues](docs/images/readme/about.png)
+
+[Try the demo](https://pra.asmdb.cloud/demo) · [Install in Fabric](docs/INSTALLATION.md) · [Download v0.9](https://github.com/fredgis/FabricPRA/releases/download/v0.9/FabricPRA-v0.9.zip) ([SHA-256](https://github.com/fredgis/FabricPRA/releases/download/v0.9/FabricPRA-v0.9.zip.sha256))
