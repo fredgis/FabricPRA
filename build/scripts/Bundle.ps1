@@ -32,6 +32,9 @@ try {
     foreach ($screen in 'banner','configuration','new-notebook','edit-notebook','deploying','executions','executions-dark','trends','schedules','notebooks','restore','details','journal-error','objectives','overlays','requests','about','opening','insights','insights-tables','backup-map','table-map') {
         Include-File (Join-Path $root "docs\images\$screen.png") "docs/images/$screen.png"
     }
+    foreach ($screen in 'opening','configuration','executions','backup-map','schedules','insights','table-map','about') {
+        Include-File (Join-Path $root "docs\images\readme\$screen.png") "docs/images/readme/$screen.png"
+    }
     foreach ($file in (Get-ChildItem $site -Recurse -File | Sort-Object FullName)) {
         $relative = [IO.Path]::GetRelativePath($site, $file.FullName).Replace('\','/')
         if ($relative -notmatch '^(index\.html|pra\.png|licenses\.txt|staticwebapp\.config\.json|assets/[a-z0-9_.-]+\.(css|js|png|svg))$') {
