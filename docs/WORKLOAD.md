@@ -28,16 +28,16 @@ There are two deployments. Your web host serves HTML, JavaScript, styles, screen
 | --- | --- | --- |
 | `FabricPRA-v0.9.zip` | Extract it on the machine you use for installation. | Uploading the entire ZIP to Fabric. |
 | `site/` | Publish its contents at the root of your dedicated HTTPS site. | Publishing the parent folder so `/assets/` resolves to the wrong place. |
-| `build/out/Org.PRAZoneManager.1.6.0.nupkg` | Upload your own generated package to the Fabric workload catalog. | Installing the CI reference package, which points to a fictitious site and identity. |
+| `build/out/Org.PRAZoneManager.1.7.0.nupkg` | Upload your own generated package to the Fabric workload catalog. | Installing the CI reference package, which points to a fictitious site and identity. |
 
 ### Which version matters
 
 [versions.json](../build/versions.json) records four independent values. Updating the website does not regenerate PySpark or change schedules.
 
-| Setting | Value in v0.9 | What it identifies |
+| Setting | Value in this source tree | What it identifies |
 | --- | --- | --- |
 | `product` | `0.9.0` | Editor version shown in **About** |
-| `fabric` | `1.6.0` | Default catalog package version. Each new upload must use a higher version than the installed one. |
+| `fabric` | `1.7.0` | Default catalog package version. The v0.9 release ZIP defaults to `1.6.0`. Each new upload must use a higher version than the installed one. |
 | `manifestSchema` | `2.0.0` | XML manifest format |
 | `uxContract` | `1.100` | Frontend JSON contract |
 

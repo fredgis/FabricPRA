@@ -90,11 +90,13 @@ For `pra.example.org`, the application ID URI is `https://example.org/fe/be/Org.
 
 ## 3. Activate in Fabric
 
+The v0.9 release ZIP builds `Org.PRAZoneManager.1.6.0.nupkg` by default. Building from the current source produces `Org.PRAZoneManager.1.7.0.nupkg` with updated catalog text and images. Both use editor `0.9.0`.
+
 1. Sign in as a Fabric admin. Open **OneLake catalog > Govern > Configurations > Workloads > Publish**.
-2. Choose **Upload workload** and select `build\out\Org.PRAZoneManager.1.6.0.nupkg`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
+2. Choose **Upload workload** and select the `.nupkg` you generated in `build\out`. On the first upload, confirm the workload name `Org.PRAZoneManager`.
 3. Select the uploaded version, choose **Add**, then check for **Active in tenant**. Disconnect any development gateway that overrides the workload.
 
-Each upload needs a higher package version. If `1.6.0` already exists, run `Package.ps1` with `-Version 1.6.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. Never install the CI reference package. It has a fictitious application ID and hostname.
+Each upload needs a higher package version. If `1.7.0` already exists, run `Package.ps1` with `-Version 1.7.1` or a higher unused version. Check the generated package against its adjacent `.nupkg.sha256`. Never install the CI reference package. It has a fictitious application ID and hostname.
 
 ## 4. Confirm the installation
 

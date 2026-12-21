@@ -2,17 +2,17 @@
   "name": "Product",
   "version": "1.100",
   "displayName": "FabricPRA",
-  "fullDisplayName": "FabricPRA - OneLake backup and recovery",
-  "description": "Create a recovery plan, back up OneLake files and Delta tables to Azure Data Lake Storage and test recovery in an isolated lakehouse.",
+  "fullDisplayName": "FabricPRA",
+  "description": "Back up OneLake files and Delta tables to Azure Data Lake Storage Gen2 and test restores in a separate workspace.",
   "favicon": "assets/pra.png",
   "icon": { "name": "assets/pra.png" },
   "homePage": {
     "learningMaterials": [
       {
         "title": "Make your first backup",
-        "introduction": "Select a source and inspect the generated PySpark notebook.",
-        "description": "Run a small backup, inspect its integrity receipt and practice an isolated restore.",
-        "image": "assets/banner.png",
+        "introduction": "Copy one file and one Delta table.",
+        "description": "Check the backup receipt, then restore the file and table in a separate workspace.",
+        "image": "assets/get-started.png",
         "link": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/docs/QUICKSTART.md"
       }
     ],
@@ -38,14 +38,18 @@
   },
   "productDetail": {
     "publisher": "FredGis",
-    "slogan": "Test whether your OneLake backups can be restored",
-    "description": "Inspect notebook code, use the Fabric scheduler, compare integrity receipts and rehearse recovery in a separate workspace.",
+    "slogan": "Back up and restore OneLake files and Delta tables",
+    "description": "Choose which OneLake files and Delta tables to copy to Azure Data Lake Storage Gen2. Review the generated PySpark notebook, then run it once or schedule it in Fabric. In PRA Insights, search for a table to find its latest verified copy. A restore test writes to a lakehouse in an isolated workspace and leaves the source unchanged.",
     "image": { "mediaType": 0, "source": "assets/banner.png" },
     "slideMedia": [
-      { "mediaType": 0, "source": "assets/configuration.png" },
-      { "mediaType": 0, "source": "assets/executions.png" },
-      { "mediaType": 0, "source": "assets/schedules.png" },
-      { "mediaType": 0, "source": "assets/notebooks.png" }
+      { "mediaType": 0, "source": "assets/gallery-insights.png" },
+      { "mediaType": 0, "source": "assets/gallery-configuration.png" },
+      { "mediaType": 0, "source": "assets/gallery-executions.png" },
+      { "mediaType": 0, "source": "assets/gallery-backup-map.png" },
+      { "mediaType": 0, "source": "assets/gallery-table-map.png" },
+      { "mediaType": 0, "source": "assets/gallery-restore.png" },
+      { "mediaType": 0, "source": "assets/gallery-schedules.png" },
+      { "mediaType": 0, "source": "assets/gallery-notebooks.png" }
     ],
     "supportLink": {
       "documentation": { "url": "https://github.com/fredgis/FabricPRA/blob/{releaseTag}/docs/INSTALLATION.md" },

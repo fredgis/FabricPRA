@@ -21,6 +21,28 @@ try {
         if (!$zip.GetEntry($key)) { throw "Missing $key" }
     }
     if ($zip.Entries.FullName -match '\.(js|map|env)$') { throw 'The package must contain manifests and assets only.' }
+    function Assert-CatalogImage([string]$Source, [switch]$Header) {
+        $key = $Source -creplace '^assets/', 'FE/Assets/'
+        $entry = $zip.GetEntry($key)
+        if (!$entry) { throw "Missing $key" }
+        $reader = [IO.BinaryReader]::new($entry.Open())
+        try {
+            # PNG stores the width and height in big-endian order at byte offset 16.
+            $null = $reader.ReadBytes(16)
+            $width = [Net.IPAddress]::NetworkToHostOrder($reader.ReadInt32())
+            $height = [Net.IPAddress]::NetworkToHostOrder($reader.ReadInt32())
+        } finally { $reader.Dispose() }
+        if ($Header) {
+            if ($width -ne 1920 -or $height -ne 240) { throw "Expected $key to be 1920x240, got ${width}x$height." }
+        } elseif ($height -le 0 -or $width * 9 -ne $height * 16) { throw "Expected $key to be 16:9, got ${width}x$height." }
+    }
+    $reader = [IO.StreamReader]::new($zip.GetEntry('FE/Product.json').Open())
+    try { $product = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    Assert-CatalogImage $product.productDetail.image.source -Header
+    foreach ($card in $product.homePage.learningMaterials) { Assert-CatalogImage $card.image }
+    foreach ($slide in $product.productDetail.slideMedia) {
+        if ($slide.mediaType -eq 0) { Assert-CatalogImage $slide.source }
+    }
     $reader = [IO.StreamReader]::new($zip.GetEntry('BE/WorkloadManifest.xml').Open())
     try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
     $cloud = $manifest.WorkloadManifestConfiguration.Workload.RemoteServiceConfiguration.CloudServiceConfiguration

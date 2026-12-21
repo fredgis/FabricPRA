@@ -25,8 +25,12 @@ try {
     foreach ($path in @('LICENSE','README.md','CONTRIBUTING.md','THIRD-PARTY-NOTICES.txt','docs\INSTALLATION.md','docs\QUICKSTART.md','docs\ARCHITECTURE.md','docs\WORKLOAD.md',
         'docs\diagrams\fabricpra.svg','docs\diagrams\fabricpra.html','docs\diagrams\fabricpra.architecture.json',
         'build\scripts\Package.ps1','build\scripts\Register.ps1','build\versions.json','Workload\Manifest\WorkloadManifest.xml',
-        'Workload\Manifest\Product.json','Workload\Manifest\assets\pra.png','Workload\Manifest\assets\banner.png',
+        'Workload\Manifest\Product.json','Workload\Manifest\assets\pra.png','Workload\Manifest\assets\banner.png','Workload\Manifest\assets\get-started.png',
         'Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.json','Workload\Manifest\items\PRAZoneConfig\PRAZoneConfigItem.xml')) {
+        Include-File (Join-Path $root $path) $path
+    }
+    foreach ($screen in 'insights','configuration','executions','backup-map','table-map','restore','schedules','notebooks') {
+        $path = "Workload\Manifest\assets\gallery-$screen.png"
         Include-File (Join-Path $root $path) $path
     }
     foreach ($screen in 'banner','configuration','new-notebook','edit-notebook','deploying','executions','executions-dark','trends','schedules','notebooks','restore','details','journal-error','objectives','overlays','requests','about','opening','insights','insights-tables','backup-map','table-map') {
