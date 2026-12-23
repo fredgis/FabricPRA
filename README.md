@@ -6,6 +6,31 @@ FabricPRA is an open-source disaster recovery workload for Microsoft Fabric. You
 
 You can test a restore in another workspace without overwriting the originals. Each Delta table comes back as a snapshot without transaction history. You handle failover and recreate reports, semantic models and permissions separately.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph source["Fabric · Source workspace"]
+    plan["FabricPRA<br/>Recovery plan"] -. Deploy .-> backup["Backup notebook<br/>Manual or scheduled"]
+    lake[("OneLake<br/>Files and Delta tables")] --> backup
+  end
+
+  backup -->|Copy and verify| store[("ADLS Gen2<br/>Backups and manifests")]
+
+  subgraph recovery["Fabric · Recovery workspace"]
+    restore["Restore notebook"] --> target[("Test lakehouse")]
+  end
+
+  store -->|Verified copy| restore
+
+  classDef data fill:#DDF4EC,stroke:#11806A,color:#084C41
+  class lake,backup,restore,target data
+  style plan fill:#006C61,stroke:#004C44,color:#FFFFFF
+  style store fill:#EAF4FF,stroke:#0078D4,color:#12395B
+  style source fill:transparent,stroke:#109383,stroke-width:2px,stroke-dasharray:6 4
+  style recovery fill:transparent,stroke:#0078D4,stroke-width:2px,stroke-dasharray:6 4
+```
+
 ## From OneLake to a tested copy
 
 In your source workspace, choose **New item > PRA recovery plan** and give the plan a name. For a first backup, try one small file and one Delta table in a test lakehouse. The screenshots use example resource names and IDs.
