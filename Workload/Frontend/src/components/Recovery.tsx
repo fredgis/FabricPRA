@@ -797,9 +797,7 @@ function Objectives() {
           <Field
             label={t('Alert owner (Entra object ID)')}
             validationMessage={invalidOwner ? t('Use a valid object ID.') : undefined}
-            hint={t(
-              'The owner sees alerts in Fabric. Enable the shared inbox for cross-device acknowledgement and background monitoring.'
-            )}
+            hint={t('The owner receives Fabric notifications while the plan is open.')}
           >
             <Input ref={ownerInput} value={owner} onChange={(_, d) => setOwner(d.value.trim())} />
           </Field>
@@ -812,11 +810,7 @@ function Objectives() {
             />
           ) : null}
           {gateway.alertInbox && owner && shared ? (
-            <small>
-              {t(
-                'To check targets while Fabric is closed, follow the background alert setup in Help > Installation. Email is optional.'
-              )}
-            </small>
+            <small>{t('ADLS keeps incident acknowledgements in sync across devices.')}</small>
           ) : null}
           {gateway.context.actor ? (
             <div className="objective-owner">

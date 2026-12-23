@@ -124,7 +124,7 @@ export function PlanMonitor() {
               entry &&
               !entry.fabric &&
               !entry.acknowledgedAt &&
-              (await claimDelivery(remote, metric, entry, 'fabric'))
+              (await claimDelivery(remote, metric, entry))
             )
               await send(metric, entry)?.catch(() =>
                 setWarning('The Fabric notification could not be shown. Check the incident below.')

@@ -1,7 +1,6 @@
 import { filterRuns, keyOf } from '../model';
 import { reconcile, upcoming } from '../schedules';
-import type { Inventory, Item, Plan, Run } from '../types';
-import type { ExecutionQuery } from '../../../contracts';
+import type { ExecutionQuery, Inventory, Item, Plan, Run } from '../types';
 
 export const initialHistory = {
   query: '',

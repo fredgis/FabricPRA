@@ -1,3 +1,20 @@
+/** UTC history interval: from is inclusive and until is exclusive. */
+export interface ExecutionQuery {
+  status?: string;
+  workspaceId?: string;
+  notebookId?: string;
+  search?: string;
+  from?: string;
+  until?: string;
+}
+
+export interface OperationFailure {
+  status: number;
+  code: string;
+  error: string;
+  reference: string;
+}
+
 export interface Item {
   id: string;
   name: string;

@@ -2,7 +2,7 @@
 
 For an existing deployment, go to [Upgrade](#upgrade). For a first installation, use a test workspace and a disposable lakehouse. You can also [try the demo](https://pra.asmdb.cloud/demo) without an Azure account.
 
-You publish two things: the contents of `site/` on a dedicated HTTPS host, and a tenant-specific `.nupkg` in the Fabric workload catalog. The release ZIP contains the site and tools to build that package. **Do not upload the ZIP to Fabric.** The editor needs no API server, client secret or Cosmos DB. [How the workload fits together](WORKLOAD.md#what-the-administrator-publishes)
+You publish two things: the contents of `site/` on a dedicated HTTPS host, and a tenant-specific `.nupkg` in the Fabric workload catalog. The release ZIP contains the site and tools to build that package. **Do not upload the ZIP to Fabric.** The editor uses delegated access without a client secret. [How the workload fits together](WORKLOAD.md#what-the-administrator-publishes)
 
 ## Before you start
 
@@ -120,7 +120,7 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 | Run restore or clean test files | The target Spark identity must read the backup, write a separate receipt and create new test objects. Cleanup uses the operator's OneLake data rights, the exercise journal and conditional `If-Match` on each recorded file. No recursive deletion. |
 | Export or archive | Readers can download templates, reports and maps. Map exports require complete history. Archiving a report also needs plan write, Blob create/read and an available verified point. |
 
-**View > Session activity** lists the last 40 actions in the current editor. Each entry includes the time, a shortened operator ID, result and correlation reference. The list disappears when you close the editor. Use the [optional history worker](ARCHITECTURE.md#optional-cosmos-history-worker) if you need to retain job history separately. It uses its own Entra identity. Never expose the development API to the internet.
+**View > Session activity** lists the last 40 actions in the current editor. Each entry includes the time, a shortened operator ID, result and correlation reference. The list disappears when you close the editor. To keep a copy of Fabric job history, use **Executions > Export history**.
 
 ## Upgrade
 
@@ -133,31 +133,11 @@ The hosted editor uses the signed-in user's delegated access. Fabric, OneLake an
 
 ### Optional changes for older installations
 
-1. If you use a private alert worker, check that its approved destination matches the monitored notebook. For restore simulation, check `OneLake.Read.All` on the existing registration. Running `Register.ps1` with the same hostname declares this permission without granting tenant consent.
+1. For restore simulation, check `OneLake.Read.All` on the existing registration. Running `Register.ps1` with the same hostname declares this permission without granting tenant consent.
 2. To refresh the catalog description or screenshots, build a package with a version higher than the one already installed. Do not uninstall the workload or recreate the items.
 3. For generators older than 0.7, open **Configuration > Edit existing**. Choose a backup that isn't running. Select **Upgrade notebook** and review the ID, sources, destination and schedules. **Confirm update** replaces the generated code without starting a job. Check the next scheduled run and the catalog entry. If you prefer a parallel deployment, use **Notebooks > Prepare new version** instead.
 
 The v0.9 editor still uses generator 0.7.0. Do not roll the site back below v0.7 once a plan uses this generator. Plan schema 2 retains previous deployment definitions for older receipts. An upgrade never renames, rewrites or deletes historical backup objects. Keep the mappings for any older points that lack recovery files while the original plan is still available.
-
-## Optional background alerts
-
-For alerts while the editor is open, choose a backup and an owner in **Executions > Manage alerts**. To share acknowledgements across devices, grant the owner read/write access to the inbox path, select **Share incident state in ADLS** and save. The optional private worker also needs read access to the Fabric plan and notebook histories, including any recovery workspace. Give it read/write access to the same inbox. Keep its identity separate from the web host.
-
-From the **source checkout** on a private runner with Node 22.12+ and a configured Entra identity:
-
-```powershell
-Set-Location Workload\Backend
-npm ci
-$env:PRA_ALERT_WORKSPACE = Read-Host 'Source workspace GUID'
-$env:PRA_ALERT_PLAN = Read-Host 'Plan item GUID'
-$env:PRA_ALERT_OWNER = Read-Host 'Approved owner object ID'
-$env:PRA_ALERT_DESTINATION = 'myaccount/backups/pra'
-npm run alerts:once
-```
-
-`PRA_ALERT_DESTINATION` must match the monitored backup's account, container and folder, even if a newer notebook writes somewhere else. Run the command once and check its RPO and RTO output. The worker uses `DefaultAzureCredential` and stops if the owner or approved destination changed. If the results match the dashboard, schedule the command in your job runner more frequently than the RPO. Supply its environment on every run. A new breach and a return to target are separate events. The owner sees a notification when the editor is available.
-
-To also deliver mail while the editor is closed, first authorize a dedicated sender for [Microsoft Graph Mail.Send](https://learn.microsoft.com/graph/api/user-sendmail). Restrict it to the approved sender mailbox. Set `PRA_ALERT_MAIL=enabled`, `PRA_ALERT_SENDER` (sender object ID), `PRA_ALERT_RECIPIENT` (the approved owner's address) and `PRA_ALERT_URL` (the HTTPS Fabric or Power BI plan link containing the item ID). No tenant-wide consent, sender or scheduled service is configured by the installation scripts. A delivery is claimed before sending. If Graph does not confirm it, investigate rather than blindly duplicating a message.
 
 ## Troubleshooting
 
@@ -179,7 +159,7 @@ To also deliver mail while the editor is closed, first authorize a dedicated sen
 
 FabricPRA is an independent open-source project, not a certified Microsoft workload or a managed backup service. Validate recovery on your own data before relying on it. Each full backup consumes Spark capacity and writes a new copy. SHA-256 file inventories and bidirectional Delta comparisons add reads, compute and possible cross-region transfer fees. Start small. Empty folders, unsupported Delta data types and concurrent file changes can prevent verification.
 
-The editor uses Fabric job history and a per-run ADLS manifest. Notebook `exitValue` retrieval uses a beta endpoint with a generic job detail fallback. History may expire. Archive reports separately and configure backup retention and immutability on the storage account. Report expiry is not a backup deletion policy. Background alerts require a separately scheduled worker. There is no automatic failover or in-place restore. Restoring data does not rebuild the rest of a Fabric solution.
+The editor uses Fabric job history and a per-run ADLS manifest. Notebook `exitValue` retrieval uses a beta endpoint with a generic job detail fallback. History may expire. Archive reports separately and configure backup retention and immutability on the storage account. Report expiry is not a backup deletion policy. There is no automatic failover or in-place restore. Restoring data does not rebuild the rest of a Fabric solution.
 
 ## Privacy
 

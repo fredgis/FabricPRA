@@ -20,8 +20,7 @@ out/
 *.nupkg
 *.log
 
-# Backend zip
-Workload/Backend/backend.zip
+# Local settings and archives
 
 # IDE
 .vscode/

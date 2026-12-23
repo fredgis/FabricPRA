@@ -169,5 +169,5 @@ rect.c-bg-rect { fill: var(--bg); }
         <rect x="417" y="553" width="14" height="9" rx="2" class="c-messagebus" stroke-width="1"/>
         <text x="437" y="561" class="t-muted" font-size="8">Message bus</text>
         <rect x="530" y="553" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
-        <text x="550" y="561" class="t-muted" font-size="8">Backend</text>
+        <text x="550" y="561" class="t-muted" font-size="8">Spark</text>
       </svg>

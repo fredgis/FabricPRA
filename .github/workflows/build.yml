@@ -23,11 +23,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: 'Workload/*/package-lock.json'
-      - name: Install from lockfiles
+          cache-dependency-path: 'Workload/Frontend/package-lock.json'
+      - name: Install frontend dependencies
+        working-directory: Workload/Frontend
         run: |
-          (cd Workload/Frontend && npm ci --no-audit --no-fund && npx playwright install --with-deps --only-shell chromium)
-          (cd Workload/Backend && npm ci --no-audit --no-fund)
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
       - name: Check, build and package
         shell: pwsh
         run: ./Verify.ps1 -SkipInstall -Browser -KeepReferencePackage

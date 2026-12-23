@@ -13,7 +13,7 @@ An administrator publishes a package that tells Fabric which item type to create
 
 ## What the administrator publishes
 
-There are two deployments. Your web host serves HTML, JavaScript, styles, screenshots and the embedded guides. The Fabric catalog takes a NuGet package containing metadata and artwork. The package format calls its folders `BE` and `FE`; this workload does not run a backend service on the web host.
+There are two deployments. Your web host serves HTML, JavaScript, styles, screenshots and the embedded guides. The Fabric catalog takes a NuGet package containing metadata and artwork. The package stores XML manifests in `BE` and the catalog metadata and artwork in `FE`.
 
 | Source | Purpose |
 | --- | --- |
@@ -62,7 +62,7 @@ The source tree opens unchecked even when the plan already has notebooks. **Load
 
 ## What the host asks the editor to do
 
-The SDK starts a worker for host actions and a UI for the visible editor. The worker does not run Spark, poll job history or send background email. It can navigate even when the editor has not finished loading.
+The SDK starts a worker for host actions and a UI for the visible editor. The worker does not run Spark or poll job history. It can navigate even when the editor has not finished loading.
 
 | Event | What FabricPRA does |
 | --- | --- |
@@ -115,7 +115,7 @@ On save, the editor checks the current `revision`, preserves every unrelated par
 
 Suppose you start one backup for orders and another for invoices. **Pending requests** shows two requests in the ribbon. Open it to see each notebook and its instance ID. When the invoices job finishes, its result clears only the invoices request. If Fabric returned no ID, review the job in Fabric before trying again. Neither closing the dialog nor closing the editor cancels the jobs.
 
-The plan stores outstanding requests, not a complete run log. **Executions** reads job history and exit values from Fabric. A schedule can start a job without creating a request in the ribbon. The table follows each job while the [charts retain their previous reading](ARCHITECTURE.md#while-backups-overlap). ADLS keeps the recovery points independently of Fabric's history retention. Cosmos DB is optional.
+The plan stores outstanding requests, not a complete run log. **Executions** reads job history and exit values from Fabric. A schedule can start a job without creating a request in the ribbon. The table follows each job while the [charts retain their previous reading](ARCHITECTURE.md#while-backups-overlap). ADLS keeps the recovery points independently of Fabric's history retention.
 
 The Jobs API addresses the notebook, not the custom plan. The paths below are relative to `https://api.fabric.microsoft.com/v1/workspaces/<workspace-id>/`. They explain what to look for in a trace. Do not replay a submission to find out whether it succeeded.
 
