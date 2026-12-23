@@ -33,7 +33,7 @@ Set-Location ..\..
 pwsh -NoProfile -File .\Verify.ps1 -Browser
 ```
 
-This checks both packages, the browser scenarios and the distribution without connecting to your Fabric tenant. A notebook deployment, job request and verified copy are separate events. Cover the event you changed.
+This checks the frontend, browser scenarios and installation kit without connecting to your Fabric tenant. A notebook deployment, job request and verified copy are separate events. Cover the event you changed.
 
 ## Working with the code
 
@@ -62,7 +62,7 @@ The opening capture pauses the isolated host fixture while the plan is loading. 
 
 Explain what the operator did, what went wrong and how to reproduce the corrected behavior. Include screenshots for interface changes and state which checks used the demo, an isolated SDK fixture or a real tenant. Update the affected guide and request maintainer review.
 
-Keep API keys, connection strings, tokens, private packages and tenant data out of commits and logs. Check author and committer metadata, including the merge commit. Use a public handle and a GitHub `noreply` address. A local Git setting does not set the author of a server-side merge. For private workers use managed identity where possible. Supply any necessary secrets through your approved environment or Azure Key Vault.
+Keep API keys, connection strings, tokens, private packages and tenant data out of commits and logs. Check author and committer metadata, including the merge commit. Use a public handle and a GitHub `noreply` address. A local Git setting does not set the author of a server-side merge. Supply any necessary secrets through your approved environment or Azure Key Vault.
 
 ## Publish a release
 

@@ -1,7 +1,6 @@
 import { alertStore } from '../alertInbox';
 import { digest, uuid, validateDestination } from '../model';
-import type { Destination, Plan } from '../types';
-import type { OperationFailure } from '../../../contracts';
+import type { Destination, OperationFailure, Plan } from '../types';
 import { testFileUrl } from './TransferJournal';
 
 const root = 'https://api.fabric.microsoft.com/v1/';

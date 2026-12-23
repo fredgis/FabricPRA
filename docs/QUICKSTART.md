@@ -111,7 +111,7 @@ Choose **View > Show trends** for changes over time. At 10:05, the 08:00 point r
 
 In **Executions > Manage alerts**, select the backup to monitor. Enter targets in minutes (0 disables the comparison), set the test validity in days and enter the alert owner's Entra object ID or choose **Assign to me**. Select **Save objectives**. Changing **Recovery scope** to inspect another backup does not redirect alerts.
 
-The owner receives Fabric notifications while the editor is open. **Acknowledge** silences the current incident. The owner receives a separate notification when the backup meets its target again. Enable the shared inbox and [configure background monitoring](INSTALLATION.md#optional-background-alerts) to share acknowledgements across devices or deliver email when the editor is closed.
+The owner receives Fabric notifications while the editor is open. **Acknowledge** silences the current incident. The owner receives a separate notification when the backup meets its target again. To sync acknowledgements across devices, select **Share incident state in ADLS**. The owner needs [read and write access](INSTALLATION.md#network-paths) to the shared inbox.
 
 **Export report** downloads JSON for the displayed scope. Open **Recovery objectives** for a text report. **Archive in ADLS** writes a separate JSON report for the monitored scope and reads it back. It requires a connected plan, a verified point, complete history and [Blob access](INSTALLATION.md#network-paths). The default 90-day expiry applies to archived reports, not backups.
 

@@ -4,11 +4,9 @@ param([switch]$SkipInstall, [switch]$Browser,[switch]$KeepReferencePackage)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $versions = Get-Content (Join-Path $PSScriptRoot 'build\versions.json') -Raw | ConvertFrom-Json
-foreach ($area in 'Frontend','Backend') {
-    foreach ($manifest in 'package.json','package-lock.json') {
-        if ((Get-Content (Join-Path $PSScriptRoot "Workload\$area\$manifest") -Raw | ConvertFrom-Json -AsHashtable).version -ne $versions.product) {
-            throw "$area/$manifest does not match build/versions.json."
-        }
+foreach ($manifest in 'package.json','package-lock.json') {
+    if ((Get-Content (Join-Path $PSScriptRoot "Workload\Frontend\$manifest") -Raw | ConvertFrom-Json -AsHashtable).version -ne $versions.product) {
+        throw "Frontend/$manifest does not match build/versions.json."
     }
 }
 if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF -ne "refs/tags/v$(([version]$versions.product).ToString(2))") { throw 'Tag and product version disagree.' }

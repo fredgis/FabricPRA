@@ -4,8 +4,7 @@ import type { Plan } from './types';
 
 export const metrics = ['rpo', 'rto'] as const;
 export type Metric = (typeof metrics)[number];
-type Channel = 'mail' | 'fabric';
-type Entry = Incident & Partial<Record<Channel, boolean>>;
+type Entry = Incident & { fabric?: boolean };
 export type Alerts = Partial<Record<Metric, Entry>>;
 export interface Inbox {
   asOf: number;
@@ -114,14 +113,14 @@ export function acknowledge(store: Store, metric: Metric, expected: Incident, at
 }
 
 /** Claim before delivery: never send a duplicate if the sender loses the acknowledgement. */
-export async function claimDelivery(store: Store, metric: Metric, expected: Incident, channel: Channel) {
+export async function claimDelivery(store: Store, metric: Metric, expected: Incident) {
   let claimed = false;
   await update(store, (current) => {
     claimed = false;
     const entry = current.alerts[metric];
-    if (!entry || !same(entry, expected) || entry[channel] || entry.acknowledgedAt) return current;
+    if (!entry || !same(entry, expected) || entry.fabric || entry.acknowledgedAt) return current;
     claimed = true;
-    return { ...current, alerts: { ...current.alerts, [metric]: { ...entry, [channel]: true } } };
+    return { ...current, alerts: { ...current.alerts, [metric]: { ...entry, fabric: true } } };
   });
   return claimed;
 }

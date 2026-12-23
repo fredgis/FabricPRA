@@ -15,9 +15,8 @@ For an unexpected result, start with [Where to investigate](#where-to-investigat
 | Browser inside Fabric | Plan, authorized inventory, jobs, manifests and journals | Plan and notebook definitions, native triggers, optional shared incident state, requested archives or reviewed test cleanup |
 | Backup Spark job | Selected OneLake files, folders and pinned Delta snapshots; available plan and trigger settings | A new ADLS point with journals, manifest, recovery files and one catalog entry |
 | Recovery Spark job | Verified backup, previous checkpoints and the isolated target | New objects in a different workspace and a separate receipt |
-| Optional private workers | Authorized Fabric history and configured policies | Cosmos operational history or the shared incident inbox |
 
-Your HTTPS host serves the React bundle. The `FERemote` entry in the [workload manifest](WORKLOAD.md#what-the-administrator-publishes) tells Fabric where to find it. The site needs neither a storage role nor a public API server. The development API in `Workload/Backend` belongs to the [original prototype](https://github.com/fredgis/FabricPRA/tree/v0.1); keep it off the public network.
+Your HTTPS host serves the React bundle. The `FERemote` entry in the [workload manifest](WORKLOAD.md#what-the-administrator-publishes) tells Fabric where to find it. The site needs neither a storage role nor a public API server.
 
 There are two network paths to check when storage is private. The operator's browser needs to reach the DFS endpoint to read inventories and the Blob endpoint for archives and shared alerts. Spark needs a path from **each** workspace to the storage account. A managed private endpoint in the source workspace cannot give the operator's laptop or the recovery workspace access. [Network setup](INSTALLATION.md#network-paths) lists the endpoints and CORS headers.
 
@@ -142,7 +141,7 @@ Cleanup requires a separate review of the latest eligible attempt and the exact 
 
 The editor follows all available Fabric job pages and deduplicates by workspace, notebook and instance. It applies date, search and state filters before counts and paging. The seven-day default includes the current UTC day; the end bound is midnight following the selected final day. The verification rate counts verified backups divided by verified, partial and failed backups. With no assessed backup there is no rate. Temporary failures mark the previous observation as stale. Denied history is discarded, not treated as zero.
 
-The source tree is a working selection. **Recovery scope** in Executions chooses the sources and storage destination whose receipts you want to inspect. This choice survives tab changes and refreshes. A table filter never changes the gauges. **Manage alerts > Monitor backup** sets the saved monitoring choice. A dashboard selection by itself cannot redirect background alerts.
+The source tree is a working selection. **Recovery scope** in Executions chooses the sources and storage destination whose receipts you want to inspect. This choice survives tab changes and refreshes. A table filter never changes the gauges. **Manage alerts > Monitor backup** sets the saved monitoring choice. A dashboard selection by itself cannot change which backup triggers alerts.
 
 Suppose A protects a table and has a verified point. Deploy B for a different set of files. B has no receipt yet. Saving the second selection keeps A's notebook ID in `objectiveNotebookId` when A was the linked default. Choose B explicitly and both gauges show **Not measured** until it has evidence of its own.
 
@@ -183,7 +182,9 @@ The [exporter](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/
 
 ## Alerts and report retention
 
-The editor requests a native Fabric notification with a link back to objectives. An unknown or partial result does not clear an incident. With the shared inbox enabled, the editor and a private scheduled process coordinate through `alerts/<scope-hash>.json` under the plan prefix. The scope includes owner, workspace, item, sources and destination. Conditional writes prevent two workers from claiming the same notification. Acknowledgement is tied to the exact incident and applies across devices. Without shared storage the editor keeps local state. [Background monitoring and optional mail](INSTALLATION.md#optional-background-alerts) do not require Cosmos DB.
+While the plan is open, the editor checks the targets and requests a Fabric notification with a link back to the objectives. An unknown or partial result does not clear an incident.
+
+By default, acknowledgements stay in the current browser. With **Share incident state in ADLS** enabled, the editor stores them in `alerts/<scope-hash>.json` under the plan prefix. The scope includes the owner, workspace, item, sources and destination. Conditional writes prevent two devices from claiming the same notification.
 
 Reports can be downloaded or archived at `reports/<sha256>.json` under the plan prefix. The archive uses a create-only write, configured expiry (default 90 days) and read-back verification. It does not make backups immutable.
 
@@ -199,25 +200,3 @@ Reports can be downloaded or archived at `reports/<sha256>.json` under the plan 
 | Restore simulation succeeds, Spark cannot read ADLS | Target workspace endpoints and Spark identity | The operator and the Spark job use separate network paths and permissions. |
 
 For implementation details, see [plan and job commands](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/operations.ts), [notebook generation](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/journalNotebook.ts), [manual recovery files](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/recoveryDocuments.py), [receipt validation](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/clients/JobReceipt.ts) and [dashboard readings](https://github.com/fredgis/FabricPRA/blob/v0.9/Workload/Frontend/src/recoveryScope.ts).
-
-## Optional Cosmos history worker
-
-Use this private process only if you need a separate operational history in Azure Cosmos DB. Run it from a **source checkout**, not the installation ZIP. The editor still reads Fabric history. For notifications while the editor is closed, use the [background alert worker](INSTALLATION.md#optional-background-alerts) instead.
-
-1. Provision an Azure Cosmos DB for NoSQL database through the management plane. Create `jobs` and `audit-log` partitioned by `/workspaceId`, and `executions` partitioned by `/jobId`. Add a composite index on `/startedAt` **descending**, `/id` **ascending** to `executions`. The legacy local API also uses `schedules` partitioned by `/workspaceId`; the worker alone does not. Set container TTLs explicitly. Audit entries, leases and job history have their own retention, separate from ADLS reports and backups.
-2. Authorize the worker identity for the database data plane and only the Fabric workspaces, items and histories it must read. Provide private network access where required. The worker uses `DefaultAzureCredential` for both services. From the repository root, run:
-
-   ```powershell
-   Set-Location Workload\Backend
-   npm ci
-   npm run build
-   $env:FABRIC_IDENTITY = 'entra'
-   $env:FABRIC_MONITOR_WORKSPACES = Read-Host 'Comma-separated workspace GUIDs'
-   $env:COSMOS_ENDPOINT = Read-Host 'Cosmos DB for NoSQL endpoint'
-   $env:COSMOS_DATABASE_NAME = 'pra-workload'
-   npm run sync:once
-   ```
-
-3. To repeat the sync, schedule `npm run sync:once` in `Workload\Backend` with the same environment variables. The worker discovers marked notebooks, merges exact Fabric instance IDs, follows continuation tokens and uses conditional writes and per-notebook leases. Completed jobs without matching receipts remain unverified. Page logs include request units. Failed scopes produce a nonzero exit after independent scopes have run. Rerun after throttling to resume from the saved checkpoint.
-
-The opt-in `cosmos.integration.test.ts` requires a separate disposable database named `integration`, `PRA_COSMOS_INTEGRATION=1`, an authorized Azure CLI profile and the same container layout. It writes synthetic data using a simulated Fabric stream and real Cosmos requests. Never point it at an operational database.

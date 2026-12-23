@@ -117,7 +117,7 @@ describe('recovery policy', () => {
     expect(recoverySelection(yetAnother, runs, demoTime).book?.id).toBe(original.id);
     expect(monitoredPlan(yetAnother).sources).toEqual(other.sources);
   });
-  it('delivers once per channel across workers and devices, preserves acknowledgements and ignores late evidence', async () => {
+  it('delivers once across devices, preserves acknowledgements and ignores late evidence', async () => {
     let snapshot: Inbox | undefined;
     let revision = 0;
     const store: Store = {
@@ -132,13 +132,12 @@ describe('recovery policy', () => {
     const over = { rpo: 'over', rto: 'unknown' } as const;
     await Promise.all([advanceInbox(store, over, 1000), advanceInbox(store, over, 1001)]);
     const original = snapshot!.alerts.rpo!;
-    const mails = await Promise.all([
-      claimDelivery(store, 'rpo', original, 'mail'),
-      claimDelivery(store, 'rpo', original, 'mail'),
+    const claims = await Promise.all([
+      claimDelivery(store, 'rpo', original),
+      claimDelivery(store, 'rpo', original),
     ]);
-    expect(mails.filter(Boolean)).toHaveLength(1);
-    expect(await claimDelivery(store, 'rpo', original, 'fabric')).toBe(true);
-    expect(await claimDelivery(store, 'rpo', original, 'fabric')).toBe(false);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(await claimDelivery(store, 'rpo', original)).toBe(false);
     await acknowledge(store, 'rpo', original, 2000);
     const next = await advanceInbox(store, { ...over, rpo: 'unknown' }, 3000);
     expect(next.alerts.rpo?.acknowledgedAt).toBe(2000);
@@ -146,7 +145,7 @@ describe('recovery policy', () => {
     expect((await advanceInbox(store, over, 2500)).alerts.rpo?.resolvedAt).toBe(4000);
     const fresh = await advanceInbox(store, over, 5000);
     await expect(acknowledge(store, 'rpo', original, 6000)).rejects.toThrow(/changed/);
-    expect(await claimDelivery(store, 'rpo', fresh.alerts.rpo!, 'mail')).toBe(true);
+    expect(await claimDelivery(store, 'rpo', fresh.alerts.rpo!)).toBe(true);
   });
   it('measures to the last object check, excluding Spark shutdown', async () => {
     const g = await DemoGateway.create();

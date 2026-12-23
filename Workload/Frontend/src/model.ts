@@ -3,6 +3,7 @@ import type {
   Context,
   Deployment,
   Destination,
+  ExecutionQuery,
   Plan,
   Receipt,
   Run,
@@ -13,7 +14,6 @@ import type {
   Target,
 } from './types';
 import { expiredEvidence, exerciseEnd, journaledCheck, matchesTotals } from './recoveryEvidence';
-import type { ExecutionQuery } from '../../contracts';
 
 export const workloadName = 'Org.PRAZoneManager';
 export const currentGenerator = '0.7.0';
